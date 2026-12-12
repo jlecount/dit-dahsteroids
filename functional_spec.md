@@ -1,0 +1,1120 @@
+# Dit-Dahsteroids
+## Functional Specification v0.1
+
+### 1. Project Overview
+
+Dit-Dahsteroids is a browser-based arcade game designed to develop proficiency in Morse code (CW), with particular emphasis on instant character recognition (ICR) and, eventually, instant word recognition (IWR).
+
+The game combines continuous visual attentional demands with auditory Morse recognition and physical Morse keying.  
+
+The intended hosting domain is `dit-dah.net`.
+
+### 2. Training Philosophy
+
+The primary purpose of Dit-Dahsteroids is not simply to make conventional Morse practice entertaining.
+
+Its central hypothesis is that deliberately occupying conscious attention with a concurrent visual task may discourage analytical Morse decoding and encourage automatic auditory recognition.
+
+The desired progression is from:
+
+```
+Hear → Analyze → Decode → Recognize
+```
+
+To:
+
+```
+Hear → Recognize
+```
+
+The game should consume enough conscious attention to make deliberate decoding inefficient, while avoiding excessive cognitive load that prevents learning altogether.
+
+This hypothesis is experimental and should be evaluated through gameplay instrumentation.
+
+#### Fundamental design principles
+
+- Dit-Dahsteroids is a cognitive training environment disguised as an arcade game.
+- Gameplay must remain simple and intuitive.
+- Visual attention should be occupied continuously.
+- Motor dexterity should not be an unnecessary barrier.
+- CW difficulty and visual difficulty must be independently configurable.
+- Knowledge must be more efficient than assistance, but assistance must always be accessible.
+- Beginners should be able to participate with minimal CW knowledge.
+- Game mechanics should naturally reward automatic recognition rather than artificially punish conscious decoding.
+- Players should be motivated to play because the game itself is enjoyable.
+- It's a spin-off on the classic 'asteroids' arcade game.  Unless otherwise mentioned, or when it would compete with the purpose of the modifications herein, you could presume vanilla 'asteroids' behavior.  Please ask when in doubt.
+---
+
+### 3. Core Gameplay
+
+The player is stranded in an asteroid field aboard a spaceship with a malfunctioning navigation system.
+
+The ship's directional controls are inoperative: its rotation changes unpredictably at random intervals (see 3.5). However, its forward and reverse thrusters remain functional, allowing the player to opportunistically alter the ship's trajectory.
+
+The ship drifts through space according to inertia-based physics. The player must survive by avoiding collisions and destroying asteroids using Morse code.
+
+Each asteroid is associated with a CW character or sequence. The player targets an asteroid and destroys it by correctly recognizing or sending its associated Morse code.
+
+#### 3.1 Fundamental Gameplay Loop
+
+**Select → Recognize → Respond → Destroy → Select**
+
+- **Select:** The player selects an asteroid using the targeting controls. The selected asteroid is visually distinguished from other asteroids. Depending on the gameplay mode, its associated character is either transmitted audibly in Morse code or displayed visually as text.  When displayed visually, the character is overlaid within the asteroid body, centered and upright regardless of the asteroid's rotation.  Future versions should provide a configurable option allowing the character to rotate with the asteroid. This introduces an additional degree of visual perceptual load, consistent with the game's central training hypothesis. Character rotation should be independently configurable.
+
+- **Recognize:** The player identifies the character or sequence associated with the selected asteroid. In Receive mode, this involves recognizing an audible Morse pattern. In Send mode, this involves recognizing the displayed character and recalling its corresponding Morse pattern.
+
+- **Respond:** The player supplies the appropriate response using the input mechanism associated with the gameplay mode:
+  - **Receive:** Type the character corresponding to the audible Morse pattern.
+  - **Send:** Transmit the Morse pattern corresponding to the displayed character using a Morse key.
+
+- **Destroy:** If the response is correct, the selected asteroid immediately explodes and points are awarded. No separate firing action is required. If the response is incorrect, the asteroid remains intact, and the player may attempt another response or select a different asteroid.
+
+- **Select:** The player selects another asteroid and repeats the process, prioritizing threats according to their judgment of the evolving situation.
+
+Throughout this entire loop, the spaceship and asteroids remain in motion. The player remains vulnerable to collisions and may apply forward or reverse thrust at any time.
+
+These stages describe the player's cognitive and physical activities, not discrete simulation states. The game does not wait for the player to complete any particular stage before advancing the simulation.
+
+The player may abandon the current target and select another asteroid at any point. There is no obligation to complete an attempted response.
+
+The training objective is for the recognition stage to become increasingly automatic, eventually occurring without conscious analytical decoding.
+
+The player must continuously monitor the surrounding asteroid field, prioritize threats, assess the ship's trajectory, and identify opportunities to apply thrust.
+
+There is no conventional firing mechanism. Morse code is the weapon.
+
+The objective is to survive as long as possible while achieving the highest possible score.
+
+Unless otherwise specified, the game should follow the conventions of classic Asteroids.
+
+#### 3.2 Asteroid behavior
+
+Each asteroid has:
+
+- Unique identifier.
+- Associated CW character or sequence.
+- Position.
+- Velocity.
+- Trajectory.
+- Size.
+- Rotation.
+- Estimated time to impact.
+- Point value.
+- Selection state.
+
+Asteroids should vary visually in size, shape, rotation, and velocity.
+
+Asteroids must continue moving during:
+
+- Target selection.
+- Morse playback.
+- Morse keying.
+- Incorrect responses.
+- Reference lookups.
+- Target destruction animations.
+- Bonus object interactions.
+
+Asteroids must never pause merely because the player is processing a Morse character.
+
+#### 3.3 Target destruction
+
+When the player submits the correct response:
+
+1. The selected asteroid is destroyed.
+2. An explosion animation is displayed.
+3. Points are awarded.
+4. Training statistics are recorded.
+5. Target selection is cleared or advanced according to the configured targeting behavior.
+
+An incorrect response does not destroy the asteroid.
+
+There should be no additional penalty for an incorrect response beyond the time consumed and the resulting continued movement of other asteroids.
+
+---
+
+#### 3.4 Asteroid fragmentation
+
+In v1, all asteroids are destroyed completely upon a correct CW response. Asteroids do not fragment.
+
+Future versions will support fragmentation of large asteroids into smaller asteroids, each independently assigned a CW character or sequence.
+
+The architecture should accommodate future fragmentation without requiring substantial changes to asteroid lifecycle management, collision detection, target selection, or scoring.
+
+Do not implement fragmentation or introduce unnecessary abstractions in v1 solely to accommodate this future feature.
+
+#### 3.5 Ship behavior
+
+**Playing field**
+
+The ship wraps around the screen edges, as in classic Asteroids. Asteroids do not wrap.
+
+Asteroids spawn at the screen edges and drift inward. An asteroid that leaves the screen is removed from the game. Asteroids that will miss the ship may therefore be safely ignored, which is part of threat prioritization.
+
+New asteroids spawn at intervals, up to the configured maximum number of concurrent asteroids (see 7.2).
+
+New asteroids must never spawn within a safe distance of the ship, measured across the wrap, so that the ship never wraps onto a freshly spawned asteroid.
+
+Distance, nearest-asteroid ordering, and estimated time to impact must account for the ship's wrapping: an asteroid just past one edge may be close to a ship near the opposite edge.
+
+**Rotation**
+
+The ship's rotation is outside the player's control.
+
+At random intervals the ship picks a new target spin from five equally likely states (20% each):
+
+- No spin.
+- Slow clockwise.
+- Fast clockwise.
+- Slow counterclockwise.
+- Fast counterclockwise.
+
+Each pick is independent, so the new target may equal the current spin, in which case nothing visibly changes.
+
+Intervals average 10 seconds and are never shorter than 3 seconds. For example, use 3 seconds plus an exponentially distributed delay with a mean of 7 seconds.
+
+Changes in rotation are always gradual and never snap. The angular velocity accelerates toward the target. If the direction reverses, the ship slows down, passes through zero spin, then speeds up in the opposite direction until it reaches the target rate. Moving to or from no spin is likewise a gradual slowdown or spin-up.
+
+**Thrust**
+
+| Control | Action |
+|---|---|
+| Up arrow | Forward impulse along the ship's current heading |
+| Down arrow | Reverse impulse, opposite the ship's current heading |
+
+Thrust is applied as impulses: each key press gives the ship a small, fixed change in velocity. The player taps rather than holds. Between impulses the ship drifts according to inertia.
+
+**Lives and respawn**
+
+- The player starts with 3 lives.
+- Any collision between an asteroid and the ship destroys the ship. The asteroid is unharmed and continues on its course.
+- If the player has lives remaining, a new ship respawns at an empty location in the asteroid field, away from nearby asteroids.
+- A newly respawned ship is briefly invulnerable to collisions. It drifts and responds to thrust normally during this period.
+- On respawn, targeting selects the asteroid nearest to the new ship.
+- The game ends when the last ship is destroyed.
+
+**Escalation**
+
+In the initial release, asteroid speed remains constant throughout a game. Escalation over time, most likely increasing asteroid speed, will be decided through playtesting.
+
+### 4. Gameplay Modes
+
+#### 4.1 Receive Mode
+
+The selected asteroid transmits its associated character audibly in Morse code.
+
+The character itself is not displayed.
+
+The player destroys the asteroid by typing the corresponding character on the keyboard.
+
+Example:
+
+- Player selects an asteroid.
+- Asteroid transmits `K` in CW.
+- Player types `K`.
+- Asteroid explodes.
+
+Morse playback repeats at a configurable interval while the asteroid remains selected.
+
+#### 4.2 Send Mode
+
+The selected asteroid displays its associated character.
+
+The player destroys the asteroid by sending that character using a physical Morse key, paddle, or supported keyboard-based keying interface.
+
+The game decodes the player's transmission and compares it with the target character.
+
+Example:
+
+- Player selects an asteroid displaying `R`.
+- Player sends `R` using a Morse key.
+- Asteroid explodes.
+
+#### 4.3 Repeat Back Mode (future consideration)
+
+Not part of v1. Recorded here for later consideration.
+
+The selected asteroid would transmit its character audibly in CW, with no visual representation. The player would recognize the character and key it back in CW using a Morse key.
+
+This mode would exercise both auditory recognition and physical sending.
+
+---
+
+### 5. Targeting and Controls
+
+#### 5.1 Primary targeting mechanism
+
+Keyboard-based targeting is the preferred default.
+
+This avoids requiring fine motor coordination from both hands simultaneously, particularly when one hand operates a physical Morse key.
+
+| Control | Action |
+|---|---|
+| Right arrow | Select the next asteroid outward (starting from the closest) |
+| Left arrow | Select the previous asteroid, back toward the closest |
+| Up arrow | Forward thrust impulse |
+| Down arrow | Reverse thrust impulse |
+| Alphanumeric keyboard | Submit character response in receive mode |
+| Physical Morse key | Submit CW response in send mode |
+| Tab | Toggle Morse reference mode on/off |
+
+Nearer and farther should preferably be determined by estimated time to impact with the ship rather than physical distance alone.
+
+Selection must remain attached to the selected asteroid even if its relative ordering changes.
+
+The selected asteroid is highlighted with a glowing outline that traces its shape and moves and rotates with it. No other asteroid has the glow. The glow must stay clearly visible against the phosphor-style palette and at every asteroid size.
+
+After the selected asteroid is destroyed, selection jumps automatically to the asteroid nearest the ship (by the same time-to-impact ordering). If no asteroids remain, nothing is selected until one spawns, and then that asteroid is selected.
+
+Right and left arrows wrap: pressing right on the farthest asteroid selects the nearest, and pressing left on the nearest selects the farthest.
+
+Only the selected asteroid transmits Morse audio. Bonus objects are the exception: they transmit independently (see 9.1).
+
+Changing targets must cancel the previous target's pending playback and initiate playback for the newly selected target.
+
+#### 5.2 Optional mouse targeting
+
+An alternative targeting mode allows the player to select asteroids by hovering over them with the mouse.
+
+The asteroid continues moving normally while selected.
+
+The player must track the moving asteroid to maintain selection.
+
+This provides an additional degree of visual and motor attentional load.
+
+#### 5.3 Optional automatic targeting
+
+An automatic targeting mode selects the asteroid representing the most imminent threat.
+
+This mode is useful for:
+
+- Absolute beginners.
+- Accessibility.
+- Conventional CW practice.
+- Establishing baseline recognition latency.
+- Comparing recognition performance under different attentional loads.
+
+Automatic targeting should not be the default competitive mode because it may substantially reduce visual attentional demands.
+
+---
+
+### 6. Character Pool
+
+Players must be able to explicitly configure which characters appear during gameplay.
+
+The game must support any nonempty subset of supported characters, including a pool containing only one or two characters.
+
+The character selector should provide individually selectable characters and convenient presets.
+
+#### 6.1 Supported material
+
+- Letters A–Z.
+- Numerals 0–9.
+- Common Morse punctuation.
+- Extended punctuation where supported.
+- Prosigns.
+- Common amateur radio abbreviations.
+- Q-codes.
+- Callsigns.
+- Words and short sequences.
+
+Letters and numerals constitute the initial implementation requirement. Extended material may be introduced incrementally.
+
+In v1, every asteroid carries exactly one character, as bonus objects do. Multi-character asteroids (prosigns, abbreviations, Q-codes, callsigns, words) are deferred. Whether their answers are checked one character at a time or typed and confirmed with Enter will be decided when they are added.
+
+#### 6.2 Character pool presets
+
+Examples:
+
+- Koch starter: K, M.
+- Full alphabet.
+- Numerals.
+- Alphabet and numerals.
+- Common punctuation.
+- Complete supported character set.
+- Custom selection.
+
+The player must not be required to follow a particular character learning order.
+
+#### 6.3 Character distribution strategies
+
+**Uniform**
+
+All enabled characters have equal probability of appearing.
+
+**Adaptive**
+
+Characters associated with slower recognition, incorrect responses, or lower proficiency appear more frequently.
+
+**Progressive**
+
+New characters are introduced as the player demonstrates proficiency with the existing character pool.
+
+Adaptive and progressive strategies are future enhancements. Uniform distribution is sufficient for the MVP.
+
+---
+
+### 7. Difficulty Configuration
+
+Difficulty must not be represented exclusively by a single global level.
+
+The following dimensions must be independently configurable.
+
+#### 7.1 CW difficulty
+
+- Character speed in WPM.
+- Sidetone frequency.
+- Audio volume.
+- Repetition interval.
+- Maximum repetitions.
+- Inter-character spacing for sequences.
+- Sending recognition tolerance.
+
+The player should be able to use high character speeds while maintaining generous spacing and slow visual gameplay.
+
+This is particularly important for beginners learning characters as complete auditory patterns rather than counting dits and dahs.
+
+#### 7.2 Visual difficulty
+
+- Asteroid velocity.
+- Asteroid spawn rate.
+- Maximum concurrent asteroids.
+- Asteroid size.
+- Velocity variation.
+- Trajectory variation.
+- Character rotation relative to the asteroid body (future enhancement).
+
+Increasing visual difficulty should increase attentional demands without changing CW difficulty.
+
+#### 7.3 Knowledge difficulty
+
+- Number of enabled characters.
+- Character distribution.
+- Inclusion of punctuation.
+- Inclusion of prosigns.
+- Inclusion of multi-character sequences.
+
+#### 7.4 Bonus difficulty
+
+- Frequency of bonus objects.
+- Bonus object velocity.
+- Complexity of associated CW material.
+- Bonus transmission speed.
+- Number of repetitions.
+
+#### 7.5 Example configurations
+
+**Absolute beginner**
+
+- Character pool: K, M.
+- Character speed: 25 WPM.
+- Slow asteroid movement.
+- Low asteroid density.
+- Unlimited repetitions.
+- Reference assistance available.
+
+**Intermediate**
+
+- Character pool: A–Z.
+- Character speed: 30 WPM.
+- Moderate asteroid movement and density.
+- Three repetitions.
+- Common abbreviations as bonus objects.
+
+**Advanced**
+
+- Full character pool.
+- Character speed: 35–40 WPM.
+- High asteroid density.
+- One or two repetitions.
+- Punctuation, prosigns, callsigns, and words as bonus material.
+
+These are illustrative presets rather than mandatory training progressions.
+
+---
+
+### 8. Integrated Morse Reference
+
+The game must include an easily accessible, bidirectional Morse reference mechanism.
+
+The reference exists to allow beginners to participate before mastering the entire configured character pool.
+
+Its use should be less efficient than knowing the answer, but should not incur an artificial scoring penalty.
+
+#### 8.1 Letter-to-sound lookup
+
+The player activates the reference shortcut and types a character.
+
+The game plays the corresponding Morse sound at the configured character speed.
+
+Example:
+
+```
+Reference shortcut → A → audible CW for A
+```
+
+The player can compare the reference sound with the selected asteroid's transmission or imitate the reference using a physical Morse key.
+
+#### 8.2 Sound-to-letter lookup
+
+The player activates the reference shortcut and sends a Morse character using a supported keying interface.
+
+The game decodes the transmission and displays the corresponding character.
+
+Example:
+
+```
+Reference shortcut → keyed Morse → displayed character
+```
+
+This allows a player to imitate an unfamiliar sound and discover its corresponding letter.
+
+#### 8.3 Reference behavior
+
+- Reference assistance is available in every gameplay mode.
+- Asteroids continue moving normally.
+- The selected target remains selected.
+- Reference playback takes precedence over target playback.
+- Reference interactions do not count as gameplay responses.
+- Using the reference does not automatically destroy a target.
+- No points are deducted.
+- Reference use is recorded in training statistics.
+- Visual dit/dah notation should not be displayed by default.
+
+The reference shortcut is **Tab**, and it toggles. Pressing Tab enters reference mode, where any number of lookups can be made. Pressing Tab again returns to normal play. While reference mode is on, typed characters are lookups, not answers, and the HUD shows clearly that reference mode is active.
+
+Tab does not conflict with character responses or punctuation. The game must call `preventDefault()` on Tab so the browser does not move keyboard focus.
+
+#### 8.4 Training rationale
+
+The natural cost of using assistance is time.
+
+Players who recognize characters automatically will destroy more asteroids, achieve higher scores, and survive longer.
+
+Players should therefore naturally reduce their reliance on assistance as proficiency develops.
+
+---
+
+### 9. Bonus Objects
+
+Occasional bonus objects travel horizontally or diagonally across the playing field, similar to the UFO in classic Space Invaders.
+
+Unlike asteroids, bonus objects do not threaten the ship.
+
+They disappear after leaving the playing field.
+
+Bonus objects should be whimsical, unexpected, and occasionally absurd.
+
+Examples:
+
+- Spinning kittens knitting scarves.
+- Flying teapots.
+- Space llamas.
+- Flying toasters.
+- Disco balls.
+- Confused whales.
+
+#### 9.1 Bonus gameplay
+
+Bonus objects are never targeted and have no targeting controls. They advertise their character on their own for as long as they are on screen:
+
+- **Send mode:** The bonus object flashes its character for 0.5 seconds every 2 seconds.
+- **Receive mode:** The bonus object transmits its character in CW at its own sidetone frequency, chosen at random for each bonus object between 400 and 900 Hz and always more than 25 Hz away from the configured default sidetone. The character repeats continuously, with a short gap between repetitions, for as long as the object is on screen. This transmission may overlap with the selected asteroid's transmission.
+
+In v1, each bonus object carries a single character. Bonus characters are always drawn from outside the player's active character pool, so a bonus object never shares a character with an asteroid.
+
+Typing or sending a bonus object's character captures it, regardless of which asteroid is selected.
+
+Successfully responding destroys or otherwise captures the object and awards substantially more points.
+
+Missing or ignoring a bonus object incurs no penalty.
+
+Regular asteroids continue moving during bonus interactions.
+
+#### 9.2 Bonus CW material
+
+Bonus objects introduce material beyond the player's normal practice difficulty.
+
+In v1, bonus material is limited to single characters outside the active pool. Multi-character bonus objects, worth more points, are a future enhancement; the sequences in the table below apply to that later version.
+
+Examples:
+
+| Difficulty | Bonus material |
+|---|---|
+| Beginner | CQ, HI, or short sequences of learned characters |
+| Intermediate | DE, 73, RST, QTH |
+| Advanced | Uncommon punctuation such as +, !, /, ? |
+| Expert | Prosigns, Q-codes, callsigns |
+| Master | Words and short phrases |
+
+Bonus material may be difficult because of sequence length, character obscurity, increased speed, reduced repetition, or unfamiliar sidetone frequency.
+
+Bonus objects should not introduce additional control complexity.
+
+#### 9.3 Adaptive progression
+
+Future implementations may promote previously difficult bonus material into the regular asteroid population after the player demonstrates proficiency.
+
+The bonus system should encourage curiosity and positive engagement with unfamiliar CW material.
+
+---
+
+### 10. Scoring
+
+The scoring system should reward:
+
+- Correct responses.
+- Rapid recognition.
+- Sustained survival.
+- Successful bonus interactions.
+
+The initial scoring system should remain simple.
+
+A provisional scoring model:
+
+- Regular asteroid: 100 points.
+- Bonus object: 500–1,000 points.
+- Incorrect response: no points.
+- Reference lookup: no points or explicit deduction.
+- Missed bonus object: no deduction.
+
+Recognition speed is naturally rewarded through the ability to destroy more asteroids before losing all ships.
+
+Explicit latency-based score multipliers are not required for the MVP.
+
+The player should always understand why points were awarded.
+
+---
+
+### 11. Leaderboards
+
+Dit-Dahsteroids should eventually provide an old-school arcade-style high-score leaderboard.
+
+Players identify themselves using their amateur radio callsign or an optional nickname.
+
+The visual presentation should evoke classic arcade high-score screens.
+
+#### 11.1 Leaderboard categories
+
+Scores should only be directly compared between equivalent game configurations.
+
+A leaderboard configuration should identify:
+
+- Gameplay mode.
+- Character pool.
+- CW speed.
+- Repetition settings.
+- Visual difficulty.
+- Targeting mode.
+- Bonus configuration.
+- Game rules version.
+
+Standardized competitive presets should be provided to avoid fragmenting the leaderboard across arbitrary custom configurations.
+
+Custom configurations should still support local personal bests.
+
+Reference assistance remains available during competitive gameplay.
+
+#### 11.2 Persistence
+
+Firebase Firestore is the preferred initial candidate for shared leaderboard persistence.
+
+The core game must not depend on Firebase availability.
+
+Players must be able to play without authentication or an internet connection once the application is available locally.
+
+A leaderboard entry may contain:
+
+```typescript
+interface HighScore {
+  id: string;
+  callsign: string;
+  score: number;
+  configurationId: string;
+  rulesVersion: string;
+  accuracy: number;
+  medianResponseMs: number | null;
+  survivalMs: number;
+  referenceLookupCount: number;
+  createdAt: number;
+}
+```
+
+Use appropriate Firebase security rules, input validation, and abuse mitigation.
+
+Client-generated scores cannot be considered tamper-proof. Sophisticated anti-cheat mechanisms are outside the initial project scope.
+
+---
+
+### 12. Training Instrumentation
+
+Training instrumentation is a central feature of the project, not merely a gameplay enhancement.
+
+The game should collect data that may help evaluate whether automatic CW recognition improves over time.
+
+#### 12.1 Per-attempt data
+
+Record:
+
+- Target character or sequence.
+- Gameplay mode.
+- Character speed.
+- Target selection timestamp.
+- Transmission start timestamp.
+- Transmission completion timestamp.
+- Response timestamp.
+- Submitted response.
+- Correctness.
+- Number of transmissions heard.
+- Whether reference assistance was used.
+- Concurrent asteroid count.
+- Configured visual difficulty.
+- Targeting mode.
+- Estimated target time to impact.
+
+Use monotonic timestamps for latency measurements.
+
+#### 12.2 Recognition latency
+
+For receive mode, the primary recognition latency metric is:
+
+```
+Response timestamp − transmission completion timestamp
+```
+
+Responses occurring before transmission completion should be retained and identified separately rather than discarded or silently clamped.
+
+For repeated transmissions, record sufficient information to distinguish first-presentation recognition from recognition following multiple presentations.
+
+Send mode (and any future keyed modes) should maintain separate metrics because physical keying introduces additional response duration.
+
+#### 12.3 Per-character proficiency
+
+Maintain independent statistics for each character and gameplay mode:
+
+- Number of presentations.
+- Number of correct responses.
+- Number of incorrect responses.
+- Accuracy.
+- Median response latency.
+- Response latency distribution.
+- First-presentation recognition rate.
+- Reference usage rate.
+- Recent performance trends.
+
+#### 12.4 Experimental conditions
+
+The architecture should support comparisons between:
+
+- Stationary or automatic targets.
+- Keyboard-based targeting.
+- Mouse-based tracking.
+- Low visual load.
+- Moderate visual load.
+- High visual load.
+
+The objective is to investigate how concurrent attentional demands affect CW recognition performance and learning over time.
+
+Reduced latency alone should not be treated as definitive proof of instant character recognition.
+
+#### 12.5 Local persistence
+
+Use IndexedDB or an equivalent browser-native persistence mechanism for training history.
+
+Player settings may be stored in LocalStorage.
+
+Future versions should support exporting training data in JSON or CSV format.
+
+---
+
+### 13. Audio Requirements
+
+Use the Web Audio API for Morse generation.
+
+CW timing must be independent of the graphics rendering loop.
+
+Schedule audio using the Web Audio clock rather than relying on JavaScript timers for individual dits and dahs.
+
+Standard Morse timing:
+
+- Dit: one unit.
+- Dah: three units.
+- Intra-character gap: one unit.
+- Inter-character gap: three units.
+- Inter-word gap: seven units.
+
+The nominal dit duration in milliseconds is:
+
+```
+1200 / WPM
+```
+
+Support independently configurable additional spacing where appropriate.
+
+Audio should use smooth attack and release envelopes to minimize key clicks.
+
+Only one target transmission should be audible at a time. Bonus object transmissions are the exception: they use a different sidetone (see 9.1) and may overlap the target transmission.
+
+Pending audio must be cancellable when:
+
+- Target selection changes.
+- A target is destroyed.
+- The ship is destroyed.
+- Reference playback begins.
+- The game ends.
+
+A cancelled transmission should not be recorded as a complete presentation.
+
+Explosion and bonus sound effects must not obscure Morse audio. Sound effects should be independently configurable or disabled.
+
+---
+
+### 14. Physical Morse Key Support
+
+Support physical Morse keys through compatible USB adapters, including Lakey and VBand-compatible devices.
+
+The implementation should accommodate:
+
+- Straight keys.
+- Single-lever paddles.
+- Dual-lever paddles.
+- Keyboard-based keying.
+- Iambic keying, including mode B.
+
+The input architecture should separate device-specific events from Morse decoding.
+
+Possible normalized input events include:
+
+```typescript
+type KeyInputEvent =
+  | { type: "keyDown"; timestamp: number }
+  | { type: "keyUp"; timestamp: number }
+  | { type: "ditDown"; timestamp: number }
+  | { type: "ditUp"; timestamp: number }
+  | { type: "dahDown"; timestamp: number }
+  | { type: "dahUp"; timestamp: number };
+```
+
+The Morse decoder must support configurable timing tolerance and character completion detection.
+
+Investigate the implementation used by:
+
+https://zp5dxs.github.io/morse-practice/
+
+This application has previously been used successfully with the intended USB adapter.
+
+Verify the source code, device protocol, browser compatibility, and licensing before reusing any implementation.
+
+Do not assume that WebHID is required. Some adapters may expose ordinary keyboard events.
+
+---
+
+### 15. Visual Design
+
+The game should embrace a retro arcade aesthetic.
+
+Preferred characteristics:
+
+- Dark space background.
+- Procedurally generated vector asteroids.
+- Glowing phosphor-style text.
+- Minimal heads-up display.
+- Clear targeting reticles.
+- Satisfying particle explosions.
+- Whimsical bonus objects.
+- Old-school leaderboard presentation.
+
+The visual design should be engaging without obscuring essential gameplay information.
+
+The game should avoid unnecessary visual clutter, menus, inventory systems, power-up management, or complex spacecraft controls.
+
+#### 15.1 Heads-up display
+
+Display:
+
+- Current score.
+- Remaining lives.
+- Current gameplay mode.
+- CW speed.
+- Selected target indicator.
+- Bonus object availability.
+- Reference mode indicator when active.
+
+Detailed training statistics should generally be presented after gameplay rather than continuously competing for attention during play.
+
+---
+
+### 16. Technical Architecture
+
+#### 16.1 Preferred technology stack
+
+- TypeScript.
+- Vite.
+- HTML5 Canvas 2D.
+- Web Audio API.
+- `requestAnimationFrame()`.
+- Browser keyboard and pointer events.
+- IndexedDB.
+- LocalStorage.
+- Firebase Firestore for optional shared leaderboards.
+
+Prefer vanilla TypeScript and minimal runtime dependencies. No UI framework. Use pnpm as the package manager and Vitest for tests.
+
+A conventional game engine is not necessary for the initial implementation.
+
+The application should be deployable as a static website.
+
+#### 16.2 Architectural principles
+
+- Separate game simulation from rendering.
+- Separate Morse encoding, decoding, and audio from gameplay.
+- Separate physical input devices from Morse interpretation.
+- Keep training instrumentation independent of scoring.
+- Keep remote persistence independent of the core game.
+- Use elapsed-time-based movement rather than frame-dependent movement.
+- Use explicit state transitions for gameplay and reference interactions.
+- Make the CW subsystem reusable by future training games.
+
+#### 16.3 Suggested project structure
+
+```text
+src/
+  game/
+    engine.ts
+    asteroid.ts
+    bonus-object.ts
+    targeting.ts
+    collision.ts
+    scoring.ts
+    explosion.ts
+    renderer.ts
+
+  cw/
+    alphabet.ts
+    encoder.ts
+    decoder.ts
+    audio.ts
+    keyer.ts
+    reference.ts
+
+  input/
+    keyboard.ts
+    pointer.ts
+    key-device.ts
+    lakey.ts
+    vband.ts
+
+  training/
+    character-pool.ts
+    difficulty.ts
+    statistics.ts
+    adaptive.ts
+
+  persistence/
+    settings.ts
+    local-history.ts
+    leaderboard.ts
+    firebase.ts
+
+  ui/
+    settings.ts
+    hud.ts
+    game-over.ts
+    leaderboard.ts
+
+  main.ts
+```
+
+This structure is illustrative. Prefer a simpler structure where appropriate rather than creating empty abstractions for future functionality.
+
+#### 16.4 Testing
+
+Include automated tests for:
+
+- Morse encoding and decoding.
+- Morse timing calculations.
+- Character pool selection.
+- Target ordering.
+- Target selection stability.
+- Correct and incorrect responses.
+- Reference command isolation.
+- Audio cancellation state.
+- Scoring.
+- Statistics collection.
+- Configuration serialization.
+
+Where practical, inject clocks and random-number generators to support deterministic testing.
+
+---
+
+### 17. Implementation Roadmap
+
+#### Phase 1 — Core gameplay prototype
+
+Implement:
+
+- Canvas rendering.
+- Continuously moving asteroids.
+- Player ship with inertia-based drift, random orientation changes, and forward/reverse thrust.
+- Ship destruction on collision, lives, and respawn.
+- Keyboard targeting.
+- Visible target characters.
+- Typed responses for testing.
+- Correct-response destruction.
+- Particle explosions.
+- Basic scoring.
+- Game-over state.
+- Configurable character pool.
+- Configurable asteroid speed and spawn rate.
+
+No backend is required.
+
+**First build scope:** Phase 1 together with Phase 2's Receive-mode audio (Morse encoding, Web Audio playback, configurable WPM and repetition, audio cancellation, and receive-mode responses), so the core loop can be played by ear from the first build. The rest of Phase 2 follows.
+
+#### Phase 2 — CW receive mode
+
+Implement:
+
+- Morse encoding.
+- Web Audio playback.
+- Configurable WPM.
+- Configurable repetition.
+- Audio cancellation.
+- Receive-mode responses.
+- Letter-to-sound reference lookup.
+- Recognition latency instrumentation.
+
+At the end of this phase, the central training hypothesis should be testable.
+
+#### Phase 3 — Physical keying
+
+Implement:
+
+- USB adapter integration.
+- Straight-key input.
+- Paddle input.
+- Morse decoding.
+- Send mode.
+- Sound-to-letter reference lookup.
+- Separate sending statistics.
+
+#### Phase 4 — Training and progression
+
+Implement:
+
+- Persistent training history.
+- Per-character statistics.
+- Additional targeting modes.
+- Difficulty presets.
+- Adaptive character distribution.
+- Progressive character introduction.
+- Bonus objects.
+- Multi-character sequences.
+
+#### Phase 5 — Community features
+
+Implement:
+
+- Firebase leaderboard.
+- Callsign or nickname entry.
+- Standardized competitive configurations.
+- Local personal bests.
+- Global high-score display.
+- Basic abuse mitigation.
+
+#### Phase 6 — Refinement
+
+Potential enhancements:
+
+- Additional whimsical bonus objects.
+- Instant word recognition exercises.
+- Advanced prosign training.
+- Callsign recognition.
+- Data export.
+- Experimental attentional-load comparisons.
+- Repeat back mode (see 4.3).
+- Offline installation through PWA support.
+
+---
+
+### 18. MVP Acceptance Criteria
+
+The initial playable CW prototype is considered successful when:
+
+- A player can configure a character pool containing as few as two characters.
+- Asteroids continuously tumble through the field, threatening the ship.
+- The player can select nearer and farther asteroids using arrow keys.
+- The selected asteroid transmits its character in Morse.
+- Typing the correct character destroys the selected asteroid.
+- Incorrect responses leave the asteroid intact.
+- Asteroids continue moving during all CW interactions.
+- CW speed and asteroid movement speed can be adjusted independently.
+- The player can access letter-to-sound reference assistance without stopping gameplay.
+- Recognition latency and correctness are recorded.
+- The game can run entirely client-side.
+- The game is sufficiently enjoyable to encourage repeated voluntary practice.
+
+---
+
+### 19. Open Design Decisions
+
+The following details are intentionally provisional:
+
+- Whether extra lives can be earned.
+- Duration of post-respawn invulnerability.
+- Slow and fast ship spin rates, and the rate of angular acceleration between them.
+- Safe spawn distance from the ship.
+- Size of each thrust impulse.
+- Asteroid speed escalation over time.
+- Default asteroid spawn rate and velocity.
+- Default repetition interval.
+- Exact bonus scoring.
+- Physical key adapter implementation.
+- Adaptive proficiency thresholds.
+- Standardized leaderboard configurations.
+- Authentication and leaderboard abuse mitigation.
+- Handling of ambiguous prosign and punctuation encodings.
+
+These should be resolved through prototyping and playtesting rather than premature architectural complexity.
+
+---
+
+### 20. Instructions for the Implementing Agent
+
+Begin with the smallest playable implementation that demonstrates the core interaction.
+
+Do not implement the entire roadmap at once.
+
+Prioritize:
+
+1. Continuous asteroid movement.
+2. Simple target selection.
+3. Correct-response destruction.
+4. Reliable Morse audio.
+5. Independently adjustable attentional load.
+6. Character pool configuration.
+7. Reference assistance.
+8. Training instrumentation.
+
+Preserve the simplicity of the gameplay throughout development.
+
+Do not introduce conventional arcade mechanics merely because they are common in other games.
+
+The game should make deliberate CW decoding inefficient without making the learning process punitive.
+
+Above all, preserve the central design philosophy:
+
+**Make knowledge more efficient than assistance, and make practice something the player genuinely wants to do.**
+
+#### Existing Implementation Reference
+
+Before implementing CW audio, sidetone generation, Morse keying, decoding, or physical device integration, review the existing Morsey codebase located at:
+
+`/home/jlecount/code/personal/morsey`
+
+This is a working implementation that already addresses many of these requirements.
+
+#### Licensing
+
+Dit-Dahsteroids is licensed under **AGPL-3.0** (see `LICENSE`). This is deliberate: forks must stay open, including hosted versions. The deployed site must link to its source repository, for example from the footer or the About screen, to meet AGPL's network-use clause (§13).
+
+Morsey is a **reference, not a source to copy from**. Use it to understand what works: timing rules, envelope shaping to avoid key clicks, how the decoder tells dits from dahs, and how the keyer and USB input behave. Its logic and approach may be paraphrased, but its source code must not be copied verbatim. Rewrite each part in this project's own structure and style, guided by the published standards such as ITU Morse timing and the Web Audio and Web Serial/HID APIs. Plain facts such as the Morse character table are not code and may be used freely.
