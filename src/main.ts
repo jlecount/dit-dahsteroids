@@ -97,7 +97,7 @@ function openSettings(): void {
         else show(state === 'over' ? gameOverPanel(engine!.score, log, newGame, openSettings) : startPanel(newGame, openSettings));
       },
       () => {
-        if (resumeState === 'paused') show(pausedPanel(resume));
+        if (resumeState === 'paused') show(pausedPanel(resume, openSettings));
         else show(state === 'over' ? gameOverPanel(engine!.score, log, newGame, openSettings) : startPanel(newGame, openSettings));
       },
     ),
@@ -108,7 +108,7 @@ function pause(): void {
   if (state !== 'playing') return;
   state = 'paused';
   director?.stopAll();
-  show(pausedPanel(resume));
+  show(pausedPanel(resume, openSettings));
 }
 
 function resume(): void {

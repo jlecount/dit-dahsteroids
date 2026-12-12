@@ -12,7 +12,7 @@ export function startPanel(onStart: () => void, onSettings: () => void): HTMLEle
   el.innerHTML = `
     <h1>DIT-DAHSTEROIDS</h1>
     <p>Your navigation is dead and the ship spins on its own. Morse code is your weapon: select an asteroid, listen, and type the character you hear.</p>
-    <p><kbd>Tab</kbd> select farther · <kbd>Shift</kbd>+<kbd>Tab</kbd> select nearer · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · <kbd>Shift</kbd>+<kbd>Enter</kbd> reverse · type a character to answer · <kbd>F2</kbd> reference mode · <kbd>Esc</kbd> settings</p>
+    <p><kbd>Tab</kbd> select farther · <kbd>Shift</kbd>+<kbd>Tab</kbd> select nearer · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · <kbd>Shift</kbd>+<kbd>Enter</kbd> reverse · type a character to answer · <kbd>F2</kbd> reference mode · <kbd>Esc</kbd> pause (then Settings)</p>
     <div class="row"><button id="go" type="button">Start</button><button id="cfg" type="button">Settings</button></div>`;
   el.querySelector('#go')!.addEventListener('click', onStart);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
@@ -101,10 +101,11 @@ export function gameOverPanel(score: number, log: TrainingLog, onAgain: () => vo
   return el;
 }
 
-export function pausedPanel(onResume: () => void): HTMLElement {
+export function pausedPanel(onResume: () => void, onSettings: () => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card';
-  el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button></div>`;
+  el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button><button id="s" type="button">Settings</button></div>`;
   el.querySelector('#r')!.addEventListener('click', onResume);
+  el.querySelector('#s')!.addEventListener('click', onSettings);
   return el;
 }
