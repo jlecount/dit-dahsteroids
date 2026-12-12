@@ -1,0 +1,110 @@
+import type { Config } from '../config';
+import { PRESETS, normalizeConfig } from '../config';
+import { isSupported } from '../cw/alphabet';
+import { THEMES } from '../render/theme';
+import type { TrainingLog } from '../training/log';
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+export function startPanel(onStart: () => void, onSettings: () => void): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `
+    <h1>DIT-DAHSTEROIDS</h1>
+    <p>Your navigation is dead and the ship spins on its own. Morse code is your weapon: select an asteroid, listen, and type the character you hear.</p>
+    <p><kbd>Tab</kbd> select farther · <kbd>Shift</kbd>+<kbd>Tab</kbd> select nearer · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · <kbd>Shift</kbd>+<kbd>Enter</kbd> reverse · type a character to answer · <kbd>F2</kbd> reference mode · <kbd>Esc</kbd> settings</p>
+    <div class="row"><button id="go" type="button">Start</button><button id="cfg" type="button">Settings</button></div>`;
+  el.querySelector('#go')!.addEventListener('click', onStart);
+  el.querySelector('#cfg')!.addEventListener('click', onSettings);
+  (el.querySelector('#go') as HTMLButtonElement).focus();
+  return el;
+}
+
+export function settingsPanel(
+  config: Config,
+  themeId: string,
+  onApply: (c: Config, themeId: string) => void,
+  onClose: () => void,
+): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'card';
+  const presetOptions = Object.keys(PRESETS).map((k) => `<option>${esc(k)}</option>`).join('');
+  const themeOptions = THEMES.map((t) => `<option value="${t.id}" ${t.id === themeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+  const slider = (id: string, label: string, min: number, max: number, step: number, v: number) =>
+    `<label for="${id}">${label}</label><div><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${v}"><span class="val" id="${id}-v">${v}</span></div>`;
+  el.innerHTML = `
+    <h2>Settings</h2>
+    <div class="grid">
+      <label for="mode">Mode</label>
+      <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="visible" ${config.mode === 'visible' ? 'selected' : ''}>Visible (test aid)</option></select>
+      <label for="playback">Playback</label>
+      <select id="playback"><option value="continuous" ${config.playback === 'continuous' ? 'selected' : ''}>Continuous (repeats)</option><option value="once" ${config.playback === 'once' ? 'selected' : ''}>On selection only (Space replays)</option></select>
+      <label for="preset">Preset</label>
+      <select id="preset"><option value="">— choose to fill pool —</option>${presetOptions}</select>
+      <label for="pool">Character pool</label><input id="pool" type="text" value="${esc(config.pool.join(''))}" autocomplete="off" spellcheck="false">
+      ${slider('wpm', 'CW speed (WPM)', 5, 40, 1, config.wpm)}
+      ${slider('sidetone', 'Tone (Hz)', 300, 1000, 10, config.sidetone)}
+      ${slider('volume', 'Volume', 0, 1, 0.05, config.volume)}
+      ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
+      ${slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed)}
+      ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
+      ${slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids)}
+      ${slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.1, config.asteroidSize)}
+      <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
+    </div>
+    <p id="err" style="color:var(--danger)" role="alert"></p>
+    <div class="row"><button id="apply" type="button">Apply &amp; resume</button><button id="cancel" type="button">Cancel</button></div>`;
+
+  const q = <T extends HTMLElement>(id: string) => el.querySelector<T>('#' + id)!;
+  for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
+    r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
+  }
+  q<HTMLSelectElement>('preset').addEventListener('change', (e) => {
+    const p = PRESETS[(e.target as HTMLSelectElement).value];
+    if (p) q<HTMLInputElement>('pool').value = p.join('');
+  });
+  q('apply').addEventListener('click', () => {
+    const pool = [...new Set([...q<HTMLInputElement>('pool').value.toUpperCase()].filter(isSupported))];
+    if (pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
+    const n = (id: string) => Number(q<HTMLInputElement>(id).value);
+    const next = normalizeConfig({
+      mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
+      wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), repeatGap: n('repeatGap'),
+      maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
+      asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
+      spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
+    });
+    onApply(next, q<HTMLSelectElement>('theme').value);
+  });
+  q('cancel').addEventListener('click', onClose);
+  return el;
+}
+
+export function gameOverPanel(score: number, log: TrainingLog, onAgain: () => void, onSettings: () => void): HTMLElement {
+  const s = log.summary();
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `
+    <h2>GAME OVER</h2>
+    <p>Final score: <b style="color:var(--gold)">${score}</b></p>
+    <table class="stats">
+      <tr><td>Responses</td><td>${s.attempts}</td></tr>
+      <tr><td>Correct</td><td>${s.correct} (${pct(s.accuracy)})</td></tr>
+      <tr><td>Median latency</td><td>${s.medianLatency === null ? '—' : s.medianLatency.toFixed(2) + ' s after the tone ended'}</td></tr>
+      <tr><td>Reference lookups</td><td>${s.referenceUses}</td></tr>
+    </table>
+    <div class="row"><button id="again" type="button">Play again</button><button id="cfg" type="button">Settings</button></div>`;
+  el.querySelector('#again')!.addEventListener('click', onAgain);
+  el.querySelector('#cfg')!.addEventListener('click', onSettings);
+  (el.querySelector('#again') as HTMLButtonElement).focus();
+  return el;
+}
+
+export function pausedPanel(onResume: () => void): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button></div>`;
+  el.querySelector('#r')!.addEventListener('click', onResume);
+  return el;
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dit-Dahsteroids</title>
+  <link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="hud" aria-live="off">
+      <span>SCORE <b id="score">0</b></span>
+      <span>LIVES <b id="lives"></b></span>
+      <span>MODE <b id="mode"></b></span>
+      <span>CW <b id="wpm"></b> WPM</span>
+      <span id="refflag" hidden>REFERENCE</span>
+      <button id="settings-btn" type="button">Settings (Esc)</button>
+    </header>
+    <div id="stage">
+      <canvas id="game" width="1280" height="720"></canvas>
+      <div id="overlay"></div>
+    </div>
+    <footer>
+      Dit-Dahsteroids is free software under the
+      <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noopener">AGPL-3.0</a> ·
+      <a id="source-link" href="#" target="_blank" rel="noopener">Source code</a>
+    </footer>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

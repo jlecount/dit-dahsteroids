@@ -1,0 +1,300 @@
+import type { Config } from '../config';
+import type { Engine } from '../game/engine';
+import type { Asteroid } from '../game/asteroid';
+import { SHIP_RADIUS } from '../game/ship';
+import type { Theme } from './theme';
+
+function hexRgb(h: string): [number, number, number] {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function rgba(h: string, a: number): string {
+  const [r, g, b] = hexRgb(h);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function ramp(stops: string[], t: number): string {
+  const x = Math.min(0.999, Math.max(0, t)) * (stops.length - 1);
+  const i = Math.floor(x);
+  const a = hexRgb(stops[i]!);
+  const b = hexRgb(stops[i + 1]!);
+  const f = x - i;
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k]! - v) * f)).join(',')})`;
+}
+
+export interface RenderState {
+  config: Config;
+  referenceMode: boolean;
+  lastLookup: string;
+  /** Wall-clock seconds, for blinking. */
+  clock: number;
+  /** Seconds since last forward/reverse thrust, and its direction. */
+  thrustAge: number;
+  thrustDir: 1 | -1;
+  paused: boolean;
+}
+
+export class Renderer {
+  private readonly ctx: CanvasRenderingContext2D;
+  private backdrop: HTMLCanvasElement | null = null;
+  private backdropTheme = '';
+  theme: Theme;
+
+  constructor(canvas: HTMLCanvasElement, theme: Theme) {
+    const c = canvas.getContext('2d');
+    if (!c) throw new Error('Canvas 2D is unavailable');
+    this.ctx = c;
+    this.theme = theme;
+  }
+
+  setTheme(t: Theme): void {
+    this.theme = t;
+  }
+
+  draw(engine: Engine, st: RenderState): void {
+    const { ctx, theme: t } = this;
+    const { width: W, height: H } = engine.world;
+    if (this.backdropTheme !== t.id || !this.backdrop) this.buildBackdrop(W, H);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(this.backdrop!, 0, 0);
+
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const selected = engine.selected;
+    for (const a of engine.asteroids) this.drawAsteroid(a, a.id === selected?.id, st);
+    if (engine.ship) this.drawShip(engine, st);
+    this.drawParticles(engine);
+    this.drawAward(engine);
+
+    if (engine.hitFlash > 0) {
+      ctx.fillStyle = rgba('#ff2d2d', engine.hitFlash * 0.5);
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (st.referenceMode) this.drawReferenceFrame(W, H, st);
+  }
+
+  private buildBackdrop(W: number, H: number): void {
+    const t = this.theme;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d')!;
+    g.fillStyle = t.bg;
+    g.fillRect(0, 0, W, H);
+    for (const [x, y, r, col, al] of t.nebulae) {
+      const grad = g.createRadialGradient(x, y, 0, x, y, r);
+      grad.addColorStop(0, rgba(col, al));
+      grad.addColorStop(1, rgba(col, 0));
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+    }
+    // Deterministic star field so it doesn't shimmer between rebuilds.
+    let s = 12345;
+    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 160; i++) {
+      g.globalAlpha = 0.25 + r() * 0.7;
+      g.fillStyle = t.stars[Math.floor(r() * t.stars.length)]!;
+      const size = r() < 0.12 ? 2 : 1;
+      g.fillRect(Math.floor(r() * W), Math.floor(r() * H), size, size);
+    }
+    this.backdrop = c;
+    this.backdropTheme = t.id;
+  }
+
+  private drawAsteroid(a: Asteroid, isSelected: boolean, st: RenderState): void {
+    const { ctx, theme: t } = this;
+    const color = t.asteroids[a.id % t.asteroids.length]!;
+    const path = () => {
+      ctx.beginPath();
+      const cos = Math.cos(a.angle);
+      const sin = Math.sin(a.angle);
+      a.shape.forEach((p, i) => {
+        const x = a.x + p.x * cos - p.y * sin;
+        const y = a.y + p.x * sin + p.y * cos;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+    };
+
+    ctx.save();
+    path();
+    ctx.fillStyle = rgba(color, 0.08);
+    ctx.fill();
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8 * t.glow;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    if (isSelected) {
+      ctx.save();
+      // Wide soft halo, then a crisp bright outline: visible at every size.
+      path();
+      ctx.shadowColor = t.select.halo;
+      ctx.shadowBlur = 26 * Math.max(0.5, t.glow);
+      ctx.strokeStyle = rgba(t.select.halo, 0.55);
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      path();
+      ctx.shadowBlur = 10 * t.glow;
+      ctx.strokeStyle = t.select.outline;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      // Reticle brackets (non-hue cue): four corners, slowly counter-rotating.
+      const rr = a.radius + 12;
+      const rot = -st.clock * 0.8;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = t.select.halo;
+      ctx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) {
+        const base = rot + (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, rr, base - 0.22, base + 0.22);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (st.config.mode === 'visible') {
+      ctx.save();
+      ctx.font = `bold ${Math.round(a.radius * 1.1)}px ui-monospace, Menlo, Consolas, monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = t.fg;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8 * t.glow;
+      ctx.fillText(a.char, a.x, a.y + a.radius * 0.05);
+      ctx.restore();
+    }
+  }
+
+  private drawShip(engine: Engine, st: RenderState): void {
+    const { ctx, theme: t } = this;
+    const s = engine.ship!;
+    // Invulnerable: blink and ring (shape cue as well as colour).
+    const blinkOff = s.invulnerable > 0 && Math.floor(st.clock * 8) % 2 === 0;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.angle);
+    if (s.invulnerable > 0) {
+      ctx.save();
+      ctx.rotate(-s.angle);
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = t.shield;
+      ctx.shadowColor = t.shield;
+      ctx.shadowBlur = 10 * t.glow;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, SHIP_RADIUS + 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (!blinkOff) {
+      const r = SHIP_RADIUS;
+      if (st.thrustAge < 0.18) {
+        const dir = st.thrustDir;
+        const len = (dir === 1 ? 14 : 8) * (1 - st.thrustAge / 0.18) + 4;
+        ctx.beginPath();
+        if (dir === 1) {
+          ctx.moveTo(-r * 0.7, -r * 0.35);
+          ctx.lineTo(-r * 0.7 - len, 0);
+          ctx.lineTo(-r * 0.7, r * 0.35);
+        } else {
+          ctx.moveTo(r * 0.6, -r * 0.5);
+          ctx.lineTo(r * 0.6 + len, -r * 0.6);
+          ctx.moveTo(r * 0.6, r * 0.5);
+          ctx.lineTo(r * 0.6 + len, r * 0.6);
+        }
+        ctx.strokeStyle = t.ship.flame1;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = t.ship.flame2;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(r, 0);
+      ctx.lineTo(-r * 0.8, r * 0.7);
+      ctx.lineTo(-r * 0.45, 0);
+      ctx.lineTo(-r * 0.8, -r * 0.7);
+      ctx.closePath();
+      ctx.shadowColor = t.ship.glow;
+      ctx.shadowBlur = 12 * t.glow;
+      ctx.strokeStyle = t.ship.stroke;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawParticles(engine: Engine): void {
+    const { ctx, theme: t } = this;
+    ctx.save();
+    for (const p of engine.particles) {
+      const k = p.life / p.maxLife;
+      ctx.globalAlpha = Math.min(1, k * 1.5);
+      const col = ramp(p.kind === 'line' ? t.boomB : t.boomA, 1 - k * (0.6 + p.tint * 0.4));
+      if (p.kind === 'line') {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.cos(p.angle) * 12 * k, p.y + Math.sin(p.angle) * 12 * k);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = col;
+        ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size * k + 0.5, p.size * k + 0.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawAward(engine: Engine): void {
+    const aw = engine.lastAward;
+    if (!aw) return;
+    const age = engine.time - aw.at;
+    if (age > 1.1) return;
+    const { ctx, theme: t } = this;
+    ctx.save();
+    ctx.globalAlpha = 1 - age / 1.1;
+    ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = t.gold;
+    ctx.shadowColor = t.gold;
+    ctx.shadowBlur = 8 * t.glow;
+    ctx.fillText(`+${aw.points}`, aw.x, aw.y - 18 - age * 30);
+    ctx.restore();
+  }
+
+  private drawReferenceFrame(W: number, H: number, st: RenderState): void {
+    const { ctx, theme: t } = this;
+    ctx.save();
+    ctx.fillStyle = t.ref.tint;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = t.ref.color;
+    ctx.lineWidth = 6;
+    ctx.setLineDash([18, 10]);
+    ctx.strokeRect(3, 3, W - 6, H - 6);
+    ctx.setLineDash([]);
+    const bw = 520;
+    const bh = 54;
+    const x = (W - bw) / 2;
+    const y = H - bh - 18;
+    ctx.fillStyle = t.ref.panel;
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeStyle = t.ref.color;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, bw, bh);
+    ctx.fillStyle = t.ref.text;
+    ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lookup = st.lastLookup ? `   last: ${st.lastLookup}` : '';
+    ctx.fillText(`REFERENCE MODE — type a character to hear it${lookup}`, W / 2, y + bh / 2 - 8);
+    ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillText('F2 to return to play', W / 2, y + bh / 2 + 14);
+    ctx.restore();
+  }
+}
