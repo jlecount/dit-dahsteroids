@@ -6,9 +6,10 @@ import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
-import { gameOverPanel, pausedPanel, progressPanel, settingsPanel, startPanel } from './ui/panels';
+import { gameOverPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
-import { loadConfig, loadThemeId, saveConfig, saveThemeId } from './ui/storage';
+import { addHighScore } from './training/highscores';
+import { loadConfig, loadHighScores, loadThemeId, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
 const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
@@ -30,6 +31,8 @@ let session: SessionMeta | null = null;
 let saved = true;
 let state: 'menu' | 'playing' | 'paused' | 'over' = 'menu';
 let referenceMode = false;
+let splashActive = false;
+let lastRank = -1;
 let lastLookup = '';
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
@@ -44,6 +47,7 @@ function applyTheme(): void {
 }
 
 function show(panel: HTMLElement | null): void {
+  splashActive = false;
   overlay.replaceChildren(...(panel ? [panel] : []));
 }
 
@@ -67,11 +71,16 @@ function saveSession(): void {
 }
 
 function showStart(): void {
-  show(startPanel(newGame, openSettings, openProgress));
+  state = 'menu';
+  engine = null;
+  renderer.clear();
+  updateHud();
+  show(splashPanel(loadHighScores(), openSettings, openProgress));
+  splashActive = true;
 }
 
 function showOver(): void {
-  show(gameOverPanel(engine!.score, log, newGame, openSettings, openProgress));
+  show(gameOverPanel(engine!.score, lastRank, log, newGame, openSettings, openProgress, showStart));
 }
 
 function openProgress(): void {
@@ -122,6 +131,9 @@ function newGame(): void {
       referenceMode = false;
       d.setReferenceMode(false);
       saveSession();
+      const res = addHighScore(loadHighScores(), { score: engine!.score, at: Date.now(), wpm: config.wpm });
+      lastRank = res.rank;
+      saveHighScores(res.table);
       showOver();
     },
   });
@@ -190,6 +202,15 @@ window.addEventListener('keydown', (e) => {
   const target = e.target as HTMLElement;
   const inForm = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
 
+  if (splashActive) {
+    // Any real key starts; modifiers alone, Esc, and keys on the splash's own links don't.
+    const modifier = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Escape', 'Tab'].includes(e.key);
+    if (modifier || e.repeat || target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    newGame();
+    return;
+  }
+
   if (e.key === 'Escape') {
     e.preventDefault();
     if (state === 'playing') pause();
@@ -231,6 +252,12 @@ window.addEventListener('keydown', (e) => {
   // Log first: a correct answer re-selects, which retargets the log.
   log.recordAttempt(audio.now(), e.key);
   engine.submit(e.key);
+});
+
+$('settings-btn').addEventListener('click', () => {
+  (document.activeElement as HTMLElement | null)?.blur();
+  if (state === 'playing') pause();
+  else if (state === 'menu' || state === 'over') openSettings();
 });
 
 window.addEventListener('blur', () => pause());

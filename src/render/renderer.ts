@@ -51,6 +51,11 @@ export class Renderer {
     this.theme = t;
   }
 
+  clear(): void {
+    const { width, height } = this.ctx.canvas;
+    this.ctx.clearRect(0, 0, width, height);
+  }
+
   draw(engine: Engine, st: RenderState): void {
     const { ctx, theme: t } = this;
     const { width: W, height: H } = engine.world;

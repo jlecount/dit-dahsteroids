@@ -82,3 +82,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 ## Streak multiplier
 
 Score multiplier is x1, +1 per 5 correct answers in a row, capped at x5. A wrong answer or a lost ship resets the streak. HUD shows STREAK n · xM; the award popup shows the multiplied points.
+
+## Title screen
+
+The game opens on an arcade-style splash (top-10 high scores in localStorage, blinking "HIT ANY KEY TO START", Settings and Progress links). Game over records the score, shows its rank, and has a Title button. The old start modal is gone. No initials entry yet.

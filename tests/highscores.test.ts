@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { MAX_HIGH_SCORES, addHighScore, parseHighScores, type HighScore } from '../src/training/highscores';
+
+const hs = (score: number, at = 1): HighScore => ({ score, at, wpm: 20 });
+
+describe('high scores', () => {
+  it('ranks entries best-first and reports the rank', () => {
+    let t: HighScore[] = [];
+    t = addHighScore(t, hs(300)).table;
+    t = addHighScore(t, hs(500)).table;
+    const r = addHighScore(t, hs(400));
+    expect(r.table.map((e) => e.score)).toEqual([500, 400, 300]);
+    expect(r.rank).toBe(1);
+  });
+
+  it('ignores zero scores and caps the table', () => {
+    expect(addHighScore([], hs(0)).rank).toBe(-1);
+    let t: HighScore[] = [];
+    for (let i = 1; i <= MAX_HIGH_SCORES; i++) t = addHighScore(t, hs(i * 100)).table;
+    const r = addHighScore(t, hs(50));
+    expect(r.rank).toBe(-1);
+    expect(r.table).toHaveLength(MAX_HIGH_SCORES);
+  });
+
+  it('ties rank below earlier equal scores', () => {
+    const t = [hs(200, 1)];
+    expect(addHighScore(t, hs(200, 2)).rank).toBe(1);
+  });
+
+  it('parses stored data defensively', () => {
+    expect(parseHighScores(null)).toEqual([]);
+    expect(parseHighScores('nope')).toEqual([]);
+    expect(parseHighScores('[{"score":5,"at":1,"wpm":20},{"x":1}]')).toHaveLength(1);
+  });
+});
