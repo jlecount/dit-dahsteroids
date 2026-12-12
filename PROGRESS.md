@@ -22,6 +22,9 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Playback setting: once (default) or continuous; Space replays
 - [x] Settings reachable from the pause panel; HUD shows playback mode
 
+- [x] Training history persisted in IndexedDB (sessions + attempts), saved at game over, on new game, and on page hide
+- [x] Per-character proficiency across sessions (§12.3) with Progress panel and Clear history
+
 ### Feedback and polish
 - [x] Wrong answer: asteroid flashes, shakes, shockwave ring, sparks, screen shake
 - [x] Wrong answer: "That was a <letter>" line (never visual Morse)
@@ -34,9 +37,9 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 ## To do
 
 ### Phase 2 leftovers
-- [ ] Persist training history (IndexedDB) — spec §12.5
-- [ ] Per-character proficiency across sessions — §12.3
-- [ ] Experimental-conditions tagging — §12.4
+- [ ] Experimental-conditions tagging — §12.4 (sessions record mode/wpm/pool/targeting; no visual-load or mouse/auto conditions yet)
+- [ ] Training data export (JSON/CSV) — §12.5
+- [ ] Per-mode split of proficiency stats; response-latency distribution view
 - [ ] Sound effects for explosions/impacts, separately switchable — §13
 - [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
 

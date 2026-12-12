@@ -5,7 +5,8 @@ import { Engine } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
-import { gameOverPanel, pausedPanel, settingsPanel, startPanel } from './ui/panels';
+import { gameOverPanel, pausedPanel, progressPanel, settingsPanel, startPanel } from './ui/panels';
+import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { loadConfig, loadThemeId, saveConfig, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -23,6 +24,9 @@ let audio: CwAudio | null = null;
 let director: Director | null = null;
 let engine: Engine | null = null;
 let log = new TrainingLog();
+const history = new IdbHistoryStore();
+let session: SessionMeta | null = null;
+let saved = true;
 let state: 'menu' | 'playing' | 'paused' | 'over' = 'menu';
 let referenceMode = false;
 let lastLookup = '';
@@ -51,6 +55,35 @@ function updateHud(): void {
   $('refflag').hidden = !referenceMode;
 }
 
+/** Persist the current round once; safe to call repeatedly. */
+function saveSession(): void {
+  if (saved || !session) return;
+  saved = true;
+  if (log.attempts.length === 0) return;
+  void history.saveSession(session, toStored(session, log.attempts)).catch(() => {});
+}
+
+function showStart(): void {
+  show(startPanel(newGame, openSettings, openProgress));
+}
+
+function showOver(): void {
+  show(gameOverPanel(engine!.score, log, newGame, openSettings, openProgress));
+}
+
+function openProgress(): void {
+  const back = state === 'over' ? showOver : showStart;
+  void history.loadAttempts().catch(() => []).then((rows) => {
+    show(
+      progressPanel(
+        charStats(rows),
+        back,
+        () => void history.clear().then(openProgress, openProgress),
+      ),
+    );
+  });
+}
+
 function newGame(): void {
   if (!audio) {
     audio = new CwAudio();
@@ -58,7 +91,19 @@ function newGame(): void {
   void audio.resume();
   audio.setVolume(config.volume);
   director?.stopAll();
+  saveSession();
   log = new TrainingLog();
+  saved = false;
+  session = {
+    id: crypto.randomUUID(),
+    startedAt: Date.now(),
+    mode: config.mode,
+    playback: config.playback,
+    wpm: config.wpm,
+    sidetone: config.sidetone,
+    pool: [...config.pool],
+    targeting: 'keyboard',
+  };
   director = new Director(audio.createSink(), audio.createSink(), audio, log, config);
   const d = director;
   engine = new Engine(config, WORLD, Math.random, {
@@ -68,7 +113,8 @@ function newGame(): void {
       state = 'over';
       referenceMode = false;
       d.setReferenceMode(false);
-      show(gameOverPanel(engine!.score, log, newGame, openSettings));
+      saveSession();
+      showOver();
     },
   });
   referenceMode = false;
@@ -94,11 +140,11 @@ function openSettings(): void {
         engine?.setConfig(config);
         director?.setConfig(config);
         if (engine && !engine.gameOver) resume();
-        else show(state === 'over' ? gameOverPanel(engine!.score, log, newGame, openSettings) : startPanel(newGame, openSettings));
+        else (state === 'over' ? showOver : showStart)();
       },
       () => {
         if (resumeState === 'paused') show(pausedPanel(resume, openSettings));
-        else show(state === 'over' ? gameOverPanel(engine!.score, log, newGame, openSettings) : startPanel(newGame, openSettings));
+        else (state === 'over' ? showOver : showStart)();
       },
     ),
   );
@@ -198,5 +244,6 @@ function frame(now: number): void {
 
 applyTheme();
 updateHud();
-show(startPanel(newGame, openSettings));
+showStart();
+addEventListener('pagehide', saveSession);
 requestAnimationFrame(frame);

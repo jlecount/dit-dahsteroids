@@ -3,19 +3,21 @@ import { PRESETS, normalizeConfig } from '../config';
 import { isSupported } from '../cw/alphabet';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
+import type { CharStats } from '../training/history';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-export function startPanel(onStart: () => void, onSettings: () => void): HTMLElement {
+export function startPanel(onStart: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card';
   el.innerHTML = `
     <h1>DIT-DAHSTEROIDS</h1>
     <p>Your navigation is dead and the ship spins on its own. Morse code is your weapon: select an asteroid, listen, and type the character you hear.</p>
     <p><kbd>Tab</kbd> select farther · <kbd>Shift</kbd>+<kbd>Tab</kbd> select nearer · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · <kbd>Shift</kbd>+<kbd>Enter</kbd> reverse · type a character to answer · <kbd>F2</kbd> reference mode · <kbd>Esc</kbd> pause (then Settings)</p>
-    <div class="row"><button id="go" type="button">Start</button><button id="cfg" type="button">Settings</button></div>`;
+    <div class="row"><button id="go" type="button">Start</button><button id="cfg" type="button">Settings</button><button id="prog" type="button">Progress</button></div>`;
   el.querySelector('#go')!.addEventListener('click', onStart);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
+  el.querySelector('#prog')!.addEventListener('click', onProgress);
   (el.querySelector('#go') as HTMLButtonElement).focus();
   return el;
 }
@@ -80,7 +82,7 @@ export function settingsPanel(
   return el;
 }
 
-export function gameOverPanel(score: number, log: TrainingLog, onAgain: () => void, onSettings: () => void): HTMLElement {
+export function gameOverPanel(score: number, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
   const s = log.summary();
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const el = document.createElement('div');
@@ -94,9 +96,10 @@ export function gameOverPanel(score: number, log: TrainingLog, onAgain: () => vo
       <tr><td>Median latency</td><td>${s.medianLatency === null ? '—' : s.medianLatency.toFixed(2) + ' s after the tone ended'}</td></tr>
       <tr><td>Reference lookups</td><td>${s.referenceUses}</td></tr>
     </table>
-    <div class="row"><button id="again" type="button">Play again</button><button id="cfg" type="button">Settings</button></div>`;
+    <div class="row"><button id="again" type="button">Play again</button><button id="cfg" type="button">Settings</button><button id="prog" type="button">Progress</button></div>`;
   el.querySelector('#again')!.addEventListener('click', onAgain);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
+  el.querySelector('#prog')!.addEventListener('click', onProgress);
   (el.querySelector('#again') as HTMLButtonElement).focus();
   return el;
 }
@@ -107,5 +110,32 @@ export function pausedPanel(onResume: () => void, onSettings: () => void): HTMLE
   el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button><button id="s" type="button">Settings</button></div>`;
   el.querySelector('#r')!.addEventListener('click', onResume);
   el.querySelector('#s')!.addEventListener('click', onSettings);
+  return el;
+}
+
+export function progressPanel(stats: CharStats[], onBack: () => void, onClear: () => void): HTMLElement {
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const trend = (t: number | null) => (t === null ? '—' : t > 0.05 ? '▲' : t < -0.05 ? '▼' : '►');
+  const rows = stats
+    .map(
+      (c) =>
+        `<tr><td>${esc(c.char)}</td><td>${c.presentations}</td><td>${pct(c.accuracy)}</td><td>${c.medianLatency === null ? '—' : c.medianLatency.toFixed(2) + ' s'}</td><td>${pct(c.firstHearingRate)}</td><td>${pct(c.referenceRate)}</td><td>${trend(c.trend)}</td></tr>`,
+    )
+    .join('');
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.innerHTML = `
+    <h2>Progress</h2>
+    ${
+      stats.length
+        ? `<table class="stats"><tr><td>Char</td><td>Heard</td><td>Accuracy</td><td>Median</td><td>First try</td><td>Ref used</td><td>Trend</td></tr>${rows}</table>`
+        : '<p>No training history yet. Play a round and it will appear here.</p>'
+    }
+    <div class="row"><button id="back" type="button">Back</button><button id="clr" type="button">Clear history</button></div>`;
+  el.querySelector('#back')!.addEventListener('click', onBack);
+  el.querySelector('#clr')!.addEventListener('click', () => {
+    if (confirm('Delete all saved training history?')) onClear();
+  });
+  (el.querySelector('#back') as HTMLButtonElement).focus();
   return el;
 }
