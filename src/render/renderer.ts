@@ -68,6 +68,7 @@ export class Renderer {
     const selected = engine.selected;
     for (const a of engine.asteroids) this.drawAsteroid(a, a.id === selected?.id, st);
     if (engine.ship) this.drawShip(engine, st);
+    this.drawPulses(engine);
     this.drawRings(engine);
     this.drawParticles(engine);
     this.drawAward(engine);
@@ -265,6 +266,44 @@ export class Renderer {
       ctx.strokeStyle = t.ship.stroke;
       ctx.lineWidth = 2;
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawPulses(engine: Engine): void {
+    const { ctx, theme: t } = this;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const p of engine.pulses) {
+      const e = 1 - p.life / p.maxLife; // 0 -> 1
+      const head = Math.min(1, e / 0.7); // bolt arrives at 70% of its life
+      const settle = Math.max(0, (e - 0.7) / 0.3); // tail catches up once the head lands
+      const fade = 1 - settle;
+      const tailT = Math.max(0, head - 0.35) + 0.35 * settle;
+      const x0 = p.x + p.dx * tailT;
+      const y0 = p.y + p.dy * tailT;
+      const x1 = p.x + p.dx * head;
+      const y1 = p.y + p.dy * head;
+      ctx.globalAlpha = fade;
+      ctx.shadowColor = t.select.halo;
+      ctx.shadowBlur = 22 * Math.max(0.5, t.glow);
+      ctx.strokeStyle = t.select.halo;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x1, y1, 5, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }

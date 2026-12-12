@@ -109,6 +109,7 @@ function newGame(): void {
   const d = director;
   engine = new Engine(config, WORLD, Math.random, {
     selected: (a) => d.select(a),
+    fired: () => audio?.sfx('pulse'),
     destroyed: () => audio?.sfx('explode'),
     wrong: () => audio?.sfx('wrong'),
     shipLost: () => audio?.sfx('shipLost'),

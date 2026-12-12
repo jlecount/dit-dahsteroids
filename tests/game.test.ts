@@ -201,3 +201,18 @@ describe('Director playback', () => {
     expect(run('continuous')).toBeGreaterThan(2);
   });
 });
+
+describe('answer pulse', () => {
+  it('fires a pulse from the ship at the selected asteroid on any answer', () => {
+    let fired = 0;
+    const e = new Engine(DEFAULT_CONFIG, { width: 800, height: 600 }, seeded(7), { fired: () => fired++ });
+    for (let i = 0; i < 400 && !e.selected; i++) e.update(0.05);
+    const t = e.selected!;
+    e.submit(t.char === 'K' ? 'M' : 'K');
+    expect(fired).toBe(1);
+    expect(e.pulses).toHaveLength(1);
+    expect(e.pulses[0]!.x).toBeCloseTo(e.ship!.x);
+    e.update(0.5);
+    expect(e.pulses).toHaveLength(0);
+  });
+});

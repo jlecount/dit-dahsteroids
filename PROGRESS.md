@@ -27,6 +27,7 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 
 ### Feedback and polish
 - [x] Sound effects (explosion, wrong-answer strike, ship loss), separate on/off and volume — §13
+- [x] Answer pulse: bolt (with zap sound) fires from the ship at the selected asteroid on each answer
 - [x] Bigger explosions: flash, double shockwave, denser sparks, tumbling rock chunks, stronger screen shake
 - [x] Wrong answer: asteroid flashes, shakes, shockwave ring, sparks, screen shake
 - [x] Wrong answer: "That was a <letter>" line (never visual Morse)

@@ -9,7 +9,7 @@ const RISE = Float32Array.from({ length: CURVE_POINTS }, (_, i) =>
 );
 const FALL = Float32Array.from(RISE).reverse();
 
-export type SfxKind = 'explode' | 'wrong' | 'shipLost';
+export type SfxKind = 'explode' | 'wrong' | 'shipLost' | 'pulse';
 
 /** Owns the AudioContext and master volume; hands out independent tone sinks. */
 export class CwAudio implements Clock {
@@ -52,6 +52,21 @@ export class CwAudio implements Clock {
     if (!this.sfxEnabled || this.ctx.state !== 'running') return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
+    if (kind === 'pulse') {
+      // Short descending zap, quiet and brief so the answer's feedback follows cleanly.
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(1100, t);
+      o.frequency.exponentialRampToValueAtTime(220, t + 0.12);
+      const pg = ctx.createGain();
+      pg.gain.setValueAtTime(0, t);
+      pg.gain.linearRampToValueAtTime(0.35, t + 0.005);
+      pg.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      o.connect(pg).connect(this.sfxBus);
+      o.start(t);
+      o.stop(t + 0.15);
+      return;
+    }
     const big = kind === 'shipLost';
     const dur = kind === 'wrong' ? 0.18 : big ? 1.3 : 0.75;
     const peak = kind === 'wrong' ? 0.5 : big ? 1 : 0.8;

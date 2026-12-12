@@ -5,9 +5,9 @@ import { CharacterPool } from '../training/character-pool';
 import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
 import type { Vec, World } from './geometry';
-import { wrappedDistance } from './geometry';
-import type { Particle, Ring } from './particles';
-import { burst, chunks, updateParticles, updateRings } from './particles';
+import { wrappedDistance, wrappedOffset } from './geometry';
+import type { Particle, Pulse, Ring } from './particles';
+import { PULSE_SECONDS, burst, chunks, updateParticles, updatePulses, updateRings } from './particles';
 import type { Ship } from './ship';
 import { SHIP_RADIUS, INVULNERABLE_SECONDS, createShip, thrust, updateShip } from './ship';
 import { orderByThreat, stepSelection } from './targeting';
@@ -28,6 +28,8 @@ export interface EngineEvents {
   destroyed?(a: Asteroid, points: number): void;
   /** A wrong answer struck the selected asteroid. */
   wrong?(a: Asteroid): void;
+  /** The ship fired a pulse at the selected asteroid. */
+  fired?(): void;
   shipLost?(livesLeft: number): void;
   respawned?(): void;
   gameOver?(): void;
@@ -39,6 +41,7 @@ export class Engine {
   asteroids: Asteroid[] = [];
   particles: Particle[] = [];
   rings: Ring[] = [];
+  pulses: Pulse[] = [];
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
@@ -94,6 +97,7 @@ export class Engine {
     if (this.gameOver) {
       updateParticles(this.particles, dt);
       updateRings(this.rings, dt);
+      updatePulses(this.pulses, dt);
       this.shake = Math.max(0, this.shake - dt);
       return;
     }
@@ -129,6 +133,7 @@ export class Engine {
     if (this.selectedId === null && this.asteroids.length > 0) this.selectNearest();
     updateParticles(this.particles, dt);
     updateRings(this.rings, dt);
+    updatePulses(this.pulses, dt);
   }
 
   /** Start (or strengthen) a screen shake; a weaker one never cuts a stronger one short. */
@@ -168,6 +173,11 @@ export class Engine {
   submit(ch: string): SubmitResult {
     const target = this.selected;
     if (!target || this.gameOver) return 'none';
+    if (this.ship) {
+      const o = wrappedOffset(this.ship, target, this.world);
+      this.pulses.push({ x: this.ship.x, y: this.ship.y, dx: o.x, dy: o.y, life: PULSE_SECONDS, maxLife: PULSE_SECONDS });
+      this.events.fired?.();
+    }
     if (ch.toUpperCase() !== target.char) {
       target.hit = WRONG_FLASH_SECONDS;
       this.lastWrong = { char: ch.toUpperCase(), at: this.time };

@@ -84,3 +84,25 @@ export function updateParticles(list: Particle[], dt: number): void {
   }
   list.length = w;
 }
+
+/** A bolt fired from the ship at the target when an answer is entered. */
+export interface Pulse {
+  x: number;
+  y: number;
+  /** Shortest wrapped offset from the ship to the target. */
+  dx: number;
+  dy: number;
+  life: number;
+  maxLife: number;
+}
+
+export const PULSE_SECONDS = 0.16;
+
+export function updatePulses(list: Pulse[], dt: number): void {
+  let w = 0;
+  for (const p of list) {
+    p.life -= dt;
+    if (p.life > 0) list[w++] = p;
+  }
+  list.length = w;
+}
