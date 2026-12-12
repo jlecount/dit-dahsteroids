@@ -166,18 +166,33 @@ function openSettings(): void {
         else (state === 'over' ? showOver : showStart)();
       },
       () => {
-        if (resumeState === 'paused') show(pausedPanel(resume, openSettings));
+        if (resumeState === 'paused') show(showPaused());
         else (state === 'over' ? showOver : showStart)();
       },
     ),
   );
 }
 
+function showPaused(): HTMLElement {
+  return pausedPanel(resume, openSettings, newGame, quit);
+}
+
+/** Leave a round in progress: bank its score, then return to the title screen. */
+function quit(): void {
+  director?.stopAll();
+  saveSession();
+  if (engine) {
+    const res = addHighScore(loadHighScores(), { score: engine.score, at: Date.now(), wpm: config.wpm });
+    saveHighScores(res.table);
+  }
+  showStart();
+}
+
 function pause(): void {
   if (state !== 'playing') return;
   state = 'paused';
   director?.stopAll();
-  show(pausedPanel(resume, openSettings));
+  show(showPaused());
 }
 
 function resume(): void {

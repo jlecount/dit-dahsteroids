@@ -116,12 +116,14 @@ export function gameOverPanel(score: number, rank: number, log: TrainingLog, onA
   return el;
 }
 
-export function pausedPanel(onResume: () => void, onSettings: () => void): HTMLElement {
+export function pausedPanel(onResume: () => void, onSettings: () => void, onNewGame: () => void, onQuit: () => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card';
-  el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button><button id="s" type="button">Settings</button></div>`;
+  el.innerHTML = `<h2>Paused</h2><p>Press <kbd>Esc</kbd> to resume.</p><div class="row"><button id="r" type="button">Resume</button><button id="s" type="button">Settings</button><button id="n" type="button">New game</button><button id="q" type="button">Quit</button></div>`;
   el.querySelector('#r')!.addEventListener('click', onResume);
   el.querySelector('#s')!.addEventListener('click', onSettings);
+  el.querySelector('#n')!.addEventListener('click', onNewGame);
+  el.querySelector('#q')!.addEventListener('click', onQuit);
   return el;
 }
 
