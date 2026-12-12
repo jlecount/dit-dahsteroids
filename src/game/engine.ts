@@ -16,6 +16,13 @@ export const START_LIVES = 3;
 export const SAFE_SPAWN_DISTANCE = 220;
 export const RESPAWN_DELAY = 1.5;
 export const ASTEROID_POINTS = 100;
+export const STREAK_STEP = 5; // correct answers in a row per multiplier step
+export const MAX_MULTIPLIER = 5;
+
+/** Score multiplier for a streak: x1, +1 every STREAK_STEP kills, capped. */
+export function streakMultiplier(streak: number): number {
+  return Math.min(MAX_MULTIPLIER, 1 + Math.floor(streak / STREAK_STEP));
+}
 const HIT_FORGIVENESS = 0.85;
 /** Duration of the non-destructive impact flash on a wrong answer. */
 export const WRONG_FLASH_SECONDS = 0.6;
@@ -48,6 +55,8 @@ export class Engine {
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
+  /** Correct answers in a row; reset by a wrong answer or a lost ship. */
+  streak = 0;
   selectedId: number | null = null;
   gameOver = false;
   /** Seconds of game time elapsed. */
@@ -183,6 +192,7 @@ export class Engine {
     }
     if (ch.toUpperCase() !== target.char) {
       target.hit = WRONG_FLASH_SECONDS;
+      this.streak = 0;
       this.lastWrong = { char: ch.toUpperCase(), at: this.time };
       // A few sparks off the rim: it was struck, but not destroyed.
       this.particles.push(...burst(this.rng, target.x, target.y, 26, 140 + target.radius * 2));
@@ -197,11 +207,13 @@ export class Engine {
 
   private destroy(a: Asteroid): void {
     this.asteroids = this.asteroids.filter((x) => x.id !== a.id);
-    this.score += ASTEROID_POINTS;
-    this.lastAward = { points: ASTEROID_POINTS, x: a.x, y: a.y, at: this.time };
+    const points = ASTEROID_POINTS * streakMultiplier(this.streak);
+    this.streak++;
+    this.score += points;
+    this.lastAward = { points, x: a.x, y: a.y, at: this.time };
     this.explode(a.x, a.y, a.radius, 1);
     this.addShake(0.4, 9);
-    this.events.destroyed?.(a, ASTEROID_POINTS);
+    this.events.destroyed?.(a, points);
     // The old selection is gone; always announce what replaces it (or nothing).
     this.selectedId = null;
     const next = this.ordered()[0]?.id ?? null;
@@ -226,6 +238,7 @@ export class Engine {
     this.explode(s.x, s.y, SHIP_RADIUS * 2, 1.5);
     this.addShake(0.7, 15);
     this.ship = null;
+    this.streak = 0;
     this.lives--;
     this.hitFlash = 0.4;
     this.events.shipLost?.(this.lives);

@@ -78,3 +78,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 ## Dev-only attack styles
 
 `?attack=bolt|lightning|missile|beam|orb|lance` swaps the answer-pulse look (default `lightning`; `bolt` is the old look). Not in settings, not saved. Missile (0.3 s) lands after the explosion starts; delaying destruction is undecided.
+
+## Streak multiplier
+
+Score multiplier is x1, +1 per 5 correct answers in a row, capped at x5. A wrong answer or a lost ship resets the streak. HUD shows STREAK n · xM; the award popup shows the multiplied points.

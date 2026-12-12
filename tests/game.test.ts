@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, normalizeConfig } from '../src/config';
 import type { Asteroid } from '../src/game/asteroid';
 import { Director } from '../src/director';
-import { Engine } from '../src/game/engine';
+import { Engine, streakMultiplier } from '../src/game/engine';
 import { wrapDelta } from '../src/game/geometry';
 import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
 import { orderByThreat, stepSelection, timeToImpact } from '../src/game/targeting';
@@ -85,6 +85,23 @@ describe('targeting', () => {
 describe('engine', () => {
   const cfg = normalizeConfig({ pool: ['K', 'M'] });
   const make = (events = {}) => new Engine(cfg, W, seeded(3), events);
+
+  it('steps the streak multiplier and resets on a wrong answer', () => {
+    expect([0, 4, 5, 10, 15, 20, 99].map(streakMultiplier)).toEqual([1, 1, 2, 3, 4, 5, 5]);
+    const e = make();
+    for (let i = 0; i < 6; i++) {
+      e.asteroids = [ast(i + 1, 800, 300, 0, 0, 'K')];
+      e.selectNearest();
+      e.submit('k');
+    }
+    // 5 kills at x1 (500) then the 6th at x2 (200).
+    expect(e.score).toBe(700);
+    expect(e.streak).toBe(6);
+    e.asteroids = [ast(50, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('m');
+    expect(e.streak).toBe(0);
+  });
 
   it('destroys on correct answer only, then reselects nearest', () => {
     const picks: (number | null)[] = [];

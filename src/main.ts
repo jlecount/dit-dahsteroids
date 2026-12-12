@@ -2,7 +2,7 @@ import { ATTACK_STYLES, type AttackStyle } from './game/particles';
 import type { Config } from './config';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
-import { Engine } from './game/engine';
+import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
@@ -49,6 +49,8 @@ function show(panel: HTMLElement | null): void {
 
 function updateHud(): void {
   $('score').textContent = String(engine?.score ?? 0);
+  const mult = streakMultiplier(engine?.streak ?? 0);
+  $('streak').textContent = `${engine?.streak ?? 0}` + (mult > 1 ? ` · ×${mult}` : '');
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
   $('mode').textContent =
     (config.mode === 'receive' ? 'RECEIVE' : 'VISIBLE') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
