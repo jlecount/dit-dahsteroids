@@ -94,9 +94,17 @@ export interface Pulse {
   dy: number;
   life: number;
   maxLife: number;
+  style: AttackStyle;
+  seed: number;
 }
 
+/** Dev-only attack looks, chosen with the ?attack= URL param. */
+export const ATTACK_STYLES = ['bolt', 'lightning', 'missile', 'beam', 'orb', 'lance'] as const;
+export type AttackStyle = (typeof ATTACK_STYLES)[number];
 export const PULSE_SECONDS = 0.16;
+export const ATTACK_SECONDS: Record<AttackStyle, number> = {
+  bolt: 0.16, lightning: 0.22, missile: 0.3, beam: 0.28, orb: 0.26, lance: 0.3,
+};
 
 export function updatePulses(list: Pulse[], dt: number): void {
   let w = 0;

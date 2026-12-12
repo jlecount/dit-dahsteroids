@@ -274,36 +274,125 @@ export class Renderer {
     const { ctx, theme: t } = this;
     ctx.save();
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const p of engine.pulses) {
       const e = 1 - p.life / p.maxLife; // 0 -> 1
-      const head = Math.min(1, e / 0.7); // bolt arrives at 70% of its life
-      const settle = Math.max(0, (e - 0.7) / 0.3); // tail catches up once the head lands
-      const fade = 1 - settle;
-      const tailT = Math.max(0, head - 0.35) + 0.35 * settle;
-      const x0 = p.x + p.dx * tailT;
-      const y0 = p.y + p.dy * tailT;
-      const x1 = p.x + p.dx * head;
-      const y1 = p.y + p.dy * head;
-      ctx.globalAlpha = fade;
-      ctx.shadowColor = t.select.halo;
-      ctx.shadowBlur = 22 * Math.max(0.5, t.glow);
-      ctx.strokeStyle = t.select.halo;
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(x1, y1, 5, 0, Math.PI * 2);
-      ctx.fill();
+      const col = t.select.halo;
+      const len = Math.hypot(p.dx, p.dy) || 1;
+      const ux = p.dx / len;
+      const uy = p.dy / len;
+      const nx = -uy;
+      const ny = ux;
+      const glow = (c: string, blur: number): void => {
+        ctx.shadowColor = c;
+        ctx.shadowBlur = blur * Math.max(0.5, t.glow);
+      };
+      const line = (pts: [number, number][], color: string, w: number, blur: number): void => {
+        glow(color, blur);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w;
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
+      };
+      const dot = (x: number, y: number, r: number, color: string, blur: number): void => {
+        glow(color, blur);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      const hash = (n: number): number => {
+        const v = Math.sin(n * 12.9898 + p.seed * 78.233) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const at = (f: number): [number, number] => [p.x + p.dx * f, p.y + p.dy * f];
+      switch (p.style) {
+        case 'lightning': {
+          // Jagged arc re-rolled ~30x/s, fading out.
+          ctx.globalAlpha = 1 - e * e;
+          const frame = Math.floor(e * 7);
+          const pts: [number, number][] = [at(0)];
+          const n = Math.max(6, Math.floor(len / 28));
+          for (let i = 1; i < n; i++) {
+            const [x, y] = at(i / n);
+            const j = (hash(i + frame * 31) - 0.5) * 34;
+            pts.push([x + nx * j, y + ny * j]);
+          }
+          pts.push(at(1));
+          line(pts, col, 7, 22);
+          line(pts, '#ffffff', 2, 0);
+          // Branches.
+          for (let k = 0; k < 3; k++) {
+            const [bx, by] = pts[1 + Math.floor(hash(k + frame * 5) * (pts.length - 3))];
+            const s = hash(k * 3 + frame) > 0.5 ? 1 : -1;
+            line([[bx, by], [bx + (ux * 0.6 + nx * s) * 40, by + (uy * 0.6 + ny * s) * 40]], col, 2, 10);
+          }
+          break;
+        }
+        case 'missile': {
+          const f = Math.min(1, e / 0.85);
+          const ease = f * f * (3 - 2 * f);
+          const sway = Math.sin(f * Math.PI) * 38 * (hash(1) > 0.5 ? 1 : -1);
+          const pos = (g: number): [number, number] => {
+            const [x, y] = at(g);
+            const s = Math.sin(g * Math.PI) * sway;
+            return [x + nx * s, y + ny * s];
+          };
+          ctx.globalAlpha = e > 0.85 ? 1 - (e - 0.85) / 0.15 : 1;
+          const trail: [number, number][] = [];
+          for (let i = 0; i <= 10; i++) trail.push(pos(Math.max(0, ease - 0.22) + (0.22 * i) / 10));
+          line(trail, col, 5, 14);
+          const [hx, hy] = pos(ease);
+          dot(hx, hy, 6, '#ffffff', 16);
+          break;
+        }
+        case 'beam': {
+          // Instant full-length beam that thins out.
+          const w = 1 - e;
+          ctx.globalAlpha = Math.min(1, w * 1.6);
+          const grow = Math.min(1, e / 0.15);
+          line([at(0), at(grow)], col, 4 + 20 * w * w, 28);
+          line([at(0), at(grow)], '#ffffff', 1 + 6 * w * w, 0);
+          dot(...at(grow), 4 + 12 * w, '#ffffff', 24);
+          break;
+        }
+        case 'orb': {
+          const f = Math.min(1, e / 0.8);
+          const [x, y] = at(f * f);
+          ctx.globalAlpha = e > 0.8 ? 1 - (e - 0.8) / 0.2 : 1;
+          const r = 8 + Math.sin(e * 40) * 1.5 + (e > 0.8 ? (e - 0.8) * 90 : 0);
+          dot(x, y, r * 1.8, col, 30);
+          dot(x, y, r, '#ffffff', 10);
+          for (let k = 0; k < 3; k++) {
+            const a = e * 22 + (k * Math.PI * 2) / 3;
+            dot(x + Math.cos(a) * r * 2.2, y + Math.sin(a) * r * 2.2, 2.5, col, 8);
+          }
+          break;
+        }
+        case 'lance': {
+          // Expanding shockwave arcs travelling along the line.
+          ctx.globalAlpha = 1 - e * 0.6;
+          for (let k = 0; k < 4; k++) {
+            const f = e * 1.25 - k * 0.1;
+            if (f < 0 || f > 1) continue;
+            const [x, y] = at(f);
+            const w = 14 + f * 26;
+            ctx.globalAlpha = (1 - f) * 0.9 + 0.1;
+            line([[x - nx * w + ux * 12, y - ny * w + uy * 12], [x + ux * 22, y + uy * 22], [x + nx * w + ux * 12, y + ny * w + uy * 12]], k % 2 ? col : '#ffffff', 3.5, 16);
+          }
+          break;
+        }
+        default: {
+          const head = Math.min(1, e / 0.7); // bolt arrives at 70% of its life
+          const settle = Math.max(0, (e - 0.7) / 0.3);
+          ctx.globalAlpha = 1 - settle;
+          const tailT = Math.max(0, head - 0.35) + 0.35 * settle;
+          line([at(tailT), at(head)], col, 7, 22);
+          line([at(tailT), at(head)], '#ffffff', 2.5, 0);
+          dot(...at(head), 5, '#ffffff', 0);
+        }
+      }
     }
     ctx.restore();
   }

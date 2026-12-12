@@ -74,3 +74,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 ## Notes
 - Morse is auditory only: never display dots/dashes anywhere in the UI.
 - Changing a default doesn't override saved settings (LocalStorage); check the HUD label.
+
+## Dev-only attack styles
+
+`?attack=bolt|lightning|missile|beam|orb|lance` swaps the answer-pulse look (default `bolt`). Not in settings, not saved. Missile (0.3 s) lands after the explosion starts; delaying destruction is undecided.

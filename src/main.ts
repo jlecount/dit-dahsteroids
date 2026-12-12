@@ -1,3 +1,4 @@
+import { ATTACK_STYLES, type AttackStyle } from './game/particles';
 import type { Config } from './config';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
@@ -122,6 +123,8 @@ function newGame(): void {
       showOver();
     },
   });
+  const attack = new URLSearchParams(location.search).get('attack');
+  if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
   referenceMode = false;
   lastLookup = '';
   state = 'playing';

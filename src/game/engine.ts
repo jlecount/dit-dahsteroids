@@ -6,8 +6,8 @@ import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
 import type { Vec, World } from './geometry';
 import { wrappedDistance, wrappedOffset } from './geometry';
-import type { Particle, Pulse, Ring } from './particles';
-import { PULSE_SECONDS, burst, chunks, updateParticles, updatePulses, updateRings } from './particles';
+import type { AttackStyle, Particle, Pulse, Ring } from './particles';
+import { ATTACK_SECONDS, burst, chunks, updateParticles, updatePulses, updateRings } from './particles';
 import type { Ship } from './ship';
 import { SHIP_RADIUS, INVULNERABLE_SECONDS, createShip, thrust, updateShip } from './ship';
 import { orderByThreat, stepSelection } from './targeting';
@@ -42,6 +42,9 @@ export class Engine {
   particles: Particle[] = [];
   rings: Ring[] = [];
   pulses: Pulse[] = [];
+  /** Dev-only: look of the answer pulse. */
+  attackStyle: AttackStyle = 'bolt';
+  private pulseSeq = 0;
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
@@ -175,7 +178,7 @@ export class Engine {
     if (!target || this.gameOver) return 'none';
     if (this.ship) {
       const o = wrappedOffset(this.ship, target, this.world);
-      this.pulses.push({ x: this.ship.x, y: this.ship.y, dx: o.x, dy: o.y, life: PULSE_SECONDS, maxLife: PULSE_SECONDS });
+      this.pulses.push({ x: this.ship.x, y: this.ship.y, dx: o.x, dy: o.y, life: ATTACK_SECONDS[this.attackStyle], maxLife: ATTACK_SECONDS[this.attackStyle], style: this.attackStyle, seed: ++this.pulseSeq * 7919 });
       this.events.fired?.();
     }
     if (ch.toUpperCase() !== target.char) {
