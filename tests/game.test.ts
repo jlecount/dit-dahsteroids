@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, normalizeConfig } from '../src/config';
 import type { Asteroid } from '../src/game/asteroid';
+import { Director } from '../src/director';
 import { Engine } from '../src/game/engine';
 import { wrapDelta } from '../src/game/geometry';
 import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
@@ -178,5 +179,25 @@ describe('training log', () => {
     expect(early.early).toBe(true);
     expect(early.correct).toBe(false);
     expect(log.summary().attempts).toBe(2);
+  });
+});
+
+describe('Director playback', () => {
+  const run = (playback: 'once' | 'continuous') => {
+    const tones: number[] = [];
+    const sink = { tone: (s: number) => void tones.push(s), cancel: () => {} };
+    const clock = { t: 0, now() { return this.t; } };
+    const d = new Director(sink, sink, clock, new TrainingLog(), { ...DEFAULT_CONFIG, playback });
+    d.select(ast(900, 0, 0, 0, 0, 'E'));
+    for (let i = 0; i < 100; i++) { clock.t += 0.1; d.update(); }
+    d.replay();
+    for (let i = 0; i < 100; i++) { clock.t += 0.1; d.update(); }
+    return tones.length;
+  };
+  it('once: plays on selection and again only on replay', () => {
+    expect(run('once')).toBe(2);
+  });
+  it('continuous: keeps repeating', () => {
+    expect(run('continuous')).toBeGreaterThan(2);
   });
 });

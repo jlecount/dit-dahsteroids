@@ -74,7 +74,7 @@ export function normalizeConfig(raw: unknown): Config {
   return {
     mode: r.mode === 'visible' ? 'visible' : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
-    playback: r.playback === 'once' ? 'once' : 'continuous',
+    playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
     wpm: clamp(r.wpm, 5, 60, d.wpm),
     sidetone: clamp(r.sidetone, 300, 1200, d.sidetone),
     volume: clamp(r.volume, 0, 1, d.volume),
