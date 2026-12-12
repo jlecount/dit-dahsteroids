@@ -59,7 +59,7 @@ export class Renderer {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(this.backdrop!, 0, 0);
     if (engine.shake > 0) {
-      const m = (engine.shake / 0.25) * 5;
+      const m = (engine.shake / engine.shakeDur) * engine.shakeAmp;
       ctx.translate(Math.sin(st.clock * 130) * m, Math.cos(st.clock * 110) * m);
     }
 
@@ -68,6 +68,7 @@ export class Renderer {
     const selected = engine.selected;
     for (const a of engine.asteroids) this.drawAsteroid(a, a.id === selected?.id, st);
     if (engine.ship) this.drawShip(engine, st);
+    this.drawRings(engine);
     this.drawParticles(engine);
     this.drawAward(engine);
     this.drawWrong(engine);
@@ -268,6 +269,37 @@ export class Renderer {
     ctx.restore();
   }
 
+  private drawRings(engine: Engine): void {
+    const { ctx, theme: t } = this;
+    ctx.save();
+    for (const r of engine.rings) {
+      const k = r.life / r.maxLife; // 1 -> 0
+      const e = 1 - k;
+      const radius = r.r0 + (r.r1 - r.r0) * (1 - k * k); // fast out, slow settle
+      if (r.kind === 'flash') {
+        const g = ctx.createRadialGradient(r.x, r.y, 0, r.x, r.y, radius);
+        g.addColorStop(0, `rgba(255,255,255,${k})`);
+        g.addColorStop(0.45, ramp(t.boomA, 0.3 + 0.4 * e).replace('rgb(', 'rgba(').replace(')', `,${0.7 * k})`));
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const col = ramp(r.strong ? t.boomA : t.boomB, 0.2 + 0.6 * e);
+        ctx.globalAlpha = Math.min(1, k * 1.4);
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 18 * Math.max(0.5, t.glow);
+        ctx.lineWidth = 1 + 6 * k;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   private drawParticles(engine: Engine): void {
     const { ctx, theme: t } = this;
     ctx.save();
@@ -275,7 +307,26 @@ export class Renderer {
       const k = p.life / p.maxLife;
       ctx.globalAlpha = Math.min(1, k * 1.5);
       const col = ramp(p.kind === 'line' ? t.boomB : t.boomA, 1 - k * (0.6 + p.tint * 0.4));
-      if (p.kind === 'line') {
+      if (p.kind === 'chunk') {
+        // Tumbling rock shard: a small jagged outline that cools as it fades.
+        const rot = p.rot ?? 0;
+        const r = p.size;
+        ctx.strokeStyle = col;
+        ctx.shadowColor = col;
+        ctx.shadowBlur = 8 * Math.max(0.4, t.glow);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = rot + (i / 5) * Math.PI * 2;
+          const rr = r * (i % 2 ? 0.55 : 1);
+          const x = p.x + Math.cos(a) * rr;
+          const y = p.y + Math.sin(a) * rr;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      } else if (p.kind === 'line') {
         ctx.strokeStyle = col;
         ctx.lineWidth = 2;
         ctx.beginPath();

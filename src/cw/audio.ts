@@ -9,15 +9,83 @@ const RISE = Float32Array.from({ length: CURVE_POINTS }, (_, i) =>
 );
 const FALL = Float32Array.from(RISE).reverse();
 
+export type SfxKind = 'explode' | 'wrong' | 'shipLost';
+
 /** Owns the AudioContext and master volume; hands out independent tone sinks. */
 export class CwAudio implements Clock {
   private readonly ctx: AudioContext;
   private readonly master: GainNode;
+  private readonly sfxBus: GainNode;
+  private noise: AudioBuffer | null = null;
+  sfxEnabled = true;
 
   constructor() {
     this.ctx = new AudioContext({ latencyHint: 'interactive' });
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.gain.value = 0.6;
+    this.sfxBus.connect(this.master);
+  }
+
+  setSfx(enabled: boolean, volume: number): void {
+    this.sfxEnabled = enabled;
+    this.sfxBus.gain.value = Math.min(1, Math.max(0, volume));
+  }
+
+  private noiseBuffer(): AudioBuffer {
+    if (!this.noise) {
+      const len = this.ctx.sampleRate * 2;
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.noise = buf;
+    }
+    return this.noise;
+  }
+
+  /**
+   * Effects are low-passed and kept below the sidetone range so they colour the
+   * moment without masking the Morse. Fire-and-forget; independent of the CW sinks.
+   */
+  sfx(kind: SfxKind): void {
+    if (!this.sfxEnabled || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const big = kind === 'shipLost';
+    const dur = kind === 'wrong' ? 0.18 : big ? 1.3 : 0.75;
+    const peak = kind === 'wrong' ? 0.5 : big ? 1 : 0.8;
+    const vary = 0.9 + Math.random() * 0.2;
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer();
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const f0 = kind === 'wrong' ? 1400 : big ? 1500 : 2200;
+    filter.frequency.setValueAtTime(f0 * vary, t);
+    filter.frequency.exponentialRampToValueAtTime(kind === 'wrong' ? 300 : 90, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter).connect(g).connect(this.sfxBus);
+    src.start(t, Math.random());
+    src.stop(t + dur + 0.05);
+
+    // Low thump under the noise.
+    const osc = ctx.createOscillator();
+    osc.type = kind === 'wrong' ? 'square' : 'sine';
+    const o0 = kind === 'wrong' ? 150 : big ? 80 : 110;
+    osc.frequency.setValueAtTime(o0 * vary, t);
+    osc.frequency.exponentialRampToValueAtTime(kind === 'wrong' ? 70 : 28, t + dur);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0, t);
+    og.gain.linearRampToValueAtTime(kind === 'wrong' ? 0.2 : 0.9, t + 0.01);
+    og.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(og).connect(this.sfxBus);
+    osc.start(t);
+    osc.stop(t + dur + 0.05);
   }
 
   now(): number {

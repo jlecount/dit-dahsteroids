@@ -6,8 +6,8 @@ import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
 import type { Vec, World } from './geometry';
 import { wrappedDistance } from './geometry';
-import type { Particle } from './particles';
-import { burst, updateParticles } from './particles';
+import type { Particle, Ring } from './particles';
+import { burst, chunks, updateParticles, updateRings } from './particles';
 import type { Ship } from './ship';
 import { SHIP_RADIUS, INVULNERABLE_SECONDS, createShip, thrust, updateShip } from './ship';
 import { orderByThreat, stepSelection } from './targeting';
@@ -26,6 +26,8 @@ export interface EngineEvents {
   /** Selection changed (id null = nothing selected). */
   selected?(a: Asteroid | null): void;
   destroyed?(a: Asteroid, points: number): void;
+  /** A wrong answer struck the selected asteroid. */
+  wrong?(a: Asteroid): void;
   shipLost?(livesLeft: number): void;
   respawned?(): void;
   gameOver?(): void;
@@ -36,6 +38,7 @@ export class Engine {
   config: Config;
   asteroids: Asteroid[] = [];
   particles: Particle[] = [];
+  rings: Ring[] = [];
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
@@ -49,6 +52,9 @@ export class Engine {
   lastWrong: { char: string; at: number } | null = null;
   /** Screen-shake timer (seconds) for wrong-answer impacts. */
   shake = 0;
+  /** Peak shake amplitude (px) and its full duration, for the current shake. */
+  shakeAmp = 5;
+  shakeDur = 0.25;
   /** Ship-hit flash timer for the renderer. */
   hitFlash = 0;
 
@@ -87,6 +93,8 @@ export class Engine {
   update(dt: number): void {
     if (this.gameOver) {
       updateParticles(this.particles, dt);
+      updateRings(this.rings, dt);
+      this.shake = Math.max(0, this.shake - dt);
       return;
     }
     this.time += dt;
@@ -120,6 +128,28 @@ export class Engine {
 
     if (this.selectedId === null && this.asteroids.length > 0) this.selectNearest();
     updateParticles(this.particles, dt);
+    updateRings(this.rings, dt);
+  }
+
+  /** Start (or strengthen) a screen shake; a weaker one never cuts a stronger one short. */
+  private addShake(dur: number, amp: number): void {
+    if (this.shake > 0 && this.shakeAmp * (this.shake / this.shakeDur) >= amp) return;
+    this.shake = dur;
+    this.shakeDur = dur;
+    this.shakeAmp = amp;
+  }
+
+  /** Big layered blast: flash, double shockwave, sparks, streaks and tumbling chunks. */
+  private explode(x: number, y: number, radius: number, scale: number): void {
+    const r = radius * scale;
+    this.rings.push(
+      { x, y, r0: r * 0.2, r1: r * 1.2, life: 0.18, maxLife: 0.18, kind: 'flash', strong: true },
+      { x, y, r0: r * 0.4, r1: r * 3.2, life: 0.55, maxLife: 0.55, kind: 'ring', strong: true },
+      { x, y, r0: r * 0.2, r1: r * 2.0, life: 0.38, maxLife: 0.38, kind: 'ring', strong: false },
+    );
+    this.particles.push(...burst(this.rng, x, y, Math.round(70 * scale), 180 + r * 3));
+    this.particles.push(...burst(this.rng, x, y, Math.round(22 * scale), 140 + r * 2, 'line'));
+    this.particles.push(...chunks(this.rng, x, y, Math.round(9 * scale), 120 + r * 1.5, Math.max(5, r * 0.28)));
   }
 
   thrust(dir: 1 | -1): void {
@@ -144,7 +174,8 @@ export class Engine {
       // A few sparks off the rim: it was struck, but not destroyed.
       this.particles.push(...burst(this.rng, target.x, target.y, 26, 140 + target.radius * 2));
       this.particles.push(...burst(this.rng, target.x, target.y, 8, 100 + target.radius, 'line'));
-      this.shake = Math.max(this.shake, 0.25);
+      this.addShake(0.25, 5);
+      this.events.wrong?.(target);
       return 'wrong';
     }
     this.destroy(target);
@@ -155,8 +186,8 @@ export class Engine {
     this.asteroids = this.asteroids.filter((x) => x.id !== a.id);
     this.score += ASTEROID_POINTS;
     this.lastAward = { points: ASTEROID_POINTS, x: a.x, y: a.y, at: this.time };
-    this.particles.push(...burst(this.rng, a.x, a.y, 34, 150 + a.radius * 2));
-    this.particles.push(...burst(this.rng, a.x, a.y, 10, 90, 'line'));
+    this.explode(a.x, a.y, a.radius, 1);
+    this.addShake(0.4, 9);
     this.events.destroyed?.(a, ASTEROID_POINTS);
     // The old selection is gone; always announce what replaces it (or nothing).
     this.selectedId = null;
@@ -179,8 +210,8 @@ export class Engine {
 
   private loseShip(): void {
     const s = this.ship!;
-    this.particles.push(...burst(this.rng, s.x, s.y, 40, 200));
-    this.particles.push(...burst(this.rng, s.x, s.y, 12, 120, 'line'));
+    this.explode(s.x, s.y, SHIP_RADIUS * 2, 1.5);
+    this.addShake(0.7, 15);
     this.ship = null;
     this.lives--;
     this.hitFlash = 0.4;

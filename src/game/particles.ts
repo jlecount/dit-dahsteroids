@@ -11,8 +11,49 @@ export interface Particle {
   size: number;
   /** Index into the explosion colour ramp, 0..1. */
   tint: number;
-  kind: 'spark' | 'line';
+  kind: 'spark' | 'line' | 'chunk';
   angle: number;
+  /** Chunks tumble: current rotation and angular velocity (rad/s). */
+  rot?: number;
+  spin?: number;
+}
+
+/** Expanding ring or flash drawn at an explosion. */
+export interface Ring {
+  x: number;
+  y: number;
+  r0: number;
+  r1: number;
+  life: number;
+  maxLife: number;
+  kind: 'ring' | 'flash';
+  /** Which colour ramp: asteroid/ship blast or wrong-answer strike. */
+  strong: boolean;
+}
+
+/** Tumbling rock fragments thrown outward from a blast. */
+export function chunks(rng: Rng, x: number, y: number, count: number, speed: number, size: number): Particle[] {
+  const out: Particle[] = [];
+  for (let i = 0; i < count; i++) {
+    const a = rng() * Math.PI * 2;
+    const s = speed * range(rng, 0.25, 1);
+    const life = range(rng, 0.9, 1.7);
+    out.push({
+      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+      life, maxLife: life, size: size * range(rng, 0.4, 1), tint: rng(), kind: 'chunk', angle: a,
+      rot: rng() * Math.PI * 2, spin: range(rng, -9, 9),
+    });
+  }
+  return out;
+}
+
+export function updateRings(list: Ring[], dt: number): void {
+  let w = 0;
+  for (const r of list) {
+    r.life -= dt;
+    if (r.life > 0) list[w++] = r;
+  }
+  list.length = w;
 }
 
 export function burst(rng: Rng, x: number, y: number, count: number, speed: number, kind: Particle['kind'] = 'spark'): Particle[] {
@@ -36,6 +77,7 @@ export function updateParticles(list: Particle[], dt: number): void {
     if (p.life <= 0) continue;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+    if (p.rot !== undefined && p.spin !== undefined) p.rot += p.spin * dt;
     p.vx *= 1 - 0.9 * dt;
     p.vy *= 1 - 0.9 * dt;
     list[w++] = p;

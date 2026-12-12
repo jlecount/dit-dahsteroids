@@ -13,6 +13,9 @@ export interface Config {
   wpm: number;
   sidetone: number;
   volume: number;
+  /** Explosion and impact sound effects (independent of the Morse audio). */
+  sfx: boolean;
+  sfxVolume: number;
   /** continuous: selected asteroid repeats; once: plays on selection only (Space replays). */
   playback: Playback;
   /** Silence between repetitions, seconds. */
@@ -41,6 +44,8 @@ export const DEFAULT_CONFIG: Config = {
   wpm: 25,
   sidetone: 600,
   volume: 0.5,
+  sfx: true,
+  sfxVolume: 0.6,
   repeatGap: 1.5,
   maxRepeats: 0,
   extraCharUnits: 0,
@@ -78,6 +83,8 @@ export function normalizeConfig(raw: unknown): Config {
     wpm: clamp(r.wpm, 5, 60, d.wpm),
     sidetone: clamp(r.sidetone, 300, 1200, d.sidetone),
     volume: clamp(r.volume, 0, 1, d.volume),
+    sfx: typeof r.sfx === 'boolean' ? r.sfx : d.sfx,
+    sfxVolume: clamp(r.sfxVolume, 0, 1, d.sfxVolume),
     repeatGap: clamp(r.repeatGap, 0.2, 10, d.repeatGap),
     maxRepeats: Math.round(clamp(r.maxRepeats, 0, 20, d.maxRepeats)),
     extraCharUnits: clamp(r.extraCharUnits, 0, 20, d.extraCharUnits),

@@ -47,6 +47,9 @@ export function settingsPanel(
       ${slider('wpm', 'CW speed (WPM)', 5, 40, 1, config.wpm)}
       ${slider('sidetone', 'Tone (Hz)', 300, 1000, 10, config.sidetone)}
       ${slider('volume', 'Volume', 0, 1, 0.05, config.volume)}
+      <label for="sfx">Sound effects</label>
+      <select id="sfx"><option value="on" ${config.sfx ? 'selected' : ''}>On</option><option value="off" ${config.sfx ? '' : 'selected'}>Off</option></select>
+      ${slider('sfxVolume', 'Effects volume', 0, 1, 0.05, config.sfxVolume)}
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
       ${slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed)}
       ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
@@ -71,7 +74,7 @@ export function settingsPanel(
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
-      wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), repeatGap: n('repeatGap'),
+      wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),

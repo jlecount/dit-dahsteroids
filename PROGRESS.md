@@ -26,6 +26,8 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Per-character proficiency across sessions (§12.3) with Progress panel and Clear history
 
 ### Feedback and polish
+- [x] Sound effects (explosion, wrong-answer strike, ship loss), separate on/off and volume — §13
+- [x] Bigger explosions: flash, double shockwave, denser sparks, tumbling rock chunks, stronger screen shake
 - [x] Wrong answer: asteroid flashes, shakes, shockwave ring, sparks, screen shake
 - [x] Wrong answer: "That was a <letter>" line (never visual Morse)
 - [x] AGPL source link points at the GitHub repo
@@ -40,7 +42,6 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] Experimental-conditions tagging — §12.4 (sessions record mode/wpm/pool/targeting; no visual-load or mouse/auto conditions yet)
 - [ ] Training data export (JSON/CSV) — §12.5
 - [ ] Per-mode split of proficiency stats; response-latency distribution view
-- [ ] Sound effects for explosions/impacts, separately switchable — §13
 - [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
 
 ### Phase 3 — Physical keying

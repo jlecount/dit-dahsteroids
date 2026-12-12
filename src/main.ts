@@ -90,6 +90,7 @@ function newGame(): void {
   }
   void audio.resume();
   audio.setVolume(config.volume);
+  audio.setSfx(config.sfx, config.sfxVolume);
   director?.stopAll();
   saveSession();
   log = new TrainingLog();
@@ -108,6 +109,9 @@ function newGame(): void {
   const d = director;
   engine = new Engine(config, WORLD, Math.random, {
     selected: (a) => d.select(a),
+    destroyed: () => audio?.sfx('explode'),
+    wrong: () => audio?.sfx('wrong'),
+    shipLost: () => audio?.sfx('shipLost'),
     gameOver: () => {
       d.stopAll();
       state = 'over';
@@ -137,6 +141,7 @@ function openSettings(): void {
         saveThemeId(theme.id);
         applyTheme();
         audio?.setVolume(config.volume);
+        audio?.setSfx(config.sfx, config.sfxVolume);
         engine?.setConfig(config);
         director?.setConfig(config);
         if (engine && !engine.gameOver) resume();
