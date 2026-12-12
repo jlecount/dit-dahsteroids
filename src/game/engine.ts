@@ -43,7 +43,7 @@ export class Engine {
   rings: Ring[] = [];
   pulses: Pulse[] = [];
   /** Dev-only: look of the answer pulse. */
-  attackStyle: AttackStyle = 'bolt';
+  attackStyle: AttackStyle = 'lightning';
   private pulseSeq = 0;
   ship: Ship | null;
   lives = START_LIVES;

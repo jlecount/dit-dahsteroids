@@ -77,4 +77,4 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 
 ## Dev-only attack styles
 
-`?attack=bolt|lightning|missile|beam|orb|lance` swaps the answer-pulse look (default `bolt`). Not in settings, not saved. Missile (0.3 s) lands after the explosion starts; delaying destruction is undecided.
+`?attack=bolt|lightning|missile|beam|orb|lance` swaps the answer-pulse look (default `lightning`; `bolt` is the old look). Not in settings, not saved. Missile (0.3 s) lands after the explosion starts; delaying destruction is undecided.
