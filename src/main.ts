@@ -9,7 +9,7 @@ import { gameOverPanel, pausedPanel, settingsPanel, startPanel } from './ui/pane
 import { loadConfig, loadThemeId, saveConfig, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
-const SOURCE_URL = '#';
+const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
 
 const WORLD = { width: 1280, height: 720 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

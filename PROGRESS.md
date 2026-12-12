@@ -1,0 +1,71 @@
+# Progress
+
+Tracks implementation status against [functional_spec.md](functional_spec.md).
+Update this file whenever something is built, decided, or newly discovered.
+
+Repo: git@github.com:jlecount/dit-dahsteroids.git
+
+## Done
+
+### Phase 1 — Core gameplay (spec §17)
+- [x] Canvas rendering, five selectable themes (default Poison Candy)
+- [x] Moving asteroids; ship with inertia drift, random spin, forward/reverse thrust
+- [x] Collisions, lives, respawn, game over, particle explosions, basic scoring
+- [x] Keyboard targeting by time to impact; selection glow and reticle
+- [x] Visible mode (test aid), configurable pool, asteroid speed and spawn rate
+
+### Phase 2 — Receive mode (first-build scope)
+- [x] Morse encoding, Web Audio playback on the audio clock, configurable WPM
+- [x] Audio cancellation, receive-mode responses
+- [x] Letter-to-sound reference lookup
+- [x] Recognition latency recorded (in memory; summary on game-over)
+- [x] Playback setting: once (default) or continuous; Space replays
+- [x] Settings reachable from the pause panel; HUD shows playback mode
+
+### Feedback and polish
+- [x] Wrong answer: asteroid flashes, shakes, shockwave ring, sparks, screen shake
+- [x] Wrong answer: "That was a <letter>" line (never visual Morse)
+- [x] AGPL source link points at the GitHub repo
+
+## Controls (differs from spec §5.1 / §8.3)
+Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
+Space replay · F2 reference mode · Esc pause (then Settings).
+
+## To do
+
+### Phase 2 leftovers
+- [ ] Persist training history (IndexedDB) — spec §12.5
+- [ ] Per-character proficiency across sessions — §12.3
+- [ ] Experimental-conditions tagging — §12.4
+- [ ] Sound effects for explosions/impacts, separately switchable — §13
+- [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
+
+### Phase 3 — Physical keying
+- [ ] Straight key and paddle input, Morse decoding
+- [ ] Send mode (§4.2)
+- [ ] Sound-to-letter reference lookup (§8.2)
+- [ ] Separate sending statistics
+
+### Phase 4 — Training and progression
+- [ ] Adaptive and progressive character distribution (§6.3)
+- [ ] Bonus objects (§9): own sidetone, may overlap target audio, 500–1,000 pts
+- [ ] Multi-character sequences, difficulty presets
+- [ ] Mouse targeting (§5.2), automatic targeting (§5.3)
+
+### Phase 5 — Community
+- [ ] Leaderboard, callsign entry, standard competitive configs, personal bests (§11)
+
+### Phase 6 — Refinement
+- [ ] Repeat Back mode (§4.3), word/callsign/prosign drills, data export, PWA
+- [ ] Asteroid fragmentation (§3.4; not for v1)
+
+## Open decisions
+- Keep F2 as the reference key, or swap with Space.
+- Playtest tuning: spin rates, impulse, invulnerability, safe spawn distance, spawn rate and speed.
+- 25 Hz bonus tone audibility; hosting for dit-dah.net.
+- Update the spec's controls sections (§5.1, §8.3) to match the build.
+- A colorblind theme.
+
+## Notes
+- Morse is auditory only: never display dots/dashes anywhere in the UI.
+- Changing a default doesn't override saved settings (LocalStorage); check the HUD label.
