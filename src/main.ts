@@ -45,7 +45,8 @@ function show(panel: HTMLElement | null): void {
 function updateHud(): void {
   $('score').textContent = String(engine?.score ?? 0);
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
-  $('mode').textContent = config.mode === 'receive' ? 'RECEIVE' : 'VISIBLE';
+  $('mode').textContent =
+    (config.mode === 'receive' ? 'RECEIVE' : 'VISIBLE') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
   $('wpm').textContent = String(config.wpm);
   $('refflag').hidden = !referenceMode;
 }
