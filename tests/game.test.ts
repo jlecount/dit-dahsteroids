@@ -10,7 +10,7 @@ import { TrainingLog } from '../src/training/log';
 
 const W = { width: 1000, height: 600 };
 const ast = (id: number, x: number, y: number, vx = 0, vy = 0, char = 'K'): Asteroid => ({
-  id, char, x, y, vx, vy, radius: 30, angle: 0, spin: 0, shape: [{ x: 30, y: 0 }, { x: 0, y: 30 }, { x: -30, y: 0 }],
+  id, char, x, y, vx, vy, radius: 30, angle: 0, spin: 0, hit: 0, shape: [{ x: 30, y: 0 }, { x: 0, y: 30 }, { x: -30, y: 0 }],
 });
 
 describe('geometry', () => {
@@ -93,6 +93,10 @@ describe('engine', () => {
     expect(e.selectedId).toBe(1);
     expect(e.submit('m')).toBe('wrong');
     expect(e.asteroids).toHaveLength(2);
+    expect(e.asteroids.find((a) => a.id === 1)!.hit).toBeGreaterThan(0);
+    expect(e.asteroids.find((a) => a.id === 2)!.hit).toBe(0);
+    e.update(1);
+    expect(e.asteroids.find((a) => a.id === 1)!.hit).toBe(0);
     expect(e.submit('k')).toBe('correct');
     expect(e.score).toBe(100);
     expect(e.selectedId).toBe(2);

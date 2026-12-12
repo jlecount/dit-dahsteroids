@@ -17,6 +17,8 @@ export const SAFE_SPAWN_DISTANCE = 220;
 export const RESPAWN_DELAY = 1.5;
 export const ASTEROID_POINTS = 100;
 const HIT_FORGIVENESS = 0.85;
+/** Duration of the non-destructive impact flash on a wrong answer. */
+export const WRONG_FLASH_SECONDS = 0.6;
 
 export type SubmitResult = 'correct' | 'wrong' | 'none';
 
@@ -43,6 +45,10 @@ export class Engine {
   time = 0;
   /** Last awarded points, for the HUD's "why" popup. */
   lastAward: { points: number; x: number; y: number; at: number } | null = null;
+  /** Last wrong answer (the key pressed), for the top-of-screen feedback line. */
+  lastWrong: { char: string; at: number } | null = null;
+  /** Screen-shake timer (seconds) for wrong-answer impacts. */
+  shake = 0;
   /** Ship-hit flash timer for the renderer. */
   hitFlash = 0;
 
@@ -85,11 +91,13 @@ export class Engine {
     }
     this.time += dt;
     this.hitFlash = Math.max(0, this.hitFlash - dt);
+    this.shake = Math.max(0, this.shake - dt);
 
     for (const a of this.asteroids) {
       a.x += a.vx * dt;
       a.y += a.vy * dt;
       a.angle += a.spin * dt;
+      if (a.hit > 0) a.hit = Math.max(0, a.hit - dt);
     }
     const before = this.asteroids.length;
     this.asteroids = this.asteroids.filter((a) => !isGone(a, this.world));
@@ -126,11 +134,19 @@ export class Engine {
     this.setSelected(this.ordered()[0]?.id ?? null);
   }
 
-  /** Answer for the selected asteroid. Wrong answers change nothing. */
+  /** Answer for the selected asteroid. Wrong answers only flash the asteroid. */
   submit(ch: string): SubmitResult {
     const target = this.selected;
     if (!target || this.gameOver) return 'none';
-    if (ch.toUpperCase() !== target.char) return 'wrong';
+    if (ch.toUpperCase() !== target.char) {
+      target.hit = WRONG_FLASH_SECONDS;
+      this.lastWrong = { char: ch.toUpperCase(), at: this.time };
+      // A few sparks off the rim: it was struck, but not destroyed.
+      this.particles.push(...burst(this.rng, target.x, target.y, 26, 140 + target.radius * 2));
+      this.particles.push(...burst(this.rng, target.x, target.y, 8, 100 + target.radius, 'line'));
+      this.shake = Math.max(this.shake, 0.25);
+      return 'wrong';
+    }
     this.destroy(target);
     return 'correct';
   }

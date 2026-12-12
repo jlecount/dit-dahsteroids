@@ -1,4 +1,5 @@
 import type { Config } from '../config';
+import { WRONG_FLASH_SECONDS } from '../game/engine';
 import type { Engine } from '../game/engine';
 import type { Asteroid } from '../game/asteroid';
 import { SHIP_RADIUS } from '../game/ship';
@@ -57,6 +58,10 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(this.backdrop!, 0, 0);
+    if (engine.shake > 0) {
+      const m = (engine.shake / 0.25) * 5;
+      ctx.translate(Math.sin(st.clock * 130) * m, Math.cos(st.clock * 110) * m);
+    }
 
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -65,6 +70,7 @@ export class Renderer {
     if (engine.ship) this.drawShip(engine, st);
     this.drawParticles(engine);
     this.drawAward(engine);
+    this.drawWrong(engine);
 
     if (engine.hitFlash > 0) {
       ctx.fillStyle = rgba('#ff2d2d', engine.hitFlash * 0.5);
@@ -101,8 +107,23 @@ export class Renderer {
     this.backdropTheme = t.id;
   }
 
-  private drawAsteroid(a: Asteroid, isSelected: boolean, st: RenderState): void {
+  private drawAsteroid(orig: Asteroid, isSelected: boolean, st: RenderState): void {
     const { ctx, theme: t } = this;
+    // Shake while flashing; draw a displaced copy so game state is untouched.
+    const kk = orig.hit > 0 ? orig.hit / WRONG_FLASH_SECONDS : 0;
+    let a = orig;
+    if (kk > 0) {
+      // Violent jolt that settles, plus a squash-and-recover pulse.
+      const amp = 11 * kk * kk;
+      const sc = 1 + 0.16 * kk * Math.abs(Math.sin(orig.hit * 40));
+      a = {
+        ...orig,
+        x: orig.x + Math.sin(orig.hit * 110) * amp,
+        y: orig.y + Math.cos(orig.hit * 90) * amp,
+        radius: orig.radius * sc,
+        shape: orig.shape.map((p) => ({ x: p.x * sc, y: p.y * sc })),
+      };
+    }
     const color = t.asteroids[a.id % t.asteroids.length]!;
     const path = () => {
       ctx.beginPath();
@@ -117,16 +138,34 @@ export class Renderer {
       ctx.closePath();
     };
 
+    // Wrong-answer impact: brief white flash, with the outline jolting.
+    const k = a.hit > 0 ? a.hit / WRONG_FLASH_SECONDS : 0;
     ctx.save();
     path();
-    ctx.fillStyle = rgba(color, 0.08);
+    ctx.fillStyle = k > 0 ? rgba('#ffffff', 0.08 + 0.85 * Math.sqrt(k)) : rgba(color, 0.08);
     ctx.fill();
     ctx.shadowColor = color;
     ctx.shadowBlur = 8 * t.glow;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = k > 0 ? '#ffffff' : color;
+    ctx.lineWidth = 2 + 5 * k;
+    if (k > 0) ctx.shadowBlur = (8 + 45 * k) * Math.max(0.5, t.glow);
     ctx.stroke();
     ctx.restore();
+
+    if (k > 0) {
+      // Expanding shockwave ring from the impact.
+      ctx.save();
+      const e = 1 - k;
+      ctx.globalAlpha = k;
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowColor = t.select.halo;
+      ctx.shadowBlur = 16 * Math.max(0.5, t.glow);
+      ctx.lineWidth = 1 + 4 * k;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.radius * (1.1 + 1.4 * e), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (isSelected) {
       ctx.save();
@@ -248,6 +287,26 @@ export class Renderer {
         ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size * k + 0.5, p.size * k + 0.5);
       }
     }
+    ctx.restore();
+  }
+
+  private drawWrong(engine: Engine): void {
+    const w = engine.lastWrong;
+    if (!w) return;
+    const age = engine.time - w.at;
+    const life = 1.6;
+    if (age > life) return;
+    const { ctx, theme: t } = this;
+    const text = `That was ${/^[AEFHILMNORSX8]/.test(w.char) ? 'an' : 'a'} ${w.char}`;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (life - age) / 0.4);
+    ctx.font = 'bold 26px ui-monospace, Menlo, Consolas, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = t.fg;
+    ctx.shadowColor = t.select.halo;
+    ctx.shadowBlur = 12 * Math.max(0.5, t.glow);
+    ctx.fillText(text, engine.world.width / 2, 40);
     ctx.restore();
   }
 

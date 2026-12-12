@@ -37,7 +37,7 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   mode: 'receive',
   pool: ['K', 'M'],
-  playback: 'continuous',
+  playback: 'once',
   wpm: 25,
   sidetone: 600,
   volume: 0.5,
