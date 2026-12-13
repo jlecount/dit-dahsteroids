@@ -4,6 +4,7 @@ import { range } from '../rng';
 import { render as renderMorse } from '../cw/encoder';
 import { CharacterPool } from '../training/character-pool';
 import type { Bonus } from './bonus';
+import type { BonusKind } from './bonus';
 import { BONUS_DEFS, BONUS_INTERVAL, nextBonusDelay, pickBonusKind, spawnBonus, updateBonus } from './bonus';
 import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
@@ -88,6 +89,8 @@ export class Engine {
   private spawnTimer = 0.4;
   private respawnTimer = 0;
   private bonusRange: readonly [number, number] = BONUS_INTERVAL;
+  /** Dev: always spawn this kind instead of a weighted pick. */
+  private forcedBonusKind: BonusKind | null = null;
   private bonusTimer: number;
 
   constructor(
@@ -104,6 +107,10 @@ export class Engine {
   }
 
   /** Change how often bonuses appear (dev/testing); restarts the countdown. */
+  setBonusKind(kind: BonusKind | null): void {
+    this.forcedBonusKind = kind;
+  }
+
   setBonusInterval(min: number, max: number): void {
     this.bonusRange = [min, max];
     this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
@@ -183,7 +190,7 @@ export class Engine {
       this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
       const char = this.pool.pick(this.rng);
       const playDur = renderMorse(char, { wpm: this.config.wpm, extraCharUnits: this.config.extraCharUnits }).duration;
-      this.bonus = spawnBonus(this.rng, { id: this.nextId++, kind: pickBonusKind(this.rng), char, world: this.world, playDur });
+      this.bonus = spawnBonus(this.rng, { id: this.nextId++, kind: this.forcedBonusKind ?? pickBonusKind(this.rng), char, world: this.world, playDur });
     }
   }
 
@@ -201,7 +208,7 @@ export class Engine {
     if (this.config.mode === 'receive' && b.played === 0) return false;
     if (this.selected?.char === c) return false;
     const def = BONUS_DEFS[b.kind];
-    const points = def.points * streakMultiplier(this.streak);
+    const points = b.points * streakMultiplier(this.streak);
     this.score += points;
     this.lastAward = { points, x: b.x, y: b.y, at: this.time };
     if (this.ship) {

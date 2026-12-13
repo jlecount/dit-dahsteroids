@@ -524,7 +524,7 @@ In v1, each bonus object carries a single character. Bonus characters are always
 
 Typing or sending a bonus object's character captures it, regardless of which asteroid is selected.
 
-Successfully responding destroys or otherwise captures the object and awards substantially more points.
+Successfully responding destroys or otherwise captures the object and awards substantially more points. Rarer kinds pay more: the silly visitors (10% of appearances) are worth 600–1,300 base points and the common retro pick-ups (90%) 100–450, rolled per visit in steps of 50 and multiplied by the streak multiplier like an asteroid.
 
 Missing or ignoring a bonus object incurs no penalty.
 

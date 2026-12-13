@@ -268,7 +268,7 @@ describe('bonus objects', () => {
     expect(e.claimBonus(b.char.toLowerCase())).toBe(true);
     expect(got).toBe(1);
     expect(e.bonus).toBeNull();
-    expect(e.score).toBe(500);
+    expect(e.score).toBe(b.points); // streak multiplier is x1 at the start
   });
 
   it('plays 2-3 times per crossing and reports it leaving', () => {
@@ -316,5 +316,35 @@ describe('Director bonus audio', () => {
     expect(overlap).toBe(false);
     const lastTarget = Math.max(...target.tones.map((t) => t.e));
     expect(lastTarget).toBeGreaterThan(clock.t - 6); // target still repeating at the end
+  });
+});
+
+describe('bonus kinds', () => {
+  it('weights the pick and rolls points within each kind\'s range', async () => {
+    const { BONUS_DEFS, pickBonusKind, rollBonusPoints } = await import('../src/game/bonus');
+    const rng = seeded(5);
+    const n = 20000;
+    const count: Record<string, number> = {};
+    for (let i = 0; i < n; i++) {
+      const k = pickBonusKind(rng);
+      count[k] = (count[k] ?? 0) + 1;
+      const p = rollBonusPoints(rng, k);
+      const [lo, hi] = BONUS_DEFS[k].points;
+      expect(p).toBeGreaterThanOrEqual(lo);
+      expect(p).toBeLessThanOrEqual(hi);
+      expect(p % 50).toBe(0);
+    }
+    const total = Object.values(BONUS_DEFS).reduce((s, d) => s + d.weight, 0);
+    for (const d of Object.values(BONUS_DEFS)) expect(Math.abs(count[d.kind]! / n - d.weight / total)).toBeLessThan(0.015);
+  });
+});
+
+describe('bonus weights', () => {
+  it('silly visitors total 10% and retro pick-ups 90%', async () => {
+    const { BONUS_DEFS } = await import('../src/game/bonus');
+    const silly = ['kitten', 'cow', 'crow', 'duck', 'toaster', 'disco'] as const;
+    const total = Object.values(BONUS_DEFS).reduce((s, d) => s + d.weight, 0);
+    expect(total).toBe(100);
+    expect(silly.reduce((s, k) => s + BONUS_DEFS[k].weight, 0)).toBe(10);
   });
 });

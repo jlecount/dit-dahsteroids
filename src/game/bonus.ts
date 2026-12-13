@@ -9,13 +9,17 @@ import { schedulePlays } from './bonusSchedule';
  * To add a kind: extend BonusKind, add a BONUS_DEFS entry here and a sprite in
  * render/bonus.ts. Nothing else needs to change.
  */
-export type BonusKind = 'kitten';
+export type BonusKind =
+  | 'kitten' | 'crow' | 'cow' | 'toaster' | 'disco' | 'duck'
+  | 'cherries' | 'mushroom' | 'star' | 'heart' | 'fireflower' | 'strawberry' | 'block' | 'ghost' | 'centimushroom';
 
 export interface BonusDef {
   kind: BonusKind;
   name: string;
-  /** Base award; multiplied by the streak multiplier like an asteroid. */
-  points: number;
+  /** Relative chance of being the next visitor (weights need not sum to 100). */
+  weight: number;
+  /** Base award range [min, max], rolled per visit in steps of 50 and multiplied by the streak multiplier like an asteroid. */
+  points: readonly [min: number, max: number];
   /** Seconds to cross the screen. */
   crossSeconds: number;
   /** Lane height (px from top). */
@@ -24,8 +28,29 @@ export interface BonusDef {
   radius: number;
 }
 
+const def = (kind: BonusKind, name: string, weight: number, points: [number, number], crossSeconds: number, laneY: number, radius: number): BonusDef =>
+  ({ kind, name, weight, points, crossSeconds, laneY, radius });
+
+/**
+ * Weights are percentages: the five silly visitors share 10% (rare, worth a lot),
+ * the nine retro pick-ups share the other 90% (common, worth less).
+ */
 export const BONUS_DEFS: Record<BonusKind, BonusDef> = {
-  kitten: { kind: 'kitten', name: 'Knitting kitten', points: 500, crossSeconds: 9, laneY: 100, radius: 60 },
+  kitten: def('kitten', 'Knitting kitten', 1, [900, 1300], 9, 100, 60),
+  cow: def('cow', 'Cow in a UFO', 1, [900, 1300], 9, 115, 65),
+  crow: def('crow', 'Gentleman crow', 2, [600, 900], 7, 85, 65),
+  duck: def('duck', 'Spacesuit duck', 2, [800, 1200], 6.5, 105, 55),
+  toaster: def('toaster', 'Flying toaster', 2, [600, 900], 8, 95, 60),
+  disco: def('disco', 'Disco ball', 2, [700, 1000], 7.5, 120, 55),
+  cherries: def('cherries', 'Cherries', 10, [100, 200], 8, 100, 45),
+  mushroom: def('mushroom', 'Super mushroom', 10, [200, 300], 8, 110, 45),
+  star: def('star', 'Invincibility star', 10, [300, 450], 6.5, 90, 45),
+  heart: def('heart', 'Red heart', 10, [150, 250], 8, 105, 45),
+  fireflower: def('fireflower', 'Fire flower', 10, [250, 350], 8, 95, 45),
+  strawberry: def('strawberry', 'Strawberry', 10, [200, 300], 8, 115, 45),
+  block: def('block', 'Question block', 10, [200, 300], 8, 100, 45),
+  ghost: def('ghost', 'Ghost', 10, [200, 400], 7, 120, 45),
+  centimushroom: def('centimushroom', 'Centipede mushroom', 10, [100, 200], 8, 90, 45),
 };
 
 /** Seconds between bonus appearances: uniform in [min, max] (mean 150 s). */
@@ -44,6 +69,8 @@ export interface Bonus {
   duration: number;
   /** Start times (s since entry) of each scheduled play of the letter. */
   plays: number[];
+  /** Base award rolled for this visit (before the streak multiplier). */
+  points: number;
   /** How many plays have started so far. */
   played: number;
 }
@@ -52,9 +79,22 @@ export function nextBonusDelay(rng: Rng, [min, max]: readonly [number, number] =
   return range(rng, min, max);
 }
 
+/** Weighted random choice of the next bonus kind. */
 export function pickBonusKind(rng: Rng): BonusKind {
   const kinds = Object.keys(BONUS_DEFS) as BonusKind[];
-  return kinds[Math.floor(rng() * kinds.length)]!;
+  const total = kinds.reduce((n, k) => n + BONUS_DEFS[k].weight, 0);
+  let roll = rng() * total;
+  for (const k of kinds) {
+    roll -= BONUS_DEFS[k].weight;
+    if (roll < 0) return k;
+  }
+  return kinds[kinds.length - 1]!;
+}
+
+/** Roll a base award within the kind's range, in steps of 50. */
+export function rollBonusPoints(rng: Rng, kind: BonusKind): number {
+  const [lo, hi] = BONUS_DEFS[kind].points;
+  return lo + Math.floor(rng() * ((hi - lo) / 50 + 1)) * 50;
 }
 
 export function spawnBonus(rng: Rng, o: { id: number; kind: BonusKind; char: string; world: World; playDur: number }): Bonus {
@@ -62,7 +102,7 @@ export function spawnBonus(rng: Rng, o: { id: number; kind: BonusKind; char: str
   const b: Bonus = {
     id: o.id, kind: o.kind, char: o.char, x: 0, y: def.laneY,
     dir: rng() < 0.5 ? 1 : -1, age: 0, duration: def.crossSeconds,
-    plays: schedulePlays(rng, def.crossSeconds, o.playDur), played: 0,
+    plays: schedulePlays(rng, def.crossSeconds, o.playDur), points: rollBonusPoints(rng, o.kind), played: 0,
   };
   placeBonus(b, o.world);
   return b;

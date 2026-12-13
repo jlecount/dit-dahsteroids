@@ -2,6 +2,7 @@ import { ATTACK_STYLES, type AttackStyle } from './game/particles';
 import type { Config } from './config';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
+import { BONUS_DEFS, type BonusKind } from './game/bonus';
 import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
@@ -144,6 +145,7 @@ function newGame(): void {
   if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
   const bonusSoon = new URLSearchParams(location.search).get('bonus');
   if (bonusSoon !== null) engine.setBonusInterval(2, 4); // dev: bring the bonus on quickly
+  if (bonusSoon && bonusSoon in BONUS_DEFS) engine.setBonusKind(bonusSoon as BonusKind); // dev: /?bonus=duck forces a kind
   referenceMode = false;
   lastLookup = '';
   state = 'playing';

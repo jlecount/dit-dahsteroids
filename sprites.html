@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Bonus sprites — preview (dev)</title>
+  <style>
+    body { margin: 0; background: #04201a; color: #dfffee; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+    canvas { background: #04201a; border: 1px solid #1fa86a; }
+    label { margin-right: 14px; }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="1300" height="1350"></canvas>
+  <div>
+    <label>Spin <select id="spin"><option value="still">still</option><option value="slow">slow tumble</option><option value="tumble">tumble</option></select></label>
+    <label>Letter <input id="char" value="Q" size="1" maxlength="1" /></label>
+    <label>Zoom <input id="zoom" type="range" min="0.5" max="3" step="0.1" value="1.5" /></label>
+    <label>Theme <select id="theme"></select></label>
+  </div>
+  <script type="module">
+    import { SPRITE_FNS } from '/src/render/sprites.ts';
+    import { RETRO_FNS } from '/src/render/retro.ts';
+    import { SMOOTH_FNS } from '/src/render/smooth.ts';
+    import { THEMES } from '/src/render/theme.ts';
+    const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+    const $ = (id) => document.getElementById(id);
+    for (const th of THEMES) $('theme').add(new Option(th.name, th.id));
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('spin')) $('spin').value = qs.get('spin');
+    if (qs.get('char')) $('char').value = qs.get('char');
+    if (qs.get('zoom')) $('zoom').value = qs.get('zoom');
+    const ALL = { ...SPRITE_FNS, ...RETRO_FNS };
+    const rows = [Object.keys(SPRITE_FNS), Object.keys(RETRO_FNS), Object.keys(SMOOTH_FNS).map((n) => 'smooth:' + n)];
+    for (const n in SMOOTH_FNS) ALL['smooth:' + n] = SMOOTH_FNS[n];
+    const t0 = performance.now();
+    function frame(now) {
+      const th = THEMES.find((x) => x.id === $('theme').value) || THEMES[0];
+      const time = qs.get('at') ? +qs.get('at') : (now - t0) / 1000;
+      const mode = $('spin').value;
+      const angle = mode === 'tumble' ? time * 1.1 : mode === 'slow' ? time * 0.4 : 0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = th.bg; ctx.fillRect(0, 0, cv.width, cv.height);
+      const z = +$("zoom").value;
+      rows.forEach((names, ri) => names.forEach((n, i) => {
+        const cw = cv.width / names.length, cyy = ri * 450 + 235;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.translate(cw * (i + 0.5), cyy);
+        ALL[n](ctx, th, { time, angle, scale: ri ? z / 1.5 : z, char: $('char').value.slice(0, 1) });
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = th.dim; ctx.font = '14px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(n, cw * (i + 0.5), cyy + 175);
+        // in-game-size reference
+        ctx.translate(cw * (i + 0.5), cyy - 160);
+        ALL[n](ctx, th, { time, angle, scale: ri ? 0.5 : 0.5, char: $('char').value.slice(0, 1) });
+      }));
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
