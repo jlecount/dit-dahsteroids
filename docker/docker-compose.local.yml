@@ -1,0 +1,18 @@
+# Local testing: builds the image and publishes the game on http://localhost:8080.
+# No tunnel or proxy. Scores live in a separate volume, so they never mix with a real deployment.
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.local.yml up --build
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.local.yml down -v   # also wipes test scores
+name: dit-dahsteroids-local
+
+services:
+  app:
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      # The port is reachable directly here, so client IP headers must not be trusted.
+      TRUST_PROXY: "0"
+
+  # Park the tunnel behind a profile nobody enables, so only docker-compose.yml starts it.
+  cloudflared:
+    profiles: [never]

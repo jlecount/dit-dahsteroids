@@ -1,0 +1,46 @@
+# Run from the repo root: docker compose -f docker/docker-compose.yml up -d --build
+# The project name is pinned so moving this file never changes the volume names.
+name: dit-dahsteroids
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: dit-dahsteroids:latest
+    restart: unless-stopped
+    environment:
+      # 1 because this file publishes no port: the app is reachable only through a reverse proxy /
+      # tunnel that sets CF-Connecting-IP or X-Forwarded-For. If you publish the port directly,
+      # set TRUST_PROXY=0 (docker-compose.local.yml does), or clients could spoof their address.
+      TRUST_PROXY: "${TRUST_PROXY:-1}"
+    volumes:
+      - scores:/data
+    # No published port: the cloudflared service below is the only way in. To test locally without
+    # the tunnel, use docker-compose.local.yml.
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Cloudflare Tunnel. The tunnel is managed in the Cloudflare dashboard: create it there, add a
+  # public hostname whose service is http://app:8080, and put its token in .env (see docker/.env.example).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  scores:

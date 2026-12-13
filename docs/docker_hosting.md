@@ -7,16 +7,22 @@ The game is a static site, so it runs anywhere. The Docker image adds an optiona
 ## Run it
 
 ```sh
-docker compose up -d --build
+docker compose -f docker/docker-compose.yml up -d --build
 ```
 
-The container listens on port 8080 and publishes nothing by default. Either put a reverse proxy or tunnel on the same Docker network and point it at `http://app:8080`, or add a `docker-compose.override.yml` for local testing:
+The `app` container listens on port 8080 and publishes nothing. A `cloudflared` container in the same Compose file is the only way in.
 
-```yaml
-services:
-  app:
-    ports:
-      - "8080:8080"
+### Tunnel setup
+
+1. In the Cloudflare Zero Trust dashboard, create a tunnel and add a public hostname with the service `http://app:8080`.
+2. Copy `docker/.env.example` to `docker/.env` and paste the tunnel token into `TUNNEL_TOKEN`. `.env` is gitignored.
+3. Run the command above.
+
+Without a tunnel, test locally with the bundled override. It publishes `http://localhost:8080`, keeps its scores in a separate volume, and does not start the tunnel:
+
+```sh
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.local.yml up --build
+docker compose -f docker/docker-compose.yml -f docker/docker-compose.local.yml down -v   # also wipes the test scores
 ```
 
 ## Data
@@ -27,7 +33,7 @@ Scores are stored in `/data/scores.db`, on the named volume `scores`. Back it up
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TRUST_PROXY` | `0` | Set to `1` when traffic arrives only through a proxy or tunnel. The server then uses `CF-Connecting-IP` or `X-Forwarded-For` for its per-client rate limit. Leave it off if the port is exposed directly, or clients could spoof their address. |
+| `TRUST_PROXY` | `1` in Compose, `0` in the server | With `1` the server uses `CF-Connecting-IP` or `X-Forwarded-For` for its per-client rate limit. Compose defaults to `1` because it publishes no port. Set `0` if you expose the port directly, or clients could spoof their address; `docker/docker-compose.local.yml` does. |
 | `PORT` | `8080` | Listen port inside the container. |
 | `DB_PATH` | `/data/scores.db` | SQLite file. |
 
