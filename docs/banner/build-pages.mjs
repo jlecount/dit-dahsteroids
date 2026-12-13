@@ -1,0 +1,101 @@
+// Builds docs/banner/install.svg and requirements.svg in the same arcade style as how-to-play.svg
+import fs from 'node:fs';
+const OUT = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const C = { bg:'#04201a', fg:'#f1fff6', dim:'#9fe0bd', edge:'#1fa86a', pink:'#ff4fa3', orange:'#ff8a3c', lemon:'#f4ff3a', mint:'#7dffc4', cyan:'#3cf0ff' };
+const font = `font-family="'DejaVu Sans Mono','Courier New',monospace" font-weight="700"`;
+const f1 = n => n.toFixed(1);
+const SZ = 22, CW = SZ * 0.602, LH = 34;
+
+// ---- content ----
+const pages = {
+  install: { title: 'INSTALL', mode: 'INSTALL', sections: [
+    { h: 'JUST WANNA PLAY?', col: C.lemon, kind: 'text', items: ['A hosted site is coming soon.'] },
+    { h: 'TO RUN A SERVER LOCALLY', col: C.pink, kind: 'code', items: ['pnpm install', 'pnpm dev'] },
+    { h: 'TO BUILD A STATIC COPY', col: C.cyan, kind: 'code', items: ['pnpm build', 'pnpm preview'] },
+  ] },
+  requirements: { title: 'REQUIREMENTS', mode: 'REQUIREMENTS', sections: [
+    { h: 'WHAT YOU NEED TO PLAY', col: C.lemon, kind: 'bullets', items: [
+      'A current desktop browser with sound (tested in Chrome and Firefox).',
+      'Speakers or headphones: receive mode is played entirely by ear.',
+      { opt: true, t: '{(OPTIONAL)} A paddle. A Lakey (USB mouse adapter) or a Vail (keyboard keys) works, or play with the keyboard alone.' },
+    ] },
+  ] },
+};
+
+// ---- layout helpers ----
+const X0 = 170, W = 940, PAD = 50;
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const plain = w => w.replace(/[{}]/g, '');
+const wrap = (text, px) => { const max = Math.floor(px / CW); const lines = []; let cur = [];
+  for (const w of text.split(' ')) { const len = [...cur, w].map(plain).join(' ').length; if (len > max && cur.length) { lines.push(cur.join(' ')); cur = [w]; } else cur.push(w); }
+  lines.push(cur.join(' ')); return lines; };
+const markup = (s, base) => esc(s).replace(/\{([^}]+)\}/g, `<tspan fill="${C.lemon}">$1</tspan>`);
+
+for (const [name, P] of Object.entries(pages)) {
+  seed = 11;
+  let y = 0, body = '';
+  const text = (x, yy, s, fill, extra = '') => `<text x="${f1(x)}" y="${f1(yy)}" ${font} font-size="${SZ}" fill="${fill}" ${extra}>${markup(s)}</text>`;
+  const heading = (label, col) => { y += 26;
+    body += `<text x="${X0+PAD}" y="${y}" ${font} font-size="28" letter-spacing="3" fill="${col}" filter="url(#glow)">${label}</text>`;
+    body += `<line x1="${X0+PAD}" y1="${y+12}" x2="${X0+W-PAD}" y2="${y+12}" stroke="${col}" stroke-width="2" stroke-dasharray="3 7" stroke-linecap="round" opacity=".7"/>`;
+    y += 22; };
+
+  y = 40 + 30;                       // top HUD baseline
+  const hudY = y;
+  y += 78;                           // title baseline
+  const titleY = y;
+  y += 40;
+
+  for (const sec of P.sections) {
+    heading(sec.h, sec.col);
+    for (const it of sec.items) { const opt = typeof it === 'object', item = opt ? it.t : it, ls = wrap(item, W - PAD*2 - 40);
+      if (sec.kind === 'bullets') body += `<text x="${X0+PAD}" y="${y+LH}" ${font} font-size="${SZ}" fill="${C.mint}">■</text>`;
+      if (sec.kind === 'code') body += `<text x="${X0+PAD}" y="${y+LH}" ${font} font-size="${SZ}" fill="${sec.col}">$</text>`;
+      const fill = sec.kind === 'code' ? C.mint : C.fg, x = sec.kind === 'text' ? X0+PAD : X0+PAD+40;
+      ls.forEach(l => { y += LH; body += text(x, y, l, fill); }); y += 6; }
+    y += 52;
+  }
+  y -= 12;
+  const footY = y; y += 26;
+  const H = y + 20, SH = H - 40 - 20;  // screen height inside frame
+
+  const stars = (n, rmax) => { let s = ''; for (let i = 0; i < n; i++) { const tw = rnd() < .3;
+    s += `<circle cx="${f1(X0+rnd()*W)}" cy="${f1(40+rnd()*SH)}" r="${f1(rnd()*rmax+.3)}" fill="${['#fff','#ffd1ec','#d9ffe6','#c8f4ff'][i%4]}" opacity="${(rnd()*.5+.25).toFixed(2)}"${tw?` class="tw" style="--d:${-(rnd()*4).toFixed(1)}s"`:''}/>`; } return s; };
+
+  let b = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="${H}" viewBox="0 0 1280 ${H}" role="img" aria-label="${P.title}">
+  <defs>
+   <radialGradient id="n1"><stop offset="0" stop-color="#0f9d58" stop-opacity=".5"/><stop offset="1" stop-color="#0f9d58" stop-opacity="0"/></radialGradient>
+   <radialGradient id="n2"><stop offset="0" stop-color="#0d6b8f" stop-opacity=".45"/><stop offset="1" stop-color="#0d6b8f" stop-opacity="0"/></radialGradient>
+   <radialGradient id="n3"><stop offset="0" stop-color="#ff4fa3" stop-opacity=".22"/><stop offset="1" stop-color="#ff4fa3" stop-opacity="0"/></radialGradient>
+   <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+   <filter id="glow2" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+   <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="2" fill="#000" opacity=".16"/></pattern>
+   <clipPath id="scr"><rect x="${X0}" y="40" width="${W}" height="${SH}" rx="14"/></clipPath>
+  </defs>
+  <style>
+   .tw{animation:tw 3s ease-in-out infinite;animation-delay:var(--d)}
+   @keyframes tw{50%{opacity:.1}}
+   .neb{animation:neb 14s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center}
+   @keyframes neb{from{opacity:.7;transform:scale(1)}to{opacity:1;transform:scale(1.12)}}
+   .tglow{animation:tg 3.5s ease-in-out infinite alternate}
+   @keyframes tg{from{opacity:.55}to{opacity:1}}
+   .blink{animation:bl 1.1s steps(2,jump-none) infinite}
+   @keyframes bl{50%{opacity:0}}
+   @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <rect width="1280" height="${H}" fill="#02100c"/>
+  <rect x="150" y="20" width="980" height="${H-40}" rx="26" fill="#0a1f19" stroke="${C.edge}" stroke-width="6" filter="url(#glow)"/>
+  <g clip-path="url(#scr)"><rect x="${X0}" y="40" width="${W}" height="${SH}" fill="${C.bg}"/>
+  <circle class="neb" cx="330" cy="140" r="330" fill="url(#n1)"/><circle class="neb" cx="990" cy="${H-100}" r="340" fill="url(#n2)" style="animation-delay:-6s"/><circle class="neb" cx="900" cy="60" r="220" fill="url(#n3)" style="animation-delay:-3s"/>
+  ${stars(90, 1.4)}
+  <text x="${X0+28}" y="${hudY}" ${font} font-size="17" fill="${C.fg}">PAGE <tspan fill="${C.lemon}">01</tspan>   MODE <tspan fill="${C.lemon}">${P.mode}</tspan></text>
+  <text class="blink" x="${X0+W-28}" y="${hudY}" text-anchor="end" ${font} font-size="17" fill="${C.lemon}">INSERT COIN</text>
+  <text class="tglow" x="640" y="${titleY}" text-anchor="middle" ${font} font-size="${P.title.length>9?50:60}" letter-spacing="6" fill="${C.mint}" filter="url(#glow2)">${P.title}</text><text x="640" y="${titleY}" text-anchor="middle" ${font} font-size="${P.title.length>9?50:60}" letter-spacing="6" fill="none" stroke="#fff" stroke-width="1" opacity=".85">${P.title}</text>
+  ${body}
+  <text x="640" y="${footY}" text-anchor="middle" ${font} font-size="18" fill="${C.dim}">hear it. answer it. blow it up.</text>
+  <rect x="${X0}" y="40" width="${W}" height="${SH}" fill="url(#scan)"/>
+  </g></svg>`;
+  fs.writeFileSync(`${OUT}/${name}.svg`, b);
+
+}
