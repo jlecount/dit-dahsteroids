@@ -53,7 +53,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 
 ### Phase 4 — Training and progression
 - [ ] Adaptive and progressive character distribution (§6.3)
-- [x] Bonus objects (§9): own sidetone, may overlap target audio. 15 kinds: 6 rare silly visitors (kitten, cow in UFO, crow, duck, toaster, disco ball:; 10% total, 600–1,300 pts) and 9 common retro pick-ups (90% total, 100–450 pts, pixel or smooth via `?sprites=pixel|smooth|mix`). Points rolled per visit in steps of 50, times the streak multiplier.
+- [x] Bonus objects (§9): own sidetone, may overlap target audio. 15 kinds: 6 rare silly visitors (kitten, cow in UFO, crow, duck, toaster, disco ball; 10% total, 600–1,300 pts) and 9 common retro pick-ups (90% total, 100–450 pts, pixel or smooth via `?sprites=pixel|smooth|mix`). Points rolled per visit in steps of 50, times the streak multiplier. Playtested and accepted as good for now: sprite sizes, rewards, and both pixel and smooth sets (both kept).
 - [ ] Multi-character sequences, difficulty presets
 - [ ] Mouse targeting (§5.2), automatic targeting (§5.3)
 
