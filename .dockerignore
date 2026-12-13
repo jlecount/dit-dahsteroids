@@ -1,0 +1,10 @@
+node_modules
+dist
+data
+.git
+docs
+mockups
+tests
+*.local.md
+.env*
+docker-compose*.yml

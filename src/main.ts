@@ -12,6 +12,7 @@ import { TrainingLog } from './training/log';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
+import { fetchLeaderboard, submitScore } from './training/remote';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -96,6 +97,7 @@ function saveSession(): void {
 function flushPendingScore(): void {
   if (!pendingScore) return;
   saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
+  submitScore(pendingScore);
   pendingScore = null;
 }
 
@@ -107,6 +109,10 @@ function showStart(): void {
   updateHud();
   show(splashPanel(loadHighScores(), openSettings, openProgress));
   splashActive = true;
+  // Swap in the shared table if a server provides one and the player is still on the title screen.
+  void fetchLeaderboard().then((shared) => {
+    if (shared && shared.length > 0 && state === 'menu' && splashActive) show(splashPanel(shared, openSettings, openProgress));
+  });
 }
 
 function showOver(): void {
@@ -115,7 +121,9 @@ function showOver(): void {
     if (!pending) return;
     pendingScore = null;
     if (name) saveCallsign(name);
-    saveHighScores(addHighScore(loadHighScores(), name ? { ...pending, name } : pending).table);
+    const named = name ? { ...pending, name } : pending;
+    saveHighScores(addHighScore(loadHighScores(), named).table);
+    submitScore(named);
   }, log, newGame, openSettings, openProgress, showStart));
 }
 
@@ -190,7 +198,7 @@ function startRound(demo: boolean): void {
       lastRank = res.rank;
       pendingScore = null;
       if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else saveHighScores(res.table);
+      else { saveHighScores(res.table); submitScore(entry); }
       showOver();
     },
   });
@@ -311,8 +319,9 @@ function quit(): void {
   saveSession();
   if (engine) {
     const callsign = loadCallsign();
-    const res = addHighScore(loadHighScores(), { score: engine.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) });
-    saveHighScores(res.table);
+    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) };
+    saveHighScores(addHighScore(loadHighScores(), entry).table);
+    submitScore(entry);
   }
   showStart();
 }

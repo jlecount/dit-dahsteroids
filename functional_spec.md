@@ -630,9 +630,9 @@ Reference assistance remains available during competitive gameplay.
 
 #### 11.2 Persistence
 
-Firebase Firestore is the preferred initial candidate for shared leaderboard persistence.
+Shared leaderboard persistence is a small self-hosted server (`server/`) that serves the built game and stores scores in SQLite. It is delivered as a Docker image with a docker-compose file; the database lives on a mounted volume.
 
-The core game must not depend on Firebase availability.
+The core game must not depend on the server's availability. On a static host, offline, or with the server down, the game uses local scores only.
 
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
@@ -653,7 +653,7 @@ interface HighScore {
 }
 ```
 
-Use appropriate Firebase security rules, input validation, and abuse mitigation.
+The server validates every submission (integer score and WPM ranges, callsign sanitised as on the client, small body limit), timestamps entries itself, applies a per-client rate limit, and keeps only the top scores.
 
 Client-generated scores cannot be considered tamper-proof. Sophisticated anti-cheat mechanisms are outside the initial project scope.
 
@@ -869,7 +869,7 @@ Detailed training statistics should generally be presented after gameplay rather
 - Browser keyboard and pointer events.
 - IndexedDB.
 - LocalStorage.
-- Firebase Firestore for optional shared leaderboards.
+- A small Node server with SQLite (`node:sqlite`) for the optional shared leaderboard.
 
 Prefer vanilla TypeScript and minimal runtime dependencies. No UI framework. Use pnpm as the package manager and Vitest for tests.
 
@@ -927,7 +927,7 @@ src/
     settings.ts
     local-history.ts
     leaderboard.ts
-    firebase.ts
+    remote.ts          (client for the shared leaderboard API)
 
   ui/
     settings.ts
@@ -1028,7 +1028,7 @@ Implement:
 
 Implement:
 
-- Firebase leaderboard.
+- Shared leaderboard (self-hosted server with SQLite).
 - Callsign or nickname entry.
 - Standardized competitive configurations.
 - Local personal bests.
