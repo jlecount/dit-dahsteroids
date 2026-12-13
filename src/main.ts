@@ -1,17 +1,18 @@
 import { ATTACK_STYLES, type AttackStyle } from './game/particles';
-import type { Config } from './config';
+import { normalizeConfig, type Config } from './config';
+import { render as renderMorse } from './cw/encoder';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
-import { PaddleInput } from './input/paddle';
+import { PaddleInput, paddleForCode } from './input/paddle';
 import { BONUS_DEFS, type BonusKind } from './game/bonus';
 import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
-import { gameOverPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
+import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
-import { loadCallsign, loadConfig, loadHighScores, loadThemeId, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
 const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
@@ -33,15 +34,22 @@ const paddle = new PaddleInput(
     toneOff: () => keyTone?.off(),
     character: (ch) => answer(ch),
   },
-  { wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse },
+  { wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse, device: config.paddleDevice },
 );
-const paddleOptions = () => ({ wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse });
+const paddleOptions = () => ({ wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse, device: config.paddleDevice });
 let engine: Engine | null = null;
 let log = new TrainingLog();
 const history = new IdbHistoryStore();
 let session: SessionMeta | null = null;
 let saved = true;
-let state: 'menu' | 'playing' | 'paused' | 'over' = 'menu';
+let state: 'menu' | 'playing' | 'paused' | 'over' | 'demo' = 'menu';
+/** In the first-run demo the ship answers by itself, except on the steps where the player tries their own input. */
+let botOn = true;
+let botFor = -1;
+let botAt = 0;
+let replayTimer: ReturnType<typeof setTimeout> | null = null;
+/** Playing for real, or in the setup demo: the player's input drives the game. */
+const live = () => state === 'playing' || state === 'demo';
 let referenceMode = false;
 let splashActive = false;
 let lastRank = -1;
@@ -124,8 +132,17 @@ function openProgress(): void {
   });
 }
 
+/** The demo above the setup panels runs a little busier than the real game so each change shows quickly. */
+const runConfig = (demo: boolean): Config =>
+  demo ? { ...config, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) } : config;
+
 function newGame(): void {
-  flushPendingScore();
+  endDemo();
+  startRound(false);
+}
+
+function startRound(demo: boolean): void {
+  if (!demo) flushPendingScore();
   if (!audio) {
     audio = new CwAudio();
   }
@@ -137,8 +154,8 @@ function newGame(): void {
   director?.stopAll();
   saveSession();
   log = new TrainingLog();
-  saved = false;
-  session = {
+  saved = demo;
+  session = demo ? null : {
     id: crypto.randomUUID(),
     startedAt: Date.now(),
     mode: config.mode,
@@ -148,9 +165,10 @@ function newGame(): void {
     pool: [...config.pool],
     targeting: 'keyboard',
   };
-  director = new Director(audio.createSink(), audio.createSink(), audio, log, config, audio.createSink());
+  const cfg = runConfig(demo);
+  director = new Director(audio.createSink(), audio.createSink(), audio, log, cfg, audio.createSink());
   const d = director;
-  engine = new Engine(config, WORLD, Math.random, {
+  engine = new Engine(cfg, WORLD, Math.random, {
     selected: (a) => d.select(a),
     fired: () => audio?.sfx('pulse'),
     destroyed: () => audio?.sfx('explode'),
@@ -160,6 +178,7 @@ function newGame(): void {
     bonusGone: () => d.stopBonus(),
     shipLost: () => audio?.sfx('shipLost'),
     gameOver: () => {
+      if (demo) return; // the demo tops its lives up and never ends
       d.stopAll();
       state = 'over';
       referenceMode = false;
@@ -182,8 +201,77 @@ function newGame(): void {
   if (bonusSoon && bonusSoon in BONUS_DEFS) engine.setBonusKind(bonusSoon as BonusKind); // dev: /?bonus=duck forces a kind
   referenceMode = false;
   lastLookup = '';
-  state = 'playing';
-  show(null);
+  botFor = -1;
+  if (demo) engine.setBonusInterval(1e6, 1e6);
+  state = demo ? 'demo' : 'playing';
+  if (!demo) show(null);
+}
+
+/** First run: demo on top, setup panels below. */
+function startOnboarding(): void {
+  renderer.clear();
+  show(onboardingPanel({
+    config: () => config,
+    callsign: loadCallsign(),
+    onChange: changeLive,
+    onCallsign: saveCallsign,
+    onStep: (id) => {
+      botOn = id !== 'input' && id !== 'paddle';
+      botFor = -1;
+      // The demo starts once the callsign is in; the first step has the whole screen to itself.
+      if (id === 'callsign') { if (state === 'demo') endDemo(); }
+      else if (state !== 'demo') { startRound(true); $('stage').classList.add('split'); }
+    },
+    onLegend: (text) => { legendEl.textContent = text; legendEl.hidden = !text; },
+    onDone: () => { markOnboarded(); newGame(); },
+  }));
+}
+
+const legendEl = $('legend');
+function detected(kind: 'keys' | 'mouse'): void {
+  overlay.firstElementChild?.dispatchEvent(new CustomEvent('paddle-detected', { detail: kind }));
+}
+
+function endDemo(): void {
+  $('stage').classList.remove('split');
+  legendEl.hidden = true;
+  if (state !== 'demo') return;
+  director?.stopAll();
+  paddle.reset();
+  engine = null;
+  renderer.clear();
+  state = 'menu';
+}
+
+/** Apply a setting while the demo runs, and let the player hear the difference. */
+function changeLive(patch: Partial<Config>): void {
+  config = normalizeConfig({ ...config, ...patch });
+  saveConfig(config);
+  applyConfig();
+  if ('wpm' in patch || 'sidetone' in patch || 'volume' in patch || 'repeatGap' in patch || 'playback' in patch) {
+    if (replayTimer) clearTimeout(replayTimer);
+    replayTimer = setTimeout(() => director?.replay(), 350);
+  }
+}
+
+function applyConfig(): void {
+  audio?.setVolume(config.volume);
+  audio?.setSfx(config.sfx, config.sfxVolume);
+  paddle.setOptions(paddleOptions());
+  engine?.setConfig(runConfig(state === 'demo'));
+  director?.setConfig(runConfig(state === 'demo'));
+}
+
+/** The demo ship answers the selected asteroid once its sound has played. */
+function demoBot(): void {
+  const a = engine?.selected;
+  if (!engine || !a || !botOn) return;
+  if (a.id !== botFor) {
+    botFor = a.id;
+    botAt = wall + renderMorse(a.char, { wpm: config.wpm, extraCharUnits: config.extraCharUnits }).duration + 1.6;
+  } else if (wall >= botAt) {
+    answer(a.char);
+  }
 }
 
 function openSettings(): void {
@@ -201,11 +289,7 @@ function openSettings(): void {
         theme = themeById(themeId);
         saveThemeId(theme.id);
         applyTheme();
-        audio?.setVolume(config.volume);
-        audio?.setSfx(config.sfx, config.sfxVolume);
-        paddle.setOptions(paddleOptions());
-        engine?.setConfig(config);
-        director?.setConfig(config);
+        applyConfig();
         if (engine && !engine.gameOver) resume();
         else (state === 'over' ? showOver : showStart)();
       },
@@ -257,7 +341,7 @@ function setReference(on: boolean): void {
 
 /** Route an answer from the keyboard or the paddle: a heard bonus letter first, otherwise the selected asteroid. */
 function answer(ch: string): void {
-  if (state !== 'playing' || !engine || !audio) return;
+  if (!live() || !engine || !audio) return;
   if (referenceMode) {
     if (director?.lookup(ch)) lastLookup = ch.toUpperCase();
     return;
@@ -281,7 +365,16 @@ window.addEventListener('keydown', (e) => {
     const modifier = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Escape', 'Tab'].includes(e.key);
     if (modifier || e.repeat || target instanceof HTMLButtonElement) return;
     e.preventDefault();
-    newGame();
+    if (isOnboarded()) newGame();
+    else startOnboarding();
+    return;
+  }
+
+  if (state === 'demo') {
+    // Only the player's answers; Tab, Space and Enter stay with the setup controls.
+    if ((target instanceof HTMLInputElement && target.type === 'text') || e.ctrlKey && !paddleForCode(e.code)) return;
+    if (paddle.key(e, true)) { e.preventDefault(); detected('keys'); return; }
+    if (typeable(e) && !e.repeat && config.mode !== 'send') { e.preventDefault(); answer(e.key); }
     return;
   }
 
@@ -329,19 +422,23 @@ window.addEventListener('keydown', (e) => {
 
 // Lakey-style paddles are a USB mouse. Only while playing, and never on real controls.
 const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest('button, a, input, select, textarea');
+// Never on real controls, so the Lakey can still press the panel's buttons.
+const mouseLive = (t: EventTarget | null) => live() && !isControl(t);
 window.addEventListener('mousedown', (e) => {
-  if (state !== 'playing' || isControl(e.target)) return;
-  if (paddle.mouse(e.button, true)) e.preventDefault();
+  if (!mouseLive(e.target)) return;
+  if (paddle.mouse(e.button, true)) { e.preventDefault(); if (state === 'demo') detected('mouse'); }
 }, true);
 window.addEventListener('mouseup', (e) => {
-  if (paddle.mouse(e.button, false) && state === 'playing') e.preventDefault();
+  // Always release the contact so the keyer can't stick, but never cancel a release on a real control:
+  // preventDefault on mouseup makes Firefox revert a dragged slider to where it started.
+  if (paddle.mouse(e.button, false) && live() && !isControl(e.target)) e.preventDefault();
 }, true);
 window.addEventListener('contextmenu', (e) => {
-  if (state === 'playing') e.preventDefault();
+  if (paddle.usesMouse && mouseLive(e.target)) e.preventDefault();
 }, true);
 
 window.addEventListener('keyup', (e) => {
-  if (state === 'playing' && paddle.key(e, false)) e.preventDefault();
+  if (live() && paddle.key(e, false)) e.preventDefault();
 });
 
 $('settings-btn').addEventListener('click', () => {
@@ -356,7 +453,11 @@ function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   wall += dt;
-  if (engine && (state === 'playing' || state === 'over')) {
+  if (engine && state === 'demo') {
+    if (engine.lives < 3) engine.lives = 3;
+    demoBot();
+  }
+  if (engine && (live() || state === 'over')) {
     engine.update(dt);
     director?.update();
   }

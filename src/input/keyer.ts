@@ -2,7 +2,8 @@ import { decodePattern } from '../cw/alphabet';
 import { ditSeconds } from '../cw/encoder';
 
 export type Paddle = 'dit' | 'dah';
-export type KeyerMode = 'a' | 'b';
+/** a/b: iambic (squeeze alternates). single: a single-lever paddle, no squeeze alternation. */
+export type KeyerMode = 'a' | 'b' | 'single';
 
 export interface KeyerEvents {
   /** A sidetone element begins. */
@@ -108,6 +109,11 @@ export class Keyer {
   private chooseNext(): Paddle | null {
     const same = this.current;
     const opp: Paddle = same === 'dit' ? 'dah' : 'dit';
+    if (this.opts.mode === 'single') {
+      if (this.held[same]) { this.memory[opp] = false; return same; }
+      if (this.held[opp] || this.memory[opp]) return opp;
+      return this.memory[same] ? same : null;
+    }
     const wantOpp = this.held[opp] || this.memory[opp] || (this.opts.mode === 'b' && this.squeezed);
     const wantSame = this.held[same] || this.memory[same];
     return wantOpp ? opp : wantSame ? same : null;

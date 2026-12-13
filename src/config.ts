@@ -1,8 +1,9 @@
 import type { KeyerMode } from './input/keyer';
+import type { PaddleDevice } from './input/paddle';
 import { DIGITS, LETTERS, isSupported } from './cw/alphabet';
 
 export type GameMode = 'receive' | 'visible' | 'send';
-export type { KeyerMode };
+export type { KeyerMode, PaddleDevice };
 
 /** Modes in which asteroids and bonus objects show their character. */
 export const showsCharacters = (m: GameMode): boolean => m !== 'receive';
@@ -34,6 +35,8 @@ export interface Config {
   /** Keying speed, WPM. Independent of the receive speed. */
   sendWpm: number;
   keyer: KeyerMode;
+  /** Which hardware drives the paddle: keyboard keys (Vail, Ctrl, [ ]), mouse buttons (Lakey), or either. */
+  paddleDevice: PaddleDevice;
   /** Swap which lever is dit and which is dah. */
   paddleReverse: boolean;
 
@@ -63,6 +66,7 @@ export const DEFAULT_CONFIG: Config = {
   extraCharUnits: 0,
   sendWpm: 15,
   keyer: 'b',
+  paddleDevice: 'both',
   paddleReverse: false,
   asteroidSpeed: 55,
   speedVariation: 0.4,
@@ -104,7 +108,8 @@ export function normalizeConfig(raw: unknown): Config {
     maxRepeats: Math.round(clamp(r.maxRepeats, 0, 20, d.maxRepeats)),
     extraCharUnits: clamp(r.extraCharUnits, 0, 20, d.extraCharUnits),
     sendWpm: clamp(r.sendWpm, 5, 40, d.sendWpm),
-    keyer: r.keyer === 'a' ? 'a' : 'b',
+    keyer: r.keyer === 'a' || r.keyer === 'single' ? r.keyer : 'b',
+    paddleDevice: r.paddleDevice === 'keys' || r.paddleDevice === 'mouse' ? r.paddleDevice : 'both',
     paddleReverse: typeof r.paddleReverse === 'boolean' ? r.paddleReverse : d.paddleReverse,
     asteroidSpeed: clamp(r.asteroidSpeed, 10, 250, d.asteroidSpeed),
     speedVariation: clamp(r.speedVariation, 0, 1, d.speedVariation),

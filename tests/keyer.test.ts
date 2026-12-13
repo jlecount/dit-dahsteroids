@@ -91,3 +91,16 @@ describe('Keyer', () => {
     expect(r.out).toEqual([]);
   });
 });
+
+describe('Keyer single-paddle mode', () => {
+  it('a squeeze repeats the current element instead of alternating', () => {
+    const r = rig('single');
+    r.press('dah', 0);
+    r.press('dit', 10);
+    r.at(4 * U); // dah done; both held → dah again, not dit
+    r.release('dit', 4 * U + 10);
+    r.release('dah', 4 * U + 12);
+    r.at(40 * U);
+    expect(r.out).toEqual(['M']); // --
+  });
+});

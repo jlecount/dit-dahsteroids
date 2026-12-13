@@ -40,3 +40,20 @@ footer a { color:var(--mode); }
 .splash kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); }
 .splash .links { display:flex; gap:22px; }
 button.link { background:none; color:var(--mode); padding:2px 4px; text-decoration:underline; }
+
+/* First-run setup: demo on top, one setting at a time below. */
+#stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
+#stage.split canvas { max-height:52%; flex:0 1 auto; }
+#stage.split #overlay { position:static; flex:1; min-height:0; width:100%; align-items:flex-start; overflow:auto; }
+.onboard { pointer-events:auto; width:100%; max-width:760px; margin:0 auto; padding:10px 22px 14px; background:var(--panel); border:2px solid var(--edge); border-top:0; }
+.ob-head { display:flex; align-items:baseline; gap:14px; }
+.ob-head h2 { margin:0; flex:1; }
+.ob-n { color:var(--accent); letter-spacing:.2em; font-size:12px; }
+.onboard p { margin:4px 0; color:var(--dim); line-height:1.4; }
+.onboard .ob-note { font-size:12px; }
+.onboard .grid { grid-template-columns:200px 1fr; margin:8px 0; }
+.onboard .grid > div { display:flex; align-items:center; }
+.onboard input[type=range] { flex:1; }
+button:disabled { opacity:.4; cursor:default; }
+#legend { position:absolute; top:10px; left:50%; transform:translateX(-50%); z-index:2; pointer-events:none; background:var(--panel); border:1px solid var(--edge); color:var(--gold); padding:6px 18px; letter-spacing:.04em; white-space:nowrap; }
+.ob-detect { color:var(--mode) !important; min-height:1.4em; }

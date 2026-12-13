@@ -7,6 +7,9 @@ export interface PaddleHandlers {
   character(ch: string): void;
 }
 
+export type PaddleDevice = 'both' | 'keys' | 'mouse';
+export interface PaddleOptions { wpm: number; mode: KeyerMode; reverse: boolean; device?: PaddleDevice }
+
 export const UNKNOWN_CHAR = '*';
 
 const DIT_CODES = ['ControlLeft', 'BracketLeft'];
@@ -27,10 +30,12 @@ export function paddleForCode(code: string): Paddle | null {
 export class PaddleInput {
   private readonly keyer: Keyer;
   private reverse = false;
+  private device: PaddleDevice = 'both';
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(handlers: PaddleHandlers, opts: { wpm: number; mode: KeyerMode; reverse: boolean }, private readonly now: () => number = () => performance.now()) {
+  constructor(handlers: PaddleHandlers, opts: PaddleOptions, private readonly now: () => number = () => performance.now()) {
     this.reverse = opts.reverse;
+    this.device = opts.device ?? 'both';
     this.keyer = new Keyer(
       {
         toneOn: (k) => handlers.toneOn(k),
@@ -41,14 +46,15 @@ export class PaddleInput {
     );
   }
 
-  setOptions(opts: { wpm: number; mode: KeyerMode; reverse: boolean }): void {
+  setOptions(opts: PaddleOptions): void {
     this.reverse = opts.reverse;
+    this.device = opts.device ?? 'both';
     this.keyer.setOptions({ wpm: opts.wpm, mode: opts.mode });
   }
 
   /** Handle a keyboard event; returns true if it was a paddle key (caller should preventDefault). */
   key(e: KeyboardEvent, down: boolean): boolean {
-    const base = paddleForCode(e.code);
+    const base = this.device === 'mouse' ? null : paddleForCode(e.code);
     if (!base) return false;
     if (e.repeat) return true;
     this.contact(base, down);
@@ -60,10 +66,16 @@ export class PaddleInput {
    * button = dit contact, right button = dah contact. Returns true if it was one.
    */
   mouse(button: number, down: boolean): boolean {
+    if (this.device === 'keys') return false;
     const base: Paddle | null = button === 0 ? 'dit' : button === 2 ? 'dah' : null;
     if (!base) return false;
     this.contact(base, down);
     return true;
+  }
+
+  /** Whether mouse buttons act as paddle contacts. */
+  get usesMouse(): boolean {
+    return this.device !== 'keys';
   }
 
   private contact(base: Paddle, down: boolean): void {

@@ -61,7 +61,9 @@ export function settingsPanel(
       ${slider('sfxVolume', 'Effects volume', 0, 1, 0.05, config.sfxVolume)}
       ${slider('sendWpm', 'Paddle speed (WPM)', 5, 40, 1, config.sendWpm)}
       <label for="keyer">Keyer</label>
-      <select id="keyer"><option value="b" ${config.keyer === 'b' ? 'selected' : ''}>Iambic B</option><option value="a" ${config.keyer === 'a' ? 'selected' : ''}>Iambic A</option></select>
+      <select id="keyer"><option value="b" ${config.keyer === 'b' ? 'selected' : ''}>Iambic B</option><option value="a" ${config.keyer === 'a' ? 'selected' : ''}>Iambic A</option><option value="single" ${config.keyer === 'single' ? 'selected' : ''}>Single-paddle (no squeeze)</option></select>
+      <label for="device">Paddle interface</label>
+      <select id="device"><option value="both" ${config.paddleDevice === 'both' ? 'selected' : ''}>Lakey / Vail (auto)</option><option value="keys" ${config.paddleDevice === 'keys' ? 'selected' : ''}>Keyboard keys only</option><option value="mouse" ${config.paddleDevice === 'mouse' ? 'selected' : ''}>Mouse buttons only</option></select>
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
@@ -90,7 +92,7 @@ export function settingsPanel(
     const next = normalizeConfig({
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
       wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
-      sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
+      sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleDevice: q<HTMLSelectElement>('device').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
@@ -167,5 +169,154 @@ export function progressPanel(stats: CharStats[], onBack: () => void, onClear: (
     if (confirm('Delete all saved training history?')) onClear();
   });
   (el.querySelector('#back') as HTMLButtonElement).focus();
+  return el;
+}
+
+type Opt = [value: string, label: string];
+interface Ctl {
+  id: string;
+  label: string;
+  type: 'range' | 'select' | 'text';
+  min?: number; max?: number; step?: number;
+  options?: Opt[];
+  value: () => string;
+  apply: (v: string) => void;
+}
+interface Step { id: string; title: string; blurb: string; controls: () => Ctl[]; note?: string; /** Caption over the demo: what it is showing right now. */ legend?: () => string }
+
+export interface OnboardingHooks {
+  config: () => Config;
+  callsign: string;
+  /** A live change to settings; the demo above reacts straight away. */
+  onChange: (patch: Partial<Config>) => void;
+  onCallsign: (name: string) => void;
+  /** The step on screen changed (the demo stops auto-answering on the input steps). */
+  onStep: (id: string) => void;
+  /** What the demo is currently showing ('' = no caption). */
+  onLegend: (text: string) => void;
+  onDone: () => void;
+}
+
+/** First-run setup: one setting at a time, each tried out live against the demo above. */
+export function onboardingPanel(h: OnboardingHooks): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'onboard';
+  let inputType: 'keyboard' | 'a' | 'b' | 'single' = 'keyboard';
+  const paddle = () => inputType !== 'keyboard';
+  const range = (id: keyof Config, label: string, min: number, max: number, step: number): Ctl => ({
+    id, label, type: 'range', min, max, step,
+    value: () => String(h.config()[id]),
+    apply: (v) => h.onChange({ [id]: Number(v) } as Partial<Config>),
+  });
+  const select = (id: keyof Config, label: string, options: Opt[], map?: (v: string) => unknown, show?: (c: Config) => string): Ctl => ({
+    id, label, type: 'select', options,
+    value: () => (show ? show(h.config()) : String(h.config()[id])),
+    apply: (v) => h.onChange({ [id]: map ? map(v) : v } as Partial<Config>),
+  });
+
+  const steps: Step[] = [
+    {
+      id: 'callsign', title: 'Welcome, operator',
+      blurb: 'Let’s tune the game to you. Above is a live demo; every setting you change here takes effect in it straight away.',
+      controls: () => [{ id: 'callsign', label: 'Callsign or name', type: 'text', value: () => '', apply: (v) => h.onCallsign(cleanName(v)) }],
+      note: 'Used on the high score table. Optional.',
+    },
+    {
+      id: 'input', title: 'How will you answer?',
+      blurb: 'Type the letters on a keyboard, or send them with a paddle. Try it: answer the letter you hear.',
+      legend: () => (paddle() ? 'Your turn: key the letter you hear with your paddle' : 'Your turn: type the letter you hear'),
+      controls: () => [
+        { id: 'inputType', label: 'Answer with', type: 'select', value: () => inputType,
+          options: [['keyboard', 'Keyboard (type the letter)'], ['b', 'Iambic B paddle'], ['a', 'Iambic A paddle'], ['single', 'Single-paddle key (no squeeze)']],
+          apply: (v) => { inputType = v as typeof inputType; if (paddle()) h.onChange({ keyer: inputType as 'a' | 'b' | 'single' }); else h.onChange({ mode: h.config().mode === 'send' ? 'receive' : h.config().mode }); render(); } },
+        ...(paddle() ? [select('paddleDevice', 'Connected through', [['both', 'Lakey / Vail (auto-detect)'], ['keys', 'Keyboard keys only (Ctrl or [ ])'], ['mouse', 'Mouse buttons only (left = dit, right = dah)']])] : []),
+      ],
+      note: paddle() ? 'Keys: left Ctrl or [ = dit, right Ctrl or ] = dah. Lakey: left button = dit, right button = dah.' : 'Type the character you hear. You can switch to a paddle any time in Settings.',
+    },
+    { id: 'wpm', title: 'CW speed', legend: () => `Here’s how the letters sound at ${h.config().wpm} WPM`, blurb: 'How fast the characters are sent. Slower is easier to copy by ear.', controls: () => [range('wpm', 'Speed (WPM)', 5, 40, 1)] },
+    { id: 'tone', title: 'Tone', legend: () => `Here’s how a ${h.config().sidetone} Hz tone sounds`, blurb: 'Pitch and loudness of the Morse. Pick whatever is easiest on your ears.', controls: () => [range('sidetone', 'Tone (Hz)', 300, 1000, 10), range('volume', 'Volume', 0, 1, 0.05)] },
+    {
+      id: 'spacing', title: 'Spacing',
+      legend: () => (h.config().playback === 'once' ? 'Here’s how it plays: once when a rock is selected' : `Here’s how it plays: repeating, with a ${h.config().repeatGap} s pause`),
+      blurb: 'Each asteroid is a single character, so spacing means how it is repeated: once on selection (Space replays), or over and over with a pause.',
+      controls: () => [
+        select('playback', 'Playback', [['once', 'On selection only'], ['continuous', 'Repeats continuously']]),
+        range('repeatGap', 'Pause between repeats (s)', 0.3, 6, 0.1),
+      ],
+    },
+    { id: 'speed', title: 'Asteroid speed', legend: () => `Here’s how new asteroids drift at speed ${h.config().asteroidSpeed}`, blurb: 'How fast the rocks drift toward you. New asteroids use the new speed.', controls: () => [range('asteroidSpeed', 'Speed', 10, 200, 5)] },
+    {
+      id: 'mode', title: 'Game mode',
+      legend: () => ({ receive: 'Here’s receive mode: you only hear the letter', visible: 'Here’s visible mode: the letter is shown on the rock', send: 'Here’s send mode: the letter is shown, you key it' })[h.config().mode],
+      blurb: 'Receive: you only hear the character. Visible: the letter is shown on the rock (a learning aid).' + (paddle() ? ' Send: the letter is shown and you key it with your paddle.' : ''),
+      controls: () => [select('mode', 'Mode', [['receive', 'Receive (listen)'], ['visible', 'Visible (see it)'], ...(paddle() ? [['send', 'Send (see it, key it)'] as Opt] : [])])],
+    },
+    {
+      id: 'paddle', title: 'Paddle options',
+      legend: () => `Here’s keying at ${h.config().sendWpm} WPM: key the letter you hear`,
+      blurb: 'Your keying speed is separate from the speed you receive at. Try keying the letter you hear.',
+      controls: () => [
+        range('sendWpm', 'Paddle speed (WPM)', 5, 40, 1),
+        select('paddleReverse', 'Levers', [['no', 'Left = dit, right = dah'], ['yes', 'Reversed']], (v) => v === 'yes', (c) => (c.paddleReverse ? 'yes' : 'no')),
+      ],
+    },
+    { id: 'ready', title: 'You’re set', legend: () => 'All set. This is the game.', blurb: 'All of this lives in Settings, so you can change it any time. Good hunting.', controls: () => [] },
+  ];
+
+  // main.ts reports which device the player's presses came from.
+  el.addEventListener('paddle-detected', (e) => {
+    const p = el.querySelector('#ob-detect');
+    if (p) p.textContent = (e as CustomEvent<string>).detail === 'mouse' ? '✔ Heard your Lakey (mouse buttons): left = dit, right = dah' : '✔ Heard your paddle on the keyboard keys (Vail / Ctrl / [ ])';
+  });
+  let at = 0;
+  const visible = () => steps.filter((s) => s.id !== 'paddle' || paddle());
+  const render = (): void => {
+    const list = visible();
+    at = Math.min(at, list.length - 1);
+    const s = list[at]!;
+    el.innerHTML = `
+      <div class="ob-head"><span class="ob-n">SETUP ${at + 1}/${list.length}</span><h2>${esc(s.title)}</h2><button id="ob-skip" type="button" class="link">Skip setup</button></div>
+      <p>${esc(s.blurb)}</p>
+      <div class="grid" id="ob-grid"></div>
+      ${s.id === 'input' && paddle() ? '<p class="ob-detect" id="ob-detect">Press your paddle…</p>' : ''}
+      ${s.note ? `<p class="ob-note">${esc(s.note)}</p>` : ''}
+      <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button">${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
+    const grid = el.querySelector('#ob-grid')!;
+    s.controls().forEach((c, i) => {
+      const lab = document.createElement('label');
+      lab.htmlFor = 'ob-c' + i;
+      lab.textContent = c.label;
+      const wrap = document.createElement('div');
+      if (c.type === 'select') {
+        const sel = document.createElement('select');
+        sel.id = 'ob-c' + i;
+        for (const [v, t] of c.options!) sel.add(new Option(t, v, false, v === c.value()));
+        sel.addEventListener('change', () => { c.apply(sel.value); h.onLegend(s.legend?.() ?? ''); });
+        wrap.append(sel);
+      } else if (c.type === 'range') {
+        const inp = document.createElement('input');
+        inp.type = 'range'; inp.id = 'ob-c' + i;
+        inp.min = String(c.min); inp.max = String(c.max); inp.step = String(c.step); inp.value = c.value();
+        const val = document.createElement('span');
+        val.className = 'val'; val.textContent = inp.value;
+        inp.addEventListener('input', () => { val.textContent = inp.value; c.apply(inp.value); h.onLegend(s.legend?.() ?? ''); });
+        wrap.append(inp, val);
+      } else {
+        const inp = document.createElement('input');
+        inp.type = 'text'; inp.id = 'ob-c' + i; inp.maxLength = MAX_NAME_LENGTH;
+        inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = h.callsign; inp.style.textTransform = 'uppercase';
+        inp.addEventListener('input', () => c.apply(inp.value));
+        wrap.append(inp);
+      }
+      grid.append(lab, wrap);
+    });
+    el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
+    el.querySelector('#ob-next')!.addEventListener('click', () => { if (at === list.length - 1) h.onDone(); else { at++; render(); } });
+    el.querySelector('#ob-skip')!.addEventListener('click', h.onDone);
+    h.onStep(s.id);
+    h.onLegend(s.legend?.() ?? '');
+    (grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!.focus();
+  };
+  render();
   return el;
 }
