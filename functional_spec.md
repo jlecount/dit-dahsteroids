@@ -223,7 +223,7 @@ The player destroys the asteroid by sending that character using a physical Mors
 
 The game decodes the player's transmission and compares it with the target character.
 
-As built: Send mode shows the letter and accepts only paddle input. Paddles are read as keyboard events (Left Ctrl = dit, Right Ctrl = dah, or `[` and `]`), keyed by an iambic A or B keyer at its own sending speed with a live sidetone. A pattern that matches no character counts as a wrong answer. Straight key input and WebHID/serial devices are not built yet.
+As built: Send mode shows the letter and accepts only paddle input. Paddles are read as keyboard events (Left Ctrl = dit, Right Ctrl = dah, or `[` and `]`) or, for Lakey-style USB-mouse adapters, mouse buttons (left = dit, right = dah; the context menu is suppressed while playing), keyed by an iambic A or B keyer at its own sending speed with a live sidetone. A pattern that matches no character counts as a wrong answer. Straight key input and WebHID/serial devices are not built yet.
 
 Example:
 

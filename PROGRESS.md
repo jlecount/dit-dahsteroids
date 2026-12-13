@@ -46,7 +46,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
 
 ### Phase 3 — Physical keying
-- [x] Paddle input, Morse decoding: iambic A/B keyer (`src/input/keyer.ts`, pure, unit-tested), keyboard-style paddles via `src/input/paddle.ts` (Left/Right Ctrl as VBand/Lakey-keyboard adapters send, or `[` / `]`), live sidetone. Not yet verified with real hardware.
+- [x] Paddle input, Morse decoding: iambic A/B keyer (`src/input/keyer.ts`, pure, unit-tested), keyboard-style paddles via `src/input/paddle.ts` (Left/Right Ctrl as keyboard-style adapters send, or `[` / `]`; Lakey mouse adapters via left = dit, right = dah buttons), live sidetone. Not yet verified with real hardware.
 - [ ] Straight key input
 - [x] Send mode (§4.2): letters shown, answered with the paddle; typing is disabled in this mode. Paddle answers also work in other modes. Settings: paddle speed, Iambic A/B, reversed levers.
 - [ ] Sound-to-letter reference lookup (§8.2)

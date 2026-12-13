@@ -303,6 +303,19 @@ window.addEventListener('keydown', (e) => {
   answer(e.key);
 });
 
+// Lakey-style paddles are a USB mouse. Only while playing, and never on real controls.
+const isControl = (t: EventTarget | null) => t instanceof Element && !!t.closest('button, a, input, select, textarea');
+window.addEventListener('mousedown', (e) => {
+  if (state !== 'playing' || isControl(e.target)) return;
+  if (paddle.mouse(e.button, true)) e.preventDefault();
+}, true);
+window.addEventListener('mouseup', (e) => {
+  if (paddle.mouse(e.button, false) && state === 'playing') e.preventDefault();
+}, true);
+window.addEventListener('contextmenu', (e) => {
+  if (state === 'playing') e.preventDefault();
+}, true);
+
 window.addEventListener('keyup', (e) => {
   if (state === 'playing' && paddle.key(e, false)) e.preventDefault();
 });

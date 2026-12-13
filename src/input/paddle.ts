@@ -51,11 +51,26 @@ export class PaddleInput {
     const base = paddleForCode(e.code);
     if (!base) return false;
     if (e.repeat) return true;
+    this.contact(base, down);
+    return true;
+  }
+
+  /**
+   * Handle a mouse button: Lakey-style adapters present as a USB mouse, left
+   * button = dit contact, right button = dah contact. Returns true if it was one.
+   */
+  mouse(button: number, down: boolean): boolean {
+    const base: Paddle | null = button === 0 ? 'dit' : button === 2 ? 'dah' : null;
+    if (!base) return false;
+    this.contact(base, down);
+    return true;
+  }
+
+  private contact(base: Paddle, down: boolean): void {
     const p: Paddle = this.reverse ? (base === 'dit' ? 'dah' : 'dit') : base;
     if (down) this.keyer.press(p, this.now());
     else this.keyer.release(p, this.now());
     this.schedule();
-    return true;
   }
 
   reset(): void {
