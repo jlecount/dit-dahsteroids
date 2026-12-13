@@ -521,7 +521,7 @@ Fifteen kinds, chosen by weighted roll for each visit (one every 60–240 s, mea
 
 **Retro pick-ups, 90% in total, 100–450 base points:** cherries, super mushroom, invincibility star, red heart, fire flower, strawberry (Pac-Man style), question block, ghost, centipede mushroom. These are the author's own homages, drawn by hand, not copies of original artwork. Hosting should consider that they evoke others' characters.
 
-Each kind has its own crossing time (6.5–9 s), lane height and size. Retro pick-ups are drawn in two interchangeable styles, pixel (default) and smooth vector; both are kept. Neither style ever shows Morse dots or dashes.
+Each kind has its own crossing time (silly visitors 5–7 s, retro pick-ups 6.5–8 s), lane height and size. Retro pick-ups are drawn in two interchangeable styles, pixel (default) and smooth vector; both are kept. Neither style ever shows Morse dots or dashes.
 
 Development switches (read at startup only, not saved): `?bonus` makes a random bonus appear every 2–4 s; `?bonus=<kind>` forces one kind (unknown kinds are ignored); `?sprites=pixel|smooth|mix` picks the retro style (`mix` alternates by bonus id).
 

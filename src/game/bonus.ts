@@ -36,12 +36,12 @@ const def = (kind: BonusKind, name: string, weight: number, points: [number, num
  * the nine retro pick-ups share the other 90% (common, worth less).
  */
 export const BONUS_DEFS: Record<BonusKind, BonusDef> = {
-  kitten: def('kitten', 'Knitting kitten', 1, [900, 1300], 9, 100, 60),
-  cow: def('cow', 'Cow in a UFO', 1, [900, 1300], 9, 115, 65),
-  crow: def('crow', 'Gentleman crow', 2, [600, 900], 7, 85, 65),
-  duck: def('duck', 'Spacesuit duck', 2, [800, 1200], 6.5, 105, 55),
-  toaster: def('toaster', 'Flying toaster', 2, [600, 900], 8, 95, 60),
-  disco: def('disco', 'Disco ball', 2, [700, 1000], 7.5, 120, 55),
+  kitten: def('kitten', 'Knitting kitten', 1, [900, 1300], 7, 100, 60),
+  cow: def('cow', 'Cow in a UFO', 1, [900, 1300], 7, 115, 65),
+  crow: def('crow', 'Gentleman crow', 2, [600, 900], 5.5, 85, 65),
+  duck: def('duck', 'Spacesuit duck', 2, [800, 1200], 5, 105, 55),
+  toaster: def('toaster', 'Flying toaster', 2, [600, 900], 6.5, 95, 60),
+  disco: def('disco', 'Disco ball', 2, [700, 1000], 6, 120, 55),
   cherries: def('cherries', 'Cherries', 10, [100, 200], 8, 100, 45),
   mushroom: def('mushroom', 'Super mushroom', 10, [200, 300], 8, 110, 45),
   star: def('star', 'Invincibility star', 10, [300, 450], 6.5, 90, 45),
