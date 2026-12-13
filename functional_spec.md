@@ -513,6 +513,18 @@ Examples:
 - Disco balls.
 - Confused whales.
 
+#### 9.0 Bonus roster (v1)
+
+Fifteen kinds, chosen by weighted roll for each visit (one every 60–240 s, mean 150 s).
+
+**Silly visitors, 10% of appearances in total, 600–1,300 base points:** knitting kitten, cow in a UFO, gentleman crow, spacesuit duck, flying toaster, disco ball.
+
+**Retro pick-ups, 90% in total, 100–450 base points:** cherries, super mushroom, invincibility star, red heart, fire flower, strawberry (Pac-Man style), question block, ghost, centipede mushroom. These are the author's own homages, drawn by hand, not copies of original artwork. Hosting should consider that they evoke others' characters.
+
+Each kind has its own crossing time (6.5–9 s), lane height and size. Retro pick-ups are drawn in two interchangeable styles, pixel (default) and smooth vector; both are kept. Neither style ever shows Morse dots or dashes.
+
+Development switches (read at startup only, not saved): `?bonus` makes a random bonus appear every 2–4 s; `?bonus=<kind>` forces one kind (unknown kinds are ignored); `?sprites=pixel|smooth|mix` picks the retro style (`mix` alternates by bonus id).
+
 #### 9.1 Bonus gameplay
 
 Bonus objects are never targeted and have no targeting controls. They advertise their character on their own for as long as they are on screen:
@@ -572,7 +584,7 @@ The initial scoring system should remain simple.
 A provisional scoring model:
 
 - Regular asteroid: 100 points.
-- Bonus object: 500–1,000 points.
+- Bonus object: 100–1,300 base points by kind (see 9.1), multiplied by the streak multiplier.
 - Incorrect response: no points.
 - Reference lookup: no points or explicit deduction.
 - Missed bonus object: no deduction.
