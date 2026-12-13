@@ -36,8 +36,8 @@ const def = (kind: BonusKind, name: string, weight: number, points: [number, num
  * the nine retro pick-ups share the other 90% (common, worth less).
  */
 export const BONUS_DEFS: Record<BonusKind, BonusDef> = {
-  kitten: def('kitten', 'Knitting kitten', 1, [900, 1300], 7, 100, 60),
-  cow: def('cow', 'Cow in a UFO', 1, [900, 1300], 7, 115, 65),
+  kitten: def('kitten', 'Knitting kitten', 1, [900, 1300], 5, 100, 60),
+  cow: def('cow', 'Cow in a UFO', 1, [900, 1300], 4.5, 115, 65),
   crow: def('crow', 'Gentleman crow', 2, [600, 900], 5.5, 85, 65),
   duck: def('duck', 'Spacesuit duck', 2, [800, 1200], 5, 105, 55),
   toaster: def('toaster', 'Flying toaster', 2, [600, 900], 6.5, 95, 60),
