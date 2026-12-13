@@ -7,6 +7,7 @@ dist
 *.local.md
 docker-compose.override.yml
 .env
+.envrc
 .env.*
 !.env.example
 data
