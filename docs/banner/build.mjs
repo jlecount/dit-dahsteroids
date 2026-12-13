@@ -54,8 +54,9 @@ const css = `<style>
  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>`;
 
-// ---------- screen ----------
-{
+// ---------- screens ----------
+for (const V of [{ file: 'screen', title: 'DIT-DAHSTEROIDS', sub: 'hear it. answer it. blow it up.', hud: `SCORE <tspan fill="${C.lemon}">004200</tspan>   STREAK <tspan fill="${C.lemon}">7</tspan>   LIVES <tspan fill="${C.lemon}">▲▲▲</tspan>` }, { file: 'demo', title: 'DEMOS', sub: 'pick a mode. watch it played.', hud: `PAGE <tspan fill="${C.lemon}">01</tspan>   MODE <tspan fill="${C.lemon}">DEMOS</tspan>` }]) {
+  seed = 3;
   let b = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="460" viewBox="0 0 1280 460">${defs}${css}`;
   b += `<rect width="1280" height="460" fill="#02100c"/>`;
   b += `<rect x="150" y="20" width="980" height="430" rx="26" fill="#0a1f19" stroke="${C.edge}" stroke-width="6" filter="url(#glow)"/>`;
@@ -80,12 +81,12 @@ const css = `<style>
   // ship
   b += `<g class="ship"><g transform="translate(640 358)" filter="url(#glow)"><path d="M0,-26 L17,20 L0,10 L-17,20 Z" fill="none" stroke="#e9fff2" stroke-width="3" stroke-linejoin="round"/><path class="flame" d="M-7,16 L0,34 L7,16" fill="none" stroke="${C.pink}" stroke-width="3"/></g></g>`;
   // title
-  b += `<text class="tglow" x="640" y="165" text-anchor="middle" ${font} font-size="66" letter-spacing="4" fill="${C.mint}" filter="url(#glow2)">DIT-DAHSTEROIDS</text><text x="640" y="165" text-anchor="middle" ${font} font-size="66" letter-spacing="4" fill="none" stroke="#fff" stroke-width="1" opacity=".85">DIT-DAHSTEROIDS</text>`;
-  b += `<text x="640" y="205" text-anchor="middle" ${font} font-size="20" fill="${C.dim}">hear it. answer it. blow it up.</text>`;
-  b += `<text x="198" y="70" ${font} font-size="17" fill="${C.fg}">SCORE <tspan fill="${C.lemon}">004200</tspan>   STREAK <tspan fill="${C.lemon}">7</tspan>   LIVES <tspan fill="${C.lemon}">▲▲▲</tspan></text>`;
+  b += `<text class="tglow" x="640" y="165" text-anchor="middle" ${font} font-size="66" letter-spacing="4" fill="${C.mint}" filter="url(#glow2)">${V.title}</text><text x="640" y="165" text-anchor="middle" ${font} font-size="66" letter-spacing="4" fill="none" stroke="#fff" stroke-width="1" opacity=".85">${V.title}</text>`;
+  b += `<text x="640" y="205" text-anchor="middle" ${font} font-size="20" fill="${C.dim}">${V.sub}</text>`;
+  b += `<text x="198" y="70" ${font} font-size="17" fill="${C.fg}">${V.hud}</text>`;
   b += `<text class="blink" x="1082" y="70" text-anchor="end" ${font} font-size="17" fill="${C.lemon}">INSERT COIN</text>`;
   b += `</g></svg>`;
-  fs.writeFileSync(`${OUT}/screen.svg`, b);
+  fs.writeFileSync(`${OUT}/${V.file}.svg`, b);
 }
 // ---------- buttons ----------
 const btns = [['demo',C.pink,'DEMO'],['install',C.orange,'INSTALL'],['how-to-play',C.mint,'HOW TO PLAY'],['requirements',C.cyan,'REQUIREMENTS']];

@@ -99,3 +99,18 @@ for (const [name, P] of Object.entries(pages)) {
   fs.writeFileSync(`${OUT}/${name}.svg`, b);
 
 }
+
+// ---- demo page buttons: 3 console buttons, same style as btn-*.svg ----
+const demoBtns = [['learn', C.mint, 'LEARN'], ['practice-receiving', C.pink, 'PRACTICE RECEIVING'], ['practice-sending', C.orange, 'PRACTICE SENDING']];
+demoBtns.forEach(([id, col, label], i) => {
+  const w = 320, h = 200, cx = w / 2, cy = 85;
+  const sz = label.length > 12 ? 17 : 25, ls = label.length > 12 ? 1 : 2;
+  const b = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><defs>
+ <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+<style>@keyframes ring{from{opacity:.25;transform:scale(1)}to{opacity:.9;transform:scale(1.12)}}.r{animation:ring 1.6s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center;animation-delay:${-i*.4}s}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<rect width="${w}" height="${h}" fill="#0d2a22"/><line x1="0" y1="1.5" x2="${w}" y2="1.5" stroke="${C.edge}" stroke-width="3"/><rect y="3" width="${w}" height="10" fill="#0a1f19"/>
+${i === 0 ? `<line x1="1.5" y1="0" x2="1.5" y2="${h}" stroke="${C.edge}" stroke-width="3"/>` : ''}${i === 2 ? `<line x1="${w-1.5}" y1="0" x2="${w-1.5}" y2="${h}" stroke="${C.edge}" stroke-width="3"/>` : ''}<line x1="0" y1="${h-1.5}" x2="${w}" y2="${h-1.5}" stroke="${C.edge}" stroke-width="3"/>
+<circle class="r" cx="${cx}" cy="${cy}" r="62" fill="none" stroke="${col}" stroke-width="3" filter="url(#glow)"/><circle cx="${cx}" cy="${cy}" r="50" fill="${col}" fill-opacity=".25" stroke="${col}" stroke-width="6" filter="url(#glow)"/><circle cx="${cx}" cy="${cy-4}" r="38" fill="${col}" fill-opacity=".55"/><ellipse cx="${cx-10}" cy="${cy-20}" rx="16" ry="8" fill="#fff" fill-opacity=".45"/>
+<text x="${cx}" y="172" text-anchor="middle" ${font} font-size="${sz}" letter-spacing="${ls}" fill="#fff">${label}</text></svg>`;
+  fs.writeFileSync(`${OUT}/btn-${id}.svg`, b);
+});
