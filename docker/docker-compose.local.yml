@@ -7,6 +7,8 @@ name: dit-dahsteroids-local
 
 services:
   app:
+    # Published ports don't work on an internal network, so locally the app uses the normal one.
+    networks: !override [egress]
     ports:
       - "127.0.0.1:8080:8080"
     environment:

@@ -20,6 +20,8 @@ services:
     # the tunnel, use docker-compose.local.yml.
     expose:
       - "8080"
+    # backend is internal: the app has no route to the internet, only to cloudflared.
+    networks: [backend]
     read_only: true
     tmpfs:
       - /tmp
@@ -35,12 +37,19 @@ services:
     restart: unless-stopped
     depends_on:
       - app
+    # backend to reach the app; egress so the tunnel can connect out to Cloudflare.
+    networks: [backend, egress]
     environment:
       TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
     read_only: true
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+
+networks:
+  backend:
+    internal: true   # no route out; only app <-> cloudflared
+  egress: {}         # ordinary bridge so cloudflared can reach Cloudflare
 
 volumes:
   scores:
