@@ -100,16 +100,23 @@ for (const [name, P] of Object.entries(pages)) {
 
 }
 
+
+// Button frame: filled body with rounded bottom outer corners (first/last button), plus the green edge line.
+const frame = (w, h, i, n, edge) => {
+  const R = 26, bl = i === 0, br = i === n - 1, o = R + 1.5;
+  const fill = `M0,0H${w}V${br ? h - o : h}${br ? `A${o},${o} 0 0 1 ${w - o},${h}` : ''}H${bl ? o : 0}${bl ? `A${o},${o} 0 0 1 0,${h - o}` : ''}Z`;
+  const line = `${bl ? `M1.5,0V${h - 1.5 - R}A${R},${R} 0 0 0 ${1.5 + R},${h - 1.5}` : `M0,${h - 1.5}`}H${br ? w - 1.5 - R : w}${br ? `A${R},${R} 0 0 0 ${w - 1.5},${h - 1.5 - R}V0` : ''}M0,1.5H${w}`;
+  return `<path d="${fill}" fill="#0d2a22"/><rect y="3" width="${w}" height="10" fill="#0a1f19"/><path d="${line}" fill="none" stroke="${edge}" stroke-width="3"/>`;
+};
 // ---- demo page buttons: 3 console buttons, same style as btn-*.svg ----
 const demoBtns = [['learn', C.mint, 'LEARN'], ['practice-receiving', C.pink, 'PRACTICE RECEIVING'], ['practice-sending', C.orange, 'PRACTICE SENDING']];
 demoBtns.forEach(([id, col, label], i) => {
-  const w = 320, h = 200, cx = w / 2, cy = 85;
+  const w = i === 2 ? 426 : 427, h = 200, cx = w / 2, cy = 85;  // 427+427+426 = 1280, same scale as the screen
   const sz = label.length > 12 ? 17 : 25, ls = label.length > 12 ? 1 : 2;
   const b = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><defs>
  <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
 <style>@keyframes ring{from{opacity:.25;transform:scale(1)}to{opacity:.9;transform:scale(1.12)}}.r{animation:ring 1.6s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:center;animation-delay:${-i*.4}s}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
-<rect width="${w}" height="${h}" fill="#0d2a22"/><line x1="0" y1="1.5" x2="${w}" y2="1.5" stroke="${C.edge}" stroke-width="3"/><rect y="3" width="${w}" height="10" fill="#0a1f19"/>
-${i === 0 ? `<line x1="1.5" y1="0" x2="1.5" y2="${h}" stroke="${C.edge}" stroke-width="3"/>` : ''}${i === 2 ? `<line x1="${w-1.5}" y1="0" x2="${w-1.5}" y2="${h}" stroke="${C.edge}" stroke-width="3"/>` : ''}<line x1="0" y1="${h-1.5}" x2="${w}" y2="${h-1.5}" stroke="${C.edge}" stroke-width="3"/>
+${frame(w, h, i, 3, C.edge)}
 <circle class="r" cx="${cx}" cy="${cy}" r="62" fill="none" stroke="${col}" stroke-width="3" filter="url(#glow)"/><circle cx="${cx}" cy="${cy}" r="50" fill="${col}" fill-opacity=".25" stroke="${col}" stroke-width="6" filter="url(#glow)"/><circle cx="${cx}" cy="${cy-4}" r="38" fill="${col}" fill-opacity=".55"/><ellipse cx="${cx-10}" cy="${cy-20}" rx="16" ry="8" fill="#fff" fill-opacity=".45"/>
 <text x="${cx}" y="172" text-anchor="middle" ${font} font-size="${sz}" letter-spacing="${ls}" fill="#fff">${label}</text></svg>`;
   fs.writeFileSync(`${OUT}/btn-${id}.svg`, b);
