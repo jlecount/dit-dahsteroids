@@ -1,10 +1,15 @@
+import type { KeyerMode } from './input/keyer';
 import { DIGITS, LETTERS, isSupported } from './cw/alphabet';
 
-export type GameMode = 'receive' | 'visible';
+export type GameMode = 'receive' | 'visible' | 'send';
+export type { KeyerMode };
+
+/** Modes in which asteroids and bonus objects show their character. */
+export const showsCharacters = (m: GameMode): boolean => m !== 'receive';
 export type Playback = 'continuous' | 'once';
 
 export interface Config {
-  /** receive: hear the character. visible: see it (prototype/testing aid). */
+  /** receive: hear the character. visible: see it (testing aid). send: see it and key it with a paddle. */
   mode: GameMode;
   /** Characters that may appear on asteroids. Never empty. */
   pool: string[];
@@ -24,6 +29,13 @@ export interface Config {
   maxRepeats: number;
   /** Extra inter-character spacing in dit units (for later multi-char). */
   extraCharUnits: number;
+
+  // Paddle (answers by keying, in any mode; the only way to answer in send mode)
+  /** Keying speed, WPM. Independent of the receive speed. */
+  sendWpm: number;
+  keyer: KeyerMode;
+  /** Swap which lever is dit and which is dah. */
+  paddleReverse: boolean;
 
   // Visual difficulty
   /** Base asteroid speed, px/s. */
@@ -49,6 +61,9 @@ export const DEFAULT_CONFIG: Config = {
   repeatGap: 1.5,
   maxRepeats: 0,
   extraCharUnits: 0,
+  sendWpm: 15,
+  keyer: 'b',
+  paddleReverse: false,
   asteroidSpeed: 55,
   speedVariation: 0.4,
   spawnInterval: 3,
@@ -77,7 +92,7 @@ export function normalizeConfig(raw: unknown): Config {
     : [];
 
   return {
-    mode: r.mode === 'visible' ? 'visible' : 'receive',
+    mode: r.mode === 'visible' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
     wpm: clamp(r.wpm, 5, 60, d.wpm),
@@ -88,6 +103,9 @@ export function normalizeConfig(raw: unknown): Config {
     repeatGap: clamp(r.repeatGap, 0.2, 10, d.repeatGap),
     maxRepeats: Math.round(clamp(r.maxRepeats, 0, 20, d.maxRepeats)),
     extraCharUnits: clamp(r.extraCharUnits, 0, 20, d.extraCharUnits),
+    sendWpm: clamp(r.sendWpm, 5, 40, d.sendWpm),
+    keyer: r.keyer === 'a' ? 'a' : 'b',
+    paddleReverse: typeof r.paddleReverse === 'boolean' ? r.paddleReverse : d.paddleReverse,
     asteroidSpeed: clamp(r.asteroidSpeed, 10, 250, d.asteroidSpeed),
     speedVariation: clamp(r.speedVariation, 0, 1, d.speedVariation),
     spawnInterval: clamp(r.spawnInterval, 0.5, 20, d.spawnInterval),

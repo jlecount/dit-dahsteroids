@@ -1,5 +1,5 @@
 import { drawBonusSprite } from './bonus';
-import type { Config } from '../config';
+import { showsCharacters, type Config } from '../config';
 import { WRONG_FLASH_SECONDS } from '../game/engine';
 import type { Engine } from '../game/engine';
 import type { Asteroid } from '../game/asteroid';
@@ -73,7 +73,7 @@ export class Renderer {
     ctx.lineCap = 'round';
     const selected = engine.selected;
     for (const a of engine.asteroids) this.drawAsteroid(a, a.id === selected?.id, st);
-    if (engine.bonus) drawBonusSprite(ctx, t, engine.bonus, st.config.mode === 'visible');
+    if (engine.bonus) drawBonusSprite(ctx, t, engine.bonus, showsCharacters(st.config.mode));
     if (engine.ship) this.drawShip(engine, st);
     this.drawPulses(engine);
     this.drawRings(engine);
@@ -205,7 +205,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    if (st.config.mode === 'visible') {
+    if (showsCharacters(st.config.mode)) {
       ctx.save();
       ctx.font = `bold ${Math.round(a.radius * 1.1)}px ui-monospace, Menlo, Consolas, monospace`;
       ctx.textAlign = 'center';

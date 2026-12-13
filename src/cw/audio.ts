@@ -116,6 +116,32 @@ export class CwAudio implements Clock {
     this.master.gain.value = Math.min(1, Math.max(0, v));
   }
 
+  /** A live, hand-keyed sidetone: `on` opens the tone, `off` closes it, both with a short edge to avoid clicks. */
+  createKeyTone(): { on(frequency: number): void; off(): void } {
+    const ctx = this.ctx;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.master);
+    let osc: OscillatorNode | null = null;
+    return {
+      on(frequency) {
+        if (!osc) {
+          osc = ctx.createOscillator();
+          osc.type = 'sine';
+          osc.connect(gain);
+          osc.start();
+        }
+        osc.frequency.value = frequency;
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setTargetAtTime(1, ctx.currentTime, RAMP_SECONDS / 3);
+      },
+      off() {
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setTargetAtTime(0, ctx.currentTime, RAMP_SECONDS / 3);
+      },
+    };
+  }
+
   createSink(): ToneSink {
     const live = new Set<{ osc: OscillatorNode; gain: GainNode; end: number }>();
     const ctx = this.ctx;

@@ -1,0 +1,78 @@
+import { Keyer, type KeyerMode, type Paddle } from './keyer';
+
+export interface PaddleHandlers {
+  toneOn(kind: Paddle): void;
+  toneOff(): void;
+  /** A decoded character; '*' stands for a pattern that matches nothing. */
+  character(ch: string): void;
+}
+
+export const UNKNOWN_CHAR = '*';
+
+const DIT_CODES = ['ControlLeft', 'BracketLeft'];
+const DAH_CODES = ['ControlRight', 'BracketRight'];
+
+/** Which paddle a keyboard event stands for, ignoring any reversal. VBand/Lakey-style adapters send the Ctrl keys. */
+export function paddleForCode(code: string): Paddle | null {
+  if (DIT_CODES.includes(code)) return 'dit';
+  if (DAH_CODES.includes(code)) return 'dah';
+  return null;
+}
+
+/**
+ * Binds a keyer to keyboard-style paddles and drives its clock. Device events
+ * are normalised to dit/dah contacts here, so another device type (WebHID,
+ * serial) can feed `press`/`release` without touching the keyer.
+ */
+export class PaddleInput {
+  private readonly keyer: Keyer;
+  private reverse = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(handlers: PaddleHandlers, opts: { wpm: number; mode: KeyerMode; reverse: boolean }, private readonly now: () => number = () => performance.now()) {
+    this.reverse = opts.reverse;
+    this.keyer = new Keyer(
+      {
+        toneOn: (k) => handlers.toneOn(k),
+        toneOff: () => handlers.toneOff(),
+        character: (c) => handlers.character(c ?? UNKNOWN_CHAR),
+      },
+      { wpm: opts.wpm, mode: opts.mode },
+    );
+  }
+
+  setOptions(opts: { wpm: number; mode: KeyerMode; reverse: boolean }): void {
+    this.reverse = opts.reverse;
+    this.keyer.setOptions({ wpm: opts.wpm, mode: opts.mode });
+  }
+
+  /** Handle a keyboard event; returns true if it was a paddle key (caller should preventDefault). */
+  key(e: KeyboardEvent, down: boolean): boolean {
+    const base = paddleForCode(e.code);
+    if (!base) return false;
+    if (e.repeat) return true;
+    const p: Paddle = this.reverse ? (base === 'dit' ? 'dah' : 'dit') : base;
+    if (down) this.keyer.press(p, this.now());
+    else this.keyer.release(p, this.now());
+    this.schedule();
+    return true;
+  }
+
+  reset(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    this.keyer.reset();
+  }
+
+  private schedule(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    const d = this.keyer.nextDeadline;
+    if (d === null) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.keyer.advance(this.now());
+      this.schedule();
+    }, Math.max(0, d - this.now()));
+  }
+}

@@ -2,6 +2,7 @@ import { ATTACK_STYLES, type AttackStyle } from './game/particles';
 import type { Config } from './config';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
+import { PaddleInput } from './input/paddle';
 import { BONUS_DEFS, type BonusKind } from './game/bonus';
 import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
@@ -25,6 +26,16 @@ const overlay = $('overlay');
 
 let audio: CwAudio | null = null;
 let director: Director | null = null;
+let keyTone: { on(f: number): void; off(): void } | null = null;
+const paddle = new PaddleInput(
+  {
+    toneOn: () => keyTone?.on(config.sidetone),
+    toneOff: () => keyTone?.off(),
+    character: (ch) => answer(ch),
+  },
+  { wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse },
+);
+const paddleOptions = () => ({ wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse });
 let engine: Engine | null = null;
 let log = new TrainingLog();
 const history = new IdbHistoryStore();
@@ -58,7 +69,7 @@ function updateHud(): void {
   $('streak').textContent = `${engine?.streak ?? 0}` + (mult > 1 ? ` · ×${mult}` : '');
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
   $('mode').textContent =
-    (config.mode === 'receive' ? 'RECEIVE' : 'VISIBLE') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
+    (config.mode === 'receive' ? 'RECEIVE' : config.mode === 'send' ? 'SEND' : 'VISIBLE') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
   $('wpm').textContent = String(config.wpm);
   $('refflag').hidden = !referenceMode;
 }
@@ -101,6 +112,8 @@ function newGame(): void {
   if (!audio) {
     audio = new CwAudio();
   }
+  keyTone ??= audio.createKeyTone();
+  paddle.reset();
   void audio.resume();
   audio.setVolume(config.volume);
   audio.setSfx(config.sfx, config.sfxVolume);
@@ -167,6 +180,7 @@ function openSettings(): void {
         applyTheme();
         audio?.setVolume(config.volume);
         audio?.setSfx(config.sfx, config.sfxVolume);
+        paddle.setOptions(paddleOptions());
         engine?.setConfig(config);
         director?.setConfig(config);
         if (engine && !engine.gameOver) resume();
@@ -199,6 +213,7 @@ function pause(): void {
   if (state !== 'playing') return;
   state = 'paused';
   director?.stopAll();
+  paddle.reset();
   show(showPaused());
 }
 
@@ -214,6 +229,19 @@ function resume(): void {
 function setReference(on: boolean): void {
   referenceMode = on;
   director?.setReferenceMode(on);
+}
+
+/** Route an answer from the keyboard or the paddle: a heard bonus letter first, otherwise the selected asteroid. */
+function answer(ch: string): void {
+  if (state !== 'playing' || !engine || !audio) return;
+  if (referenceMode) {
+    if (director?.lookup(ch)) lastLookup = ch.toUpperCase();
+    return;
+  }
+  if (engine.claimBonus(ch)) return; // a heard bonus letter is not an asteroid attempt
+  // Log first: a correct answer re-selects, which retargets the log.
+  log.recordAttempt(audio.now(), ch);
+  engine.submit(ch);
 }
 
 function typeable(e: KeyboardEvent): boolean {
@@ -240,6 +268,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (state !== 'playing' || !engine || inForm) return;
+  if (paddle.key(e, true)) {
+    e.preventDefault();
+    return;
+  }
 
   switch (e.key) {
     case 'F2':
@@ -267,14 +299,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (!typeable(e) || e.repeat || !audio) return;
   e.preventDefault();
-  if (referenceMode) {
-    if (director?.lookup(e.key)) lastLookup = e.key.toUpperCase();
-    return;
-  }
-  if (engine.claimBonus(e.key)) return; // a heard bonus letter is not an asteroid attempt
-  // Log first: a correct answer re-selects, which retargets the log.
-  log.recordAttempt(audio.now(), e.key);
-  engine.submit(e.key);
+  if (config.mode === 'send' && !referenceMode) return; // send mode is answered with the paddle
+  answer(e.key);
+});
+
+window.addEventListener('keyup', (e) => {
+  if (state === 'playing' && paddle.key(e, false)) e.preventDefault();
 });
 
 $('settings-btn').addEventListener('click', () => {
@@ -283,7 +313,7 @@ $('settings-btn').addEventListener('click', () => {
   else if (state === 'menu' || state === 'over') openSettings();
 });
 
-window.addEventListener('blur', () => pause());
+window.addEventListener('blur', () => { paddle.reset(); pause(); });
 
 function frame(now: number): void {
   const dt = Math.min(0.05, (now - last) / 1000);

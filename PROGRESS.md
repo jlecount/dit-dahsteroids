@@ -46,8 +46,9 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
 
 ### Phase 3 — Physical keying
-- [ ] Straight key and paddle input, Morse decoding
-- [ ] Send mode (§4.2)
+- [x] Paddle input, Morse decoding: iambic A/B keyer (`src/input/keyer.ts`, pure, unit-tested), keyboard-style paddles via `src/input/paddle.ts` (Left/Right Ctrl as VBand/Lakey-keyboard adapters send, or `[` / `]`), live sidetone. Not yet verified with real hardware.
+- [ ] Straight key input
+- [x] Send mode (§4.2): letters shown, answered with the paddle; typing is disabled in this mode. Paddle answers also work in other modes. Settings: paddle speed, Iambic A/B, reversed levers.
 - [ ] Sound-to-letter reference lookup (§8.2)
 - [ ] Separate sending statistics
 
@@ -65,6 +66,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] Asteroid fragmentation (§3.4; not for v1)
 
 ## Open decisions
+- Paddle: test on the real adapter (key codes, feel of iambic B, speed); sending statistics are not separate yet; a pattern matching no character counts as a wrong answer.
 - Keep F2 as the reference key, or swap with Space.
 - Playtest tuning: spin rates, impulse, invulnerability, safe spawn distance, spawn rate and speed.
 - 25 Hz bonus tone audibility; hosting for dit-dah.net.

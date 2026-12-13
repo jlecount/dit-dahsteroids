@@ -46,7 +46,7 @@ export function settingsPanel(
     <h2>Settings</h2>
     <div class="grid">
       <label for="mode">Mode</label>
-      <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="visible" ${config.mode === 'visible' ? 'selected' : ''}>Visible (test aid)</option></select>
+      <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="visible" ${config.mode === 'visible' ? 'selected' : ''}>Visible (test aid)</option></select>
       <label for="playback">Playback</label>
       <select id="playback"><option value="continuous" ${config.playback === 'continuous' ? 'selected' : ''}>Continuous (repeats)</option><option value="once" ${config.playback === 'once' ? 'selected' : ''}>On selection only (Space replays)</option></select>
       <label for="preset">Preset</label>
@@ -58,6 +58,11 @@ export function settingsPanel(
       <label for="sfx">Sound effects</label>
       <select id="sfx"><option value="on" ${config.sfx ? 'selected' : ''}>On</option><option value="off" ${config.sfx ? '' : 'selected'}>Off</option></select>
       ${slider('sfxVolume', 'Effects volume', 0, 1, 0.05, config.sfxVolume)}
+      ${slider('sendWpm', 'Paddle speed (WPM)', 5, 40, 1, config.sendWpm)}
+      <label for="keyer">Keyer</label>
+      <select id="keyer"><option value="b" ${config.keyer === 'b' ? 'selected' : ''}>Iambic B</option><option value="a" ${config.keyer === 'a' ? 'selected' : ''}>Iambic A</option></select>
+      <label for="reverse">Paddle levers</label>
+      <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
       ${slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed)}
       ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
@@ -83,6 +88,7 @@ export function settingsPanel(
     const next = normalizeConfig({
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
       wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
+      sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
