@@ -1,3 +1,4 @@
+import { drawBonusSprite } from './bonus';
 import type { Config } from '../config';
 import { WRONG_FLASH_SECONDS } from '../game/engine';
 import type { Engine } from '../game/engine';
@@ -72,6 +73,7 @@ export class Renderer {
     ctx.lineCap = 'round';
     const selected = engine.selected;
     for (const a of engine.asteroids) this.drawAsteroid(a, a.id === selected?.id, st);
+    if (engine.bonus) drawBonusSprite(ctx, t, engine.bonus, st.config.mode === 'visible');
     if (engine.ship) this.drawShip(engine, st);
     this.drawPulses(engine);
     this.drawRings(engine);

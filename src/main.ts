@@ -117,13 +117,16 @@ function newGame(): void {
     pool: [...config.pool],
     targeting: 'keyboard',
   };
-  director = new Director(audio.createSink(), audio.createSink(), audio, log, config);
+  director = new Director(audio.createSink(), audio.createSink(), audio, log, config, audio.createSink());
   const d = director;
   engine = new Engine(config, WORLD, Math.random, {
     selected: (a) => d.select(a),
     fired: () => audio?.sfx('pulse'),
     destroyed: () => audio?.sfx('explode'),
     wrong: () => audio?.sfx('wrong'),
+    bonusPlay: (b) => d.playBonus(b.char),
+    bonusCollected: () => { d.stopBonus(); audio?.sfx('explode'); },
+    bonusGone: () => d.stopBonus(),
     shipLost: () => audio?.sfx('shipLost'),
     gameOver: () => {
       d.stopAll();
@@ -139,6 +142,8 @@ function newGame(): void {
   });
   const attack = new URLSearchParams(location.search).get('attack');
   if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
+  const bonusSoon = new URLSearchParams(location.search).get('bonus');
+  if (bonusSoon !== null) engine.setBonusInterval(2, 4); // dev: bring the bonus on quickly
   referenceMode = false;
   lastLookup = '';
   state = 'playing';
@@ -264,6 +269,7 @@ window.addEventListener('keydown', (e) => {
     if (director?.lookup(e.key)) lastLookup = e.key.toUpperCase();
     return;
   }
+  if (engine.claimBonus(e.key)) return; // a heard bonus letter is not an asteroid attempt
   // Log first: a correct answer re-selects, which retargets the log.
   log.recordAttempt(audio.now(), e.key);
   engine.submit(e.key);

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Kitten bonus — sprite preview (dev)</title>
+  <style>
+    body { margin: 0; background: #04201a; color: #dfffee; font: 14px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px; }
+    canvas { background: #04201a; border: 1px solid #1fa86a; }
+    label { margin-right: 14px; }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="900" height="560"></canvas>
+  <div>
+    <label>Spin <select id="spin"><option value="tumble">tumble (rotate)</option><option value="slow">slow tumble</option><option value="still">still</option><option value="cross">crossing (top lane)</option></select></label>
+    <label>Cross secs <input id="dur" type="number" value="9" min="4" max="20" style="width:3em" /></label>
+    <label>Letter <input id="char" value="K" size="1" maxlength="1" /></label>
+    <label>Zoom <input id="zoom" type="range" min="0.5" max="5" step="0.1" value="3" /></label>
+    <label>Scarf <input id="scarf" type="range" min="0" max="1" step="0.01" value="0.75" /></label>
+    <label>Theme <select id="theme"></select></label>
+    <label><input id="pause" type="checkbox" /> pause</label>
+  </div>
+  <script type="module">
+    import { drawKitten } from '/src/render/kitten.ts';
+    import { schedulePlays } from '/src/game/bonusSchedule.ts';
+    import { THEMES } from '/src/render/theme.ts';
+    const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+    const $ = (id) => document.getElementById(id);
+    for (const th of THEMES) $('theme').add(new Option(th.name, th.id));
+    const q = new URLSearchParams(location.search).get('spin'); if (q) $('spin').value = q;
+    let t0 = performance.now(), frozen = 0;
+    let lane = null; // {t0, dir, plays}
+    let flash = 0, log = [];
+    function startCross(now) {
+      const d = +$('dur').value, playDur = 1.0;
+      lane = { t0: now, dir: Math.random() < 0.5 ? 1 : -1, d, plays: schedulePlays(Math.random, d, playDur).map((x) => ({ at: x, done: false })) };
+      log = [];
+    }
+    function crossFrame(th, now) {
+      const W = cv.width, laneY = 100, margin = 100;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, cv.height);
+      if (!lane || now - lane.t0 > lane.d * 1000 + 800) startCross(now);
+      const at = new URLSearchParams(location.search).get('at'); const e = at ? +at : (now - lane.t0) / 1000, u = Math.min(1, e / lane.d);
+      const x = lane.dir > 0 ? -margin + u * (W + 2 * margin) : W + margin - u * (W + 2 * margin);
+      for (const p of lane.plays) if (!p.done && e >= p.at) { p.done = true; flash = 0.5; log.push(e.toFixed(1) + 's'); }
+      ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.setLineDash([6, 8]);
+      ctx.beginPath(); ctx.moveTo(0, laneY); ctx.lineTo(W, laneY); ctx.stroke(); ctx.setLineDash([]);
+      ctx.translate(x, laneY);
+      drawKitten(ctx, th, { time: e, angle: e * 1.1, scale: +$('zoom').value / 3 * 0.9, scarf: 0.15 + 0.85 * u, char: $('char').value.slice(0, 1) });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = th.dim; ctx.font = '13px monospace';
+      ctx.fillText('plays this crossing (' + log.length + '/' + lane.plays.length + '): ' + log.join('  '), 14, cv.height - 14);
+      if (flash > 0) { ctx.fillStyle = 'rgba(244,255,58,' + flash + ')'; ctx.fillText('♪ PLAY', Math.max(20, Math.min(W - 70, x - 25)), laneY + 70); flash -= 0.016; }
+    }
+    function frame(now) {
+      const th = THEMES.find((x) => x.id === $('theme').value) || THEMES[0];
+      if (!$('pause').checked) frozen = (now - t0) / 1000;
+      if ($('spin').value === 'cross') { crossFrame(th, now); requestAnimationFrame(frame); return; } else lane = null;
+      const time = frozen, mode = $('spin').value;
+      const angle = mode === 'tumble' ? time * 1.1 : mode === 'slow' ? time * 0.4 : 0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = th.bg; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.translate(cv.width / 2, cv.height / 2);
+      drawKitten(ctx, th, { time, angle, scale: +$('zoom').value, scarf: +$('scarf').value, char: $('char').value.slice(0,1) });
+      // in-game size reference: 1x
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = th.dim; ctx.fillText('game size →', 20, cv.height - 70);
+      ctx.translate(140, cv.height - 62);
+      drawKitten(ctx, th, { time, angle, scale: 0.5, scarf: +$('scarf').value, char: $('char').value.slice(0,1) });
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -233,3 +233,88 @@ describe('answer pulse', () => {
     expect(e.pulses).toHaveLength(0);
   });
 });
+
+describe('bonus objects', () => {
+  const cfg = { ...DEFAULT_CONFIG, mode: 'receive' as const, spawnInterval: 99, maxAsteroids: 0 };
+  const bigW = { width: 1280, height: 720 };
+
+  it('appears one at a time, between 60 and 240 s apart, and always leaves', () => {
+    const e = new Engine(cfg, bigW, seeded(5));
+    let appearances: number[] = [];
+    let prev = false;
+    for (let t = 0; t < 3000; t += 0.1) {
+      e.update(0.1);
+      if (e.bonus && !prev) appearances.push(t);
+      prev = !!e.bonus;
+    }
+    expect(appearances.length).toBeGreaterThan(8);
+    for (let i = 1; i < appearances.length; i++) {
+      const gap = appearances[i]! - appearances[i - 1]!;
+      expect(gap).toBeGreaterThan(59.5);
+      expect(gap).toBeLessThan(240.5);
+    }
+  });
+
+  it('fires plays, and collecting needs the letter to have sounded', () => {
+    const plays: string[] = [];
+    let got = 0;
+    const e = new Engine(cfg, bigW, seeded(9), { bonusPlay: (b) => plays.push(b.char), bonusCollected: () => got++ });
+    e.setBonusInterval(1, 1);
+    while (!e.bonus) e.update(0.05);
+    const b = e.bonus;
+    expect(e.claimBonus(b.char)).toBe(false); // not heard yet
+    while (plays.length === 0) e.update(0.05);
+    expect(e.claimBonus(b.char === 'Q' ? 'Z' : 'Q')).toBe(false); // wrong letter
+    expect(e.claimBonus(b.char.toLowerCase())).toBe(true);
+    expect(got).toBe(1);
+    expect(e.bonus).toBeNull();
+    expect(e.score).toBe(500);
+  });
+
+  it('plays 2-3 times per crossing and reports it leaving', () => {
+    const plays: number[] = [];
+    let gone = 0;
+    const e = new Engine(cfg, bigW, seeded(2), { bonusPlay: () => plays.push(1), bonusGone: () => gone++ });
+    e.setBonusInterval(1, 1);
+    while (!e.bonus) e.update(0.05);
+    while (e.bonus) e.update(0.05);
+    expect(plays.length).toBeGreaterThanOrEqual(2);
+    expect(plays.length).toBeLessThanOrEqual(3);
+    expect(gone).toBe(1);
+  });
+});
+
+describe('Director bonus audio', () => {
+  it('never sounds the bonus letter over the target, and the target carries on after', () => {
+    const clock = { t: 0, now() { return this.t; } };
+    const rec = () => {
+      const tones: { s: number; e: number }[] = [];
+      return {
+        tones,
+        tone: (s: number, d: number) => void tones.push({ s, e: s + d }),
+        cancel: () => {
+          const now = clock.t;
+          for (let i = tones.length - 1; i >= 0; i--) {
+            if (tones[i]!.s >= now) tones.splice(i, 1);
+            else tones[i]!.e = Math.min(tones[i]!.e, now);
+          }
+        },
+      };
+    };
+    const target = rec(), ref = rec(), bonus = rec();
+    const cfg = { ...DEFAULT_CONFIG, mode: 'receive' as const, playback: 'continuous' as const, repeatGap: 0.3, maxRepeats: 0 };
+    const d = new Director(target, ref, clock, new TrainingLog(), cfg, bonus);
+    d.select(ast(900, 0, 0, 0, 0, 'Q'));
+    // Fire bonus plays at many different moments across the target's cycle.
+    for (let i = 0; i < 600; i++) {
+      clock.t += 0.05;
+      if (i % 37 === 5) d.playBonus('K');
+      d.update();
+    }
+    expect(bonus.tones.length).toBeGreaterThan(5);
+    const overlap = bonus.tones.some((b) => target.tones.some((a) => a.s < b.e && b.s < a.e));
+    expect(overlap).toBe(false);
+    const lastTarget = Math.max(...target.tones.map((t) => t.e));
+    expect(lastTarget).toBeGreaterThan(clock.t - 6); // target still repeating at the end
+  });
+});

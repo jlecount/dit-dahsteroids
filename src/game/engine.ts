@@ -1,7 +1,10 @@
 import type { Config } from '../config';
 import type { Rng } from '../rng';
 import { range } from '../rng';
+import { render as renderMorse } from '../cw/encoder';
 import { CharacterPool } from '../training/character-pool';
+import type { Bonus } from './bonus';
+import { BONUS_DEFS, BONUS_INTERVAL, nextBonusDelay, pickBonusKind, spawnBonus, updateBonus } from './bonus';
 import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
 import type { Vec, World } from './geometry';
@@ -39,6 +42,11 @@ export interface EngineEvents {
   fired?(): void;
   shipLost?(livesLeft: number): void;
   respawned?(): void;
+  /** The bonus's letter should sound now. */
+  bonusPlay?(b: Bonus): void;
+  bonusCollected?(b: Bonus, points: number): void;
+  /** The bonus crossed off-screen uncollected. */
+  bonusGone?(b: Bonus): void;
   gameOver?(): void;
 }
 
@@ -51,6 +59,8 @@ export class Engine {
   pulses: Pulse[] = [];
   /** Dev-only: look of the answer pulse. */
   attackStyle: AttackStyle = 'lightning';
+  /** The current bonus object, if any (at most one at a time). */
+  bonus: Bonus | null = null;
   private pulseSeq = 0;
   ship: Ship | null;
   lives = START_LIVES;
@@ -77,6 +87,8 @@ export class Engine {
   private nextId = 1;
   private spawnTimer = 0.4;
   private respawnTimer = 0;
+  private bonusRange: readonly [number, number] = BONUS_INTERVAL;
+  private bonusTimer: number;
 
   constructor(
     config: Config,
@@ -88,6 +100,13 @@ export class Engine {
     this.world = world;
     this.pool = new CharacterPool(config.pool);
     this.ship = createShip(rng, world.width / 2, world.height / 2);
+    this.bonusTimer = nextBonusDelay(rng, this.bonusRange);
+  }
+
+  /** Change how often bonuses appear (dev/testing); restarts the countdown. */
+  setBonusInterval(min: number, max: number): void {
+    this.bonusRange = [min, max];
+    this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
   }
 
   setConfig(config: Config): void {
@@ -142,10 +161,60 @@ export class Engine {
       this.trySpawn();
     }
 
+    this.updateBonusObject(dt);
+
     if (this.selectedId === null && this.asteroids.length > 0) this.selectNearest();
     updateParticles(this.particles, dt);
     updateRings(this.rings, dt);
     updatePulses(this.pulses, dt);
+  }
+
+  private updateBonusObject(dt: number): void {
+    this.bonusTimer -= dt;
+    const b = this.bonus;
+    if (b) {
+      const r = updateBonus(b, dt, this.world);
+      if (r.fire) this.events.bonusPlay?.(b);
+      if (r.gone) {
+        this.bonus = null;
+        this.events.bonusGone?.(b);
+      }
+    } else if (this.bonusTimer <= 0) {
+      this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
+      const char = this.pool.pick(this.rng);
+      const playDur = renderMorse(char, { wpm: this.config.wpm, extraCharUnits: this.config.extraCharUnits }).duration;
+      this.bonus = spawnBonus(this.rng, { id: this.nextId++, kind: pickBonusKind(this.rng), char, world: this.world, playDur });
+    }
+  }
+
+  /**
+   * Try to claim the bonus with a typed key. Only counts once the player could
+   * know the letter (it has sounded, or the game shows letters), and never
+   * steals the key from the selected asteroid when both share the letter.
+   * Returns true if the key was consumed.
+   */
+  claimBonus(ch: string): boolean {
+    const b = this.bonus;
+    if (!b || this.gameOver) return false;
+    const c = ch.toUpperCase();
+    if (c !== b.char) return false;
+    if (this.config.mode === 'receive' && b.played === 0) return false;
+    if (this.selected?.char === c) return false;
+    const def = BONUS_DEFS[b.kind];
+    const points = def.points * streakMultiplier(this.streak);
+    this.score += points;
+    this.lastAward = { points, x: b.x, y: b.y, at: this.time };
+    if (this.ship) {
+      const o = wrappedOffset(this.ship, b, this.world);
+      const life = ATTACK_SECONDS[this.attackStyle];
+      this.pulses.push({ x: this.ship.x, y: this.ship.y, dx: o.x, dy: o.y, life, maxLife: life, style: this.attackStyle, seed: ++this.pulseSeq * 7919 });
+      this.events.fired?.();
+    }
+    this.explode(b.x, b.y, def.radius, 1);
+    this.addShake(0.4, 9);
+    this.bonus = null;
+    this.events.bonusCollected?.(b, points);
+    return true;
   }
 
   /** Start (or strengthen) a screen shake; a weaker one never cuts a stronger one short. */
