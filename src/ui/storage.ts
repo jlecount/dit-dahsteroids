@@ -1,6 +1,6 @@
 import type { Config } from '../config';
 import { parseConfig, serializeConfig } from '../config';
-import { parseHighScores, type HighScore } from '../training/highscores';
+import { cleanName, parseHighScores, type HighScore } from '../training/highscores';
 
 const CONFIG_KEY = 'dit-dahsteroids.config.v1';
 const THEME_KEY = 'dit-dahsteroids.theme.v1';
@@ -13,6 +13,10 @@ export const loadConfig = (): Config => safe(() => parseConfig(localStorage.getI
 export const saveConfig = (c: Config): void => safe(() => localStorage.setItem(CONFIG_KEY, serializeConfig(c)), undefined);
 export const loadThemeId = (): string | null => safe(() => localStorage.getItem(THEME_KEY), null);
 export const saveThemeId = (id: string): void => safe(() => localStorage.setItem(THEME_KEY, id), undefined);
+
+const NAME_KEY = 'dit-dahsteroids.callsign.v1';
+export const loadCallsign = (): string => safe(() => cleanName(localStorage.getItem(NAME_KEY) ?? ''), '');
+export const saveCallsign = (n: string): void => safe(() => (n ? localStorage.setItem(NAME_KEY, n) : localStorage.removeItem(NAME_KEY)), undefined);
 
 const SCORES_KEY = 'dit-dahsteroids.highscores.v1';
 export const loadHighScores = (): HighScore[] => safe(() => parseHighScores(localStorage.getItem(SCORES_KEY)), []);

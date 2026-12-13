@@ -32,7 +32,7 @@ footer a { color:var(--mode); }
 .splash .hs { margin:6px 0; color:var(--accent); letter-spacing:.3em; font-size:16px; }
 .hiscores { border-collapse:collapse; margin:0 auto 14px; }
 .hiscores td { padding:1px 12px; }
-.hiscores .rk { color:var(--dim); text-align:right; } .hiscores .sc { color:var(--gold); text-align:right; font-weight:bold; letter-spacing:.1em; min-width:110px; } .hiscores .dt { color:var(--dim); text-align:left; font-size:12px; min-width:170px; }
+.hiscores .rk { color:var(--dim); text-align:right; } .hiscores .nm { color:var(--accent); text-align:left; min-width:110px; letter-spacing:.08em; } .hiscores .sc { color:var(--gold); text-align:right; font-weight:bold; letter-spacing:.1em; min-width:110px; } .hiscores .dt { color:var(--dim); text-align:left; font-size:12px; min-width:170px; }
 .splash .blink { font-size:22px; letter-spacing:.2em; color:var(--fg); animation:blink 1s steps(1) infinite; margin:10px 0; }
 @keyframes blink { 50% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .splash .blink { animation:none; } }

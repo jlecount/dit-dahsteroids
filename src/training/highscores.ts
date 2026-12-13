@@ -3,6 +3,15 @@ export interface HighScore {
   /** Epoch ms. */
   at: number;
   wpm: number;
+  /** Callsign or other identifier; absent for anonymous scores. */
+  name?: string;
+}
+
+export const MAX_NAME_LENGTH = 12;
+
+/** Callsign-style identifier: upper-case letters, digits, '/' and '-', trimmed and capped. May be empty. */
+export function cleanName(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
 }
 
 export const MAX_HIGH_SCORES = 10;
@@ -24,6 +33,7 @@ export function parseHighScores(raw: string | null): HighScore[] {
     return v
       .filter((e): e is HighScore =>
         !!e && typeof e.score === 'number' && typeof e.at === 'number' && typeof e.wpm === 'number' && e.score > 0)
+      .map((e) => (typeof e.name === 'string' && cleanName(e.name) ? { ...e, name: cleanName(e.name) } : { score: e.score, at: e.at, wpm: e.wpm }))
       .sort((a, b) => b.score - a.score || a.at - b.at)
       .slice(0, MAX_HIGH_SCORES);
   } catch {

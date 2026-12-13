@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_HIGH_SCORES, addHighScore, parseHighScores, type HighScore } from '../src/training/highscores';
+import { MAX_HIGH_SCORES, addHighScore, cleanName, parseHighScores, type HighScore } from '../src/training/highscores';
 
 const hs = (score: number, at = 1): HighScore => ({ score, at, wpm: 20 });
 
@@ -31,5 +31,18 @@ describe('high scores', () => {
     expect(parseHighScores(null)).toEqual([]);
     expect(parseHighScores('nope')).toEqual([]);
     expect(parseHighScores('[{"score":5,"at":1,"wpm":20},{"x":1}]')).toHaveLength(1);
+  });
+});
+
+describe('callsigns', () => {
+  it('cleans names to callsign characters', () => {
+    expect(cleanName(' w1aw/p ')).toBe('W1AW/P');
+    expect(cleanName('a b!c')).toBe('ABC');
+    expect(cleanName('x'.repeat(40))).toHaveLength(12);
+  });
+  it('keeps stored names and drops junk', () => {
+    const t = parseHighScores('[{"score":5,"at":1,"wpm":20,"name":"k1abc"},{"score":4,"at":1,"wpm":20,"name":"!!"}]');
+    expect(t[0]!.name).toBe('K1ABC');
+    expect(t[1]!.name).toBeUndefined();
   });
 });

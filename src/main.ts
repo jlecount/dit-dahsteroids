@@ -10,8 +10,8 @@ import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
 import { gameOverPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
-import { addHighScore } from './training/highscores';
-import { loadConfig, loadHighScores, loadThemeId, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { addHighScore, type HighScore } from './training/highscores';
+import { loadCallsign, loadConfig, loadHighScores, loadThemeId, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
 const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
@@ -45,6 +45,8 @@ let state: 'menu' | 'playing' | 'paused' | 'over' = 'menu';
 let referenceMode = false;
 let splashActive = false;
 let lastRank = -1;
+/** A placed score waiting for the player to give a name (no callsign saved yet). */
+let pendingScore: HighScore | null = null;
 let lastLookup = '';
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
@@ -82,7 +84,15 @@ function saveSession(): void {
   void history.saveSession(session, toStored(session, log.attempts)).catch(() => {});
 }
 
+/** Leaving the game-over screen without naming a score: bank it anonymously. */
+function flushPendingScore(): void {
+  if (!pendingScore) return;
+  saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
+  pendingScore = null;
+}
+
 function showStart(): void {
+  flushPendingScore();
   state = 'menu';
   engine = null;
   renderer.clear();
@@ -92,7 +102,13 @@ function showStart(): void {
 }
 
 function showOver(): void {
-  show(gameOverPanel(engine!.score, lastRank, log, newGame, openSettings, openProgress, showStart));
+  const pending = pendingScore;
+  show(gameOverPanel(engine!.score, lastRank, pending !== null, (name) => {
+    if (!pending) return;
+    pendingScore = null;
+    if (name) saveCallsign(name);
+    saveHighScores(addHighScore(loadHighScores(), name ? { ...pending, name } : pending).table);
+  }, log, newGame, openSettings, openProgress, showStart));
 }
 
 function openProgress(): void {
@@ -109,6 +125,7 @@ function openProgress(): void {
 }
 
 function newGame(): void {
+  flushPendingScore();
   if (!audio) {
     audio = new CwAudio();
   }
@@ -148,9 +165,13 @@ function newGame(): void {
       referenceMode = false;
       d.setReferenceMode(false);
       saveSession();
-      const res = addHighScore(loadHighScores(), { score: engine!.score, at: Date.now(), wpm: config.wpm });
+      const callsign = loadCallsign();
+      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) };
+      const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
-      saveHighScores(res.table);
+      pendingScore = null;
+      if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
+      else saveHighScores(res.table);
       showOver();
     },
   });
@@ -172,7 +193,9 @@ function openSettings(): void {
     settingsPanel(
       config,
       theme.id,
-      (next, themeId) => {
+      loadCallsign(),
+      (next, themeId, callsign) => {
+        saveCallsign(callsign);
         config = next;
         saveConfig(config);
         theme = themeById(themeId);
@@ -203,7 +226,8 @@ function quit(): void {
   director?.stopAll();
   saveSession();
   if (engine) {
-    const res = addHighScore(loadHighScores(), { score: engine.score, at: Date.now(), wpm: config.wpm });
+    const callsign = loadCallsign();
+    const res = addHighScore(loadHighScores(), { score: engine.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) });
     saveHighScores(res.table);
   }
   showStart();

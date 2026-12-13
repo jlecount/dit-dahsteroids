@@ -4,7 +4,7 @@ import { isSupported } from '../cw/alphabet';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
 import type { CharStats } from '../training/history';
-import { MAX_HIGH_SCORES, type HighScore } from '../training/highscores';
+import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -15,7 +15,7 @@ export function splashPanel(scores: HighScore[], onSettings: () => void, onProgr
   const rows = Array.from({ length: MAX_HIGH_SCORES }, (_, i) => {
     const h = scores[i];
     const when = h ? new Date(h.at).toLocaleDateString() : '';
-    return `<tr><td class="rk">${i + 1}.</td><td class="sc">${h ? h.score : '- - - - -'}</td><td class="dt">${h ? `${h.wpm} WPM · ${when}` : ''}</td></tr>`;
+    return `<tr><td class="rk">${i + 1}.</td><td class="nm">${h ? esc(h.name ?? '———') : ''}</td><td class="sc">${h ? h.score : '- - - - -'}</td><td class="dt">${h ? `${h.wpm} WPM · ${when}` : ''}</td></tr>`;
   }).join('');
   el.innerHTML = `
     <h1 class="logo">DIT-DAHSTEROIDS</h1>
@@ -33,7 +33,8 @@ export function splashPanel(scores: HighScore[], onSettings: () => void, onProgr
 export function settingsPanel(
   config: Config,
   themeId: string,
-  onApply: (c: Config, themeId: string) => void,
+  callsign: string,
+  onApply: (c: Config, themeId: string, callsign: string) => void,
   onClose: () => void,
 ): HTMLElement {
   const el = document.createElement('div');
@@ -68,6 +69,7 @@ export function settingsPanel(
       ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
       ${slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids)}
       ${slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.1, config.asteroidSize)}
+      <label for="callsign">Callsign</label><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table">
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
     </div>
     <p id="err" style="color:var(--danger)" role="alert"></p>
@@ -93,13 +95,13 @@ export function settingsPanel(
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
     });
-    onApply(next, q<HTMLSelectElement>('theme').value);
+    onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });
   q('cancel').addEventListener('click', onClose);
   return el;
 }
 
-export function gameOverPanel(score: number, rank: number, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void, onTitle: () => void): HTMLElement {
+export function gameOverPanel(score: number, rank: number, askName: boolean, onName: (name: string) => void, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void, onTitle: () => void): HTMLElement {
   const s = log.summary();
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const el = document.createElement('div');
@@ -107,6 +109,7 @@ export function gameOverPanel(score: number, rank: number, log: TrainingLog, onA
   el.innerHTML = `
     <h2>GAME OVER</h2>
     <p>Final score: <b style="color:var(--gold)">${score}</b>${rank >= 0 ? ` · <b style="color:var(--accent)">${rank === 0 ? 'NEW HIGH SCORE!' : `#${rank + 1} on the high score table`}</b>` : ''}</p>
+    ${askName ? `<form id="nameform" class="row"><label for="nm">Enter your callsign or name for the table:</label><input id="nm" type="text" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" style="text-transform:uppercase"><button type="submit">Save</button><button id="skip" type="button">Skip</button></form>` : ''}
     <table class="stats">
       <tr><td>Responses</td><td>${s.attempts}</td></tr>
       <tr><td>Correct</td><td>${s.correct} (${pct(s.accuracy)})</td></tr>
@@ -118,7 +121,14 @@ export function gameOverPanel(score: number, rank: number, log: TrainingLog, onA
   el.querySelector('#again')!.addEventListener('click', onAgain);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
-  (el.querySelector('#again') as HTMLButtonElement).focus();
+  const form = el.querySelector<HTMLFormElement>('#nameform');
+  if (form) {
+    const input = el.querySelector<HTMLInputElement>('#nm')!;
+    const done = (name: string) => { form.remove(); onName(name); (el.querySelector('#again') as HTMLButtonElement).focus(); };
+    form.addEventListener('submit', (e) => { e.preventDefault(); done(cleanName(input.value)); });
+    el.querySelector('#skip')!.addEventListener('click', () => done(''));
+    input.focus();
+  } else (el.querySelector('#again') as HTMLButtonElement).focus();
   return el;
 }
 

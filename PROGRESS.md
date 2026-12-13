@@ -87,4 +87,4 @@ Score multiplier is x1, +1 per 5 correct answers in a row, capped at x5. A wrong
 
 ## Title screen
 
-The game opens on an arcade-style splash (top-10 high scores in localStorage, blinking "HIT ANY KEY TO START", Settings and Progress links). Game over records the score, shows its rank, and has a Title button. The old start modal is gone. No initials entry yet.
+The game opens on an arcade-style splash (top-10 high scores in localStorage, blinking "HIT ANY KEY TO START", Settings and Progress links). Game over records the score, shows its rank, and has a Title button. The old start modal is gone. High scores carry a callsign: the first time you place, game over asks for one (Skip stores the score anonymously); it is saved locally and also editable in Settings. After that, new high scores are credited to it automatically.
