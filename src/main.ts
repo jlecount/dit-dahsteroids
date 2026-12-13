@@ -111,7 +111,10 @@ function showStart(): void {
   splashActive = true;
   // Swap in the shared table if a server provides one and the player is still on the title screen.
   void fetchLeaderboard().then((shared) => {
-    if (shared && shared.length > 0 && state === 'menu' && splashActive) show(splashPanel(shared, openSettings, openProgress));
+    if (shared && shared.length > 0 && state === 'menu' && splashActive) {
+      show(splashPanel(shared, openSettings, openProgress));
+      splashActive = true; // show() clears it; the title screen is still up
+    }
   });
 }
 
