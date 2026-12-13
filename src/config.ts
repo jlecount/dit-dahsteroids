@@ -2,7 +2,7 @@ import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { DIGITS, LETTERS, isSupported } from './cw/alphabet';
 
-export type GameMode = 'receive' | 'visible' | 'send';
+export type GameMode = 'receive' | 'learning' | 'send';
 export type { KeyerMode, PaddleDevice };
 
 /** Modes in which asteroids and bonus objects show their character. */
@@ -10,7 +10,7 @@ export const showsCharacters = (m: GameMode): boolean => m !== 'receive';
 export type Playback = 'continuous' | 'once';
 
 export interface Config {
-  /** receive: hear the character. visible: see it (testing aid). send: see it and key it with a paddle. */
+  /** receive: hear the character. learning: see it and hear it. send: see it and key it with a paddle. */
   mode: GameMode;
   /** Characters that may appear on asteroids. Never empty. */
   pool: string[];
@@ -96,7 +96,7 @@ export function normalizeConfig(raw: unknown): Config {
     : [];
 
   return {
-    mode: r.mode === 'visible' || r.mode === 'send' ? r.mode : 'receive',
+    mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
     wpm: clamp(r.wpm, 5, 60, d.wpm),

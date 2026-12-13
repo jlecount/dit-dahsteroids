@@ -12,7 +12,7 @@ function drawSimple(ctx: CanvasRenderingContext2D, t: Theme, b: Bonus, char: str
   fn(ctx, t, { time: b.age, angle, scale, char });
 }
 
-/** Sprite per bonus kind, all drawn at the bonus's position. `char` is only passed in visible mode. */
+/** Sprite per bonus kind, all drawn at the bonus's position. `char` is only passed in learning mode. */
 /**
  * Look of the nine pick-ups, for A/B testing: /?sprites=pixel (default), /?sprites=smooth,
  * or /?sprites=mix to alternate visit by visit.

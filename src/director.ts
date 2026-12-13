@@ -106,7 +106,7 @@ export class Director {
    * it to end, and the target is held back until the bonus letter finishes.
    */
   playBonus(ch: string): void {
-    if (!this.bonus || this.config.mode !== 'receive') return;
+    if (!this.bonus || this.config.mode === 'send') return;
     if (this.bonusPending !== null || this.bonusPlaying) return;
     this.bonusPending = ch;
     this.tryStartBonus();
@@ -156,7 +156,7 @@ export class Director {
 
   private playTarget(delay: number): void {
     const a = this.selected;
-    if (!a || this.config.mode !== 'receive') return;
+    if (!a || this.config.mode === 'send') return;
     if (this.bonusPlaying) {
       this.resumeTarget = true; // hold off; restarts when the bonus letter ends
       return;

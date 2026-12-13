@@ -12,7 +12,7 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Moving asteroids; ship with inertia drift, random spin, forward/reverse thrust
 - [x] Collisions, lives, respawn, game over, particle explosions, basic scoring
 - [x] Keyboard targeting by time to impact; selection glow and reticle
-- [x] Visible mode (test aid), configurable pool, asteroid speed and spawn rate
+- [x] Learning mode, configurable pool, asteroid speed and spawn rate
 
 ### Phase 2 — Receive mode (first-build scope)
 - [x] Morse encoding, Web Audio playback on the audio clock, configurable WPM

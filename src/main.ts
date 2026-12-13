@@ -79,7 +79,7 @@ function updateHud(): void {
   $('streak').textContent = `${engine?.streak ?? 0}` + (mult > 1 ? ` · ×${mult}` : '');
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
   $('mode').textContent =
-    (config.mode === 'receive' ? 'RECEIVE' : config.mode === 'send' ? 'SEND' : 'VISIBLE') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
+    (config.mode === 'receive' ? 'RECEIVE' : config.mode === 'send' ? 'SEND' : 'LEARNING') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
   $('wpm').textContent = String(config.wpm);
   $('refflag').hidden = !referenceMode;
 }

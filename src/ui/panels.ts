@@ -47,7 +47,7 @@ export function settingsPanel(
     <h2>Settings</h2>
     <div class="grid">
       <label for="mode">Mode</label>
-      <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="visible" ${config.mode === 'visible' ? 'selected' : ''}>Visible (test aid)</option></select>
+      <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="learning" ${config.mode === 'learning' ? 'selected' : ''}>Learning (see it and hear it)</option></select>
       <label for="playback">Playback</label>
       <select id="playback"><option value="continuous" ${config.playback === 'continuous' ? 'selected' : ''}>Continuous (repeats)</option><option value="once" ${config.playback === 'once' ? 'selected' : ''}>On selection only (Space replays)</option></select>
       <label for="preset">Preset</label>
@@ -247,9 +247,9 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     { id: 'speed', title: 'Asteroid speed', legend: () => `Here’s how new asteroids drift at speed ${h.config().asteroidSpeed}`, blurb: 'How fast the rocks drift toward you. New asteroids use the new speed.', controls: () => [range('asteroidSpeed', 'Speed', 10, 200, 5)] },
     {
       id: 'mode', title: 'Game mode',
-      legend: () => ({ receive: 'Here’s receive mode: you only hear the letter', visible: 'Here’s visible mode: the letter is shown on the rock', send: 'Here’s send mode: the letter is shown, you key it' })[h.config().mode],
-      blurb: 'Receive: you only hear the character. Visible: the letter is shown on the rock (a learning aid).' + (paddle() ? ' Send: the letter is shown and you key it with your paddle.' : ''),
-      controls: () => [select('mode', 'Mode', [['receive', 'Receive (listen)'], ['visible', 'Visible (see it)'], ...(paddle() ? [['send', 'Send (see it, key it)'] as Opt] : [])])],
+      legend: () => ({ receive: 'Here’s receive mode: you only hear the letter', learning: 'Here’s learning mode: you see and hear the letter', send: 'Here’s send mode: the letter is shown, you key it' })[h.config().mode],
+      blurb: 'Receive: you only hear the character. Learning: you see and hear the character, so you learn it as you go.' + (paddle() ? ' Send: the letter is shown and you key it with your paddle.' : ''),
+      controls: () => [select('mode', 'Mode', [['receive', 'Receive (listen)'], ['learning', 'Learning (see it and hear it)'], ...(paddle() ? [['send', 'Send (see it, key it)'] as Opt] : [])])],
     },
     {
       id: 'paddle', title: 'Paddle options',

@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/c0a70dd7-84b0-4138-b573-79e1dc07e8f6
 
-**Visible**: the letter is shown.
+**Learning**: the letter is shown and heard.
 
 https://github.com/user-attachments/assets/729d2448-c05d-475c-ab76-03094cd290e7
 
