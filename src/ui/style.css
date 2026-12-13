@@ -45,7 +45,8 @@ button.link { background:none; color:var(--mode); padding:2px 4px; text-decorati
 #stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
 #stage.split canvas { max-height:52%; flex:0 1 auto; }
 #stage.split #overlay { position:static; flex:1; min-height:0; width:100%; align-items:flex-start; overflow:auto; }
-.onboard { pointer-events:auto; width:100%; max-width:760px; margin:0 auto; padding:10px 22px 14px; background:var(--panel); border:2px solid var(--edge); border-top:0; }
+.onboard { pointer-events:auto; width:100%; max-width:760px; margin:0 auto; padding:10px 22px 14px; background:var(--panel); border:2px solid var(--edge); }
+#stage.split .onboard { border-top:0; }
 .ob-head { display:flex; align-items:baseline; gap:14px; }
 .ob-head h2 { margin:0; flex:1; }
 .ob-n { color:var(--accent); letter-spacing:.2em; font-size:12px; }
