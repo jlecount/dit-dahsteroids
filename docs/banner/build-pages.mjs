@@ -1,4 +1,4 @@
-// Builds docs/banner/install.svg and requirements.svg in the same arcade style as how-to-play.svg
+// Builds docs/banner/requirements.svg (install is built by build-install.mjs) in the same arcade style as how-to-play.svg
 import fs from 'node:fs';
 const OUT = new URL('.', import.meta.url).pathname.replace(/\/$/, '');
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -9,11 +9,6 @@ const SZ = 22, CW = SZ * 0.602, LH = 34;
 
 // ---- content ----
 const pages = {
-  install: { title: 'INSTALL', mode: 'INSTALL', sections: [
-    { h: 'JUST WANNA PLAY?', col: C.lemon, kind: 'text', items: ['A hosted site is coming soon.'] },
-    { h: 'TO RUN A SERVER LOCALLY', col: C.pink, kind: 'code', items: ['pnpm install', 'pnpm dev'] },
-    { h: 'TO BUILD A STATIC COPY', col: C.cyan, kind: 'code', items: ['pnpm build', 'pnpm preview'] },
-  ] },
   requirements: { title: 'REQUIREMENTS', mode: 'REQUIREMENTS', sections: [
     { h: 'WHAT YOU NEED TO PLAY', col: C.lemon, kind: 'bullets', items: [
       'A current desktop browser with sound (tested in Chrome and Firefox).',
