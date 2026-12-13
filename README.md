@@ -8,25 +8,21 @@ An Asteroids-style game that trains you to recognise Morse code (CW) by ear. Eac
 
 **Receive**: listen, then type the letter.
 
-<!-- VIDEO: paste the user-attachments URL for receive.mp4 on its own line here, then delete the GIF below -->
-![Receive mode](docs/demo/receive.gif)
+https://github.com/user-attachments/assets/c0a70dd7-84b0-4138-b573-79e1dc07e8f6
 
 **Visible**: the letter is shown.
 
-<!-- VIDEO: paste the user-attachments URL for visible.mp4 on its own line here, then delete the GIF below -->
-![Visible mode](docs/demo/visible.gif)
+https://github.com/user-attachments/assets/729d2448-c05d-475c-ab76-03094cd290e7
 
 **Send**: see the letter, key it with a paddle.
 
-<!-- VIDEO: paste the user-attachments URL for send.mp4 on its own line here, then delete the GIF below -->
-![Send mode](docs/demo/send.gif)
+https://github.com/user-attachments/assets/ac29555f-31fd-4390-b004-3267982916b3
 
 **Bonus visitors**: hear the letter, answer it to collect.
 
-<!-- VIDEO: paste the user-attachments URL for bonus.mp4 on its own line here, then delete the GIF below -->
-![Bonus visitor](docs/demo/bonus.gif)
+https://github.com/user-attachments/assets/9b85201c-465a-483d-9989-9a542a92509c
 
-The GIFs are silent; the videos have sound, which is the point of the game.
+The videos have sound, which is the point of the game. Unmute them.
 
 ## Install
 
