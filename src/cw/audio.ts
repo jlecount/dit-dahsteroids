@@ -117,6 +117,11 @@ export class CwAudio implements Clock {
     if (this.ctx.state !== 'running') await this.ctx.resume();
   }
 
+  /** Freeze all sound (tones, effects, tails) until `resume()`; used while paused or in a menu. */
+  async suspend(): Promise<void> {
+    if (this.ctx.state === 'running') await this.ctx.suspend();
+  }
+
   setVolume(v: number): void {
     this.master.gain.value = Math.min(1, Math.max(0, v));
   }

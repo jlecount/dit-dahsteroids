@@ -60,7 +60,7 @@ const ramp = (t: number, a: number, b: number): number => smooth((t - a) / (b - 
 
 export const TUBE_TIMES = [9, 9.9, 10.8, 11.7, 12.6, 13.5] as const;
 const LOCK_TIMES = [16.4, 17.2, 18, 18.7, 19.3, 19.8, 20.2] as const;
-const FREQ_DIGITS = [1, 2, 0, 0, 0, 0, 0] as const;
+const FREQ_DIGITS = [2, 4, 5, 0, 0, 0, 0] as const;
 
 export interface ConsoleState {
   /** Reactor monitor, percent of rated. */
@@ -73,7 +73,7 @@ export interface ConsoleState {
   powerGw: number;
   /** Reflected power, MW. */
   reflectedMw: number;
-  /** Seven VFO digits (MHz.kHz.Hz), each 0-9. */
+  /** Seven VFO digits (GHz.MHz.kHz), each 0-9. */
   vfo: number[];
   /** How many VFO digits have locked, left to right. */
   vfoLocked: number;
@@ -116,7 +116,7 @@ export function consoleState(t: number): ConsoleState {
   return { reactorPct, capKv, sf6, powerGw, reflectedMw, vfo, vfoLocked: locked, tempK, tubes, quenchBlink, lights, status, camera, tension };
 }
 
-/** `1.200.000`-style text from seven digits. */
+/** `2.450.000`-style text from seven digits. */
 export function vfoText(vfo: number[]): string {
   return `${vfo[0]}.${vfo.slice(1, 4).join('')}.${vfo.slice(4).join('')}`;
 }
@@ -246,7 +246,7 @@ function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rg
 }
 
 /** Draws the console at scene time `t` into the full image-space canvas (width IMG_W, height viewH). */
-export function drawConsole(ctx: CanvasRenderingContext2D, assets: ConsoleAssets | null, t: number, viewH: number): void {
+export function drawConsole(ctx: CanvasRenderingContext2D, assets: ConsoleAssets | null, t: number, viewH: number, manualTop: number | null = null): void {
   const s = consoleState(t);
   ctx.save();
   ctx.fillStyle = '#05080a';
@@ -257,7 +257,7 @@ export function drawConsole(ctx: CanvasRenderingContext2D, assets: ConsoleAssets
   }
   const a = assets;
   const shake = s.tension * 1.8;
-  const top = cameraTop(s.camera, viewH) + Math.sin(t * 47) * shake * 0.5;
+  const top = (manualTop === null ? cameraTop(s.camera, viewH) : Math.max(0, Math.min(IMG_H - viewH, manualTop))) + Math.sin(t * 47) * shake * 0.5;
   ctx.translate(Math.sin(t * 61) * shake * 0.5, -top);
   ctx.drawImage(a.base, 0, 0, IMG_W, IMG_H);
 
@@ -266,7 +266,7 @@ export function drawConsole(ctx: CanvasRenderingContext2D, assets: ConsoleAssets
   drawNeedle(ctx, a.small, SPRITES.small, DIALS.reactor, s.reactorPct + jit);
   drawNeedle(ctx, a.cap, SPRITES.cap, DIALS.cap, s.capKv + jit * 3);
   drawNeedle(ctx, a.small, SPRITES.small, DIALS.sf6, s.sf6);
-  const tremble = (Math.sin(t * 37) * 0.05 + Math.sin(t * 13) * 0.03) * s.powerGw;
+  const tremble = (Math.sin(t * 37) * 0.05 + Math.sin(t * 13) * 0.03) * s.powerGw * (1 - ramp(t, 21, 23));
   drawNeedle(ctx, a.left, SPRITES.left, DIALS.forward, s.powerGw + tremble);
   drawNeedle(ctx, a.right, SPRITES.right, DIALS.reflect, Math.max(0, s.reflectedMw + Math.sin(t * 29) * 12 * s.tension));
 
@@ -340,7 +340,7 @@ export function drawConsole(ctx: CanvasRenderingContext2D, assets: ConsoleAssets
   ctx.fillStyle = s.vfoLocked >= 7 ? AMBER : '#a8641f';
   ctx.shadowColor = AMBER;
   ctx.shadowBlur = s.vfoLocked >= 7 ? 8 : 0;
-  ctx.fillText('MHz', 261, 338);
+  ctx.fillText('GHz', 261, 338);
   ctx.shadowBlur = 0;
 
   // Status screen.
@@ -388,11 +388,17 @@ export interface ConsoleHooks {
   ready(): void;
 }
 
+/** Stops the scene; `scrollBy` lets the viewer take over the camera and look around the whole console. */
+export type ConsoleScene = (() => void) & { scrollBy(cssPixels: number): void };
+
 /** Runs the console scene on `canvas` until the returned stop function is called. */
-export function startConsoleScene(canvas: HTMLCanvasElement, assets: ConsoleAssets, hooks: ConsoleHooks): () => void {
+export function startConsoleScene(canvas: HTMLCanvasElement, assets: ConsoleAssets, hooks: ConsoleHooks): ConsoleScene {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return () => {};
+  if (!ctx) return Object.assign(() => {}, { scrollBy: () => {} });
   let viewH = 300;
+  /** Once the viewer scrolls, the camera is theirs (image-space top edge); until then the script pans. */
+  let manualTop: number | null = null;
+  let autoTop = 0;
   const fit = (): void => {
     const w = canvas.clientWidth || IMG_W;
     const h = canvas.clientHeight || 300;
@@ -414,12 +420,18 @@ export function startConsoleScene(canvas: HTMLCanvasElement, assets: ConsoleAsse
       hooks.ready();
     }
     prev = t;
-    drawConsole(ctx, assets, t, viewH);
+    autoTop = cameraTop(consoleState(t).camera, viewH);
+    drawConsole(ctx, assets, t, viewH, manualTop);
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
-  return () => {
+  const stop = (): void => {
     cancelAnimationFrame(raf);
     window.removeEventListener('resize', fit);
   };
+  const scrollBy = (cssPixels: number): void => {
+    const scale = IMG_W / (canvas.clientWidth || IMG_W);
+    manualTop = Math.max(0, Math.min(IMG_H - viewH, (manualTop ?? autoTop) + cssPixels * scale));
+  };
+  return Object.assign(stop, { scrollBy });
 }

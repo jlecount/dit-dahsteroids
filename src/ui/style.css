@@ -61,8 +61,8 @@ button:disabled { opacity:.4; cursor:default; }
 
 /* Green-screen teletype intro: swarm on top, dialog below. */
 #tty { position:absolute; inset:0; z-index:5; display:flex; flex-direction:column; background:#010b04; color:#39ff6e; font:clamp(14px,1.9vw,22px)/1.5 ui-monospace, Menlo, Consolas, monospace; text-shadow:0 0 7px rgba(57,255,110,.55); overflow:hidden; }
-#tty .tty-top { flex:0 0 66%; width:100%; min-height:0; display:block; border-bottom:3px solid #39ff6e; box-shadow:0 2px 14px rgba(57,255,110,.5); }
-#tty .tty-out { flex:1; min-height:0; padding:2.2% 6% 0; overflow:hidden; }
+#tty .tty-top { touch-action:none; flex:0 0 66%; width:100%; min-height:0; display:block; border-bottom:3px solid #39ff6e; box-shadow:0 2px 14px rgba(57,255,110,.5); }
+#tty .tty-out { flex:1; min-height:0; padding:2.2% 6% 4.5%; box-sizing:border-box; overflow:hidden; }
 #tty::after { content:""; position:absolute; inset:0; pointer-events:none; background:repeating-linear-gradient(to bottom, rgba(0,0,0,.22) 0 1px, transparent 1px 3px); }
 #tty .tty-who { opacity:.75; }
 #tty .tty-cursor { animation:blink 1s steps(1) infinite; }
@@ -71,4 +71,5 @@ button:disabled { opacity:.4; cursor:default; }
 @media (prefers-reduced-motion: reduce) { #tty .tty-cursor { animation:none; } }
 #tty.tty-full .tty-top { display:none; }
 #tty.tty-full .tty-out { padding-top:7%; }
+#tty .tty-begin { margin-top:.9em; letter-spacing:.12em; }
 #tty .tty-gate { text-align:center; margin-top:18%; letter-spacing:.12em; }

@@ -63,23 +63,72 @@ export class IntroAudio {
     whineG.gain.exponentialRampToValueAtTime(0.1, end);
     whine.connect(whineG).connect(master);
 
-    // Gyrotron warble that enters about halfway.
-    const warble = ctx.createOscillator();
-    warble.type = 'triangle';
-    warble.frequency.setValueAtTime(300, t + 8);
-    warble.frequency.exponentialRampToValueAtTime(2400, end);
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 9;
-    const lfoG = ctx.createGain();
-    lfoG.gain.value = 40;
-    lfo.connect(lfoG).connect(warble.frequency);
-    const warbleG = ctx.createGain();
-    warbleG.gain.setValueAtTime(0.0001, t + 5);
-    warbleG.gain.exponentialRampToValueAtTime(0.06, end);
-    warble.connect(warbleG).connect(master);
+    // Rocket rumble: a low roar of noise with a ragged, fast flutter, plus a gritty mid-band hiss on top.
+    // Both swell with the power and start early enough to feel the build.
+    const roar = ctx.createBufferSource();
+    roar.buffer = this.noiseBuf();
+    roar.loop = true;
+    const roarLp = ctx.createBiquadFilter();
+    roarLp.type = 'lowpass';
+    roarLp.Q.value = 1.2;
+    roarLp.frequency.setValueAtTime(160, t + 3);
+    roarLp.frequency.exponentialRampToValueAtTime(640, end);
+    const flutter = ctx.createGain();
+    flutter.gain.value = 0.65;
+    const flutterLfo = ctx.createOscillator();
+    flutterLfo.type = 'sawtooth';
+    flutterLfo.frequency.value = 23;
+    const flutterDepth = ctx.createGain();
+    flutterDepth.gain.value = 0.5;
+    flutterLfo.connect(flutterDepth).connect(flutter.gain);
+    const roarG = ctx.createGain();
+    roarG.gain.setValueAtTime(0.0001, t + 3);
+    roarG.gain.exponentialRampToValueAtTime(0.8, end);
+    roar.connect(roarLp).connect(flutter).connect(roarG).connect(master);
 
-    const nodes = [hum, whine, warble, lfo];
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = this.noiseBuf();
+    hiss.loop = true;
+    const hissBp = ctx.createBiquadFilter();
+    hissBp.type = 'bandpass';
+    hissBp.Q.value = 0.9;
+    hissBp.frequency.setValueAtTime(500, t + 7);
+    hissBp.frequency.exponentialRampToValueAtTime(2000, end);
+    const hissG = ctx.createGain();
+    hissG.gain.setValueAtTime(0.0001, t + 7);
+    hissG.gain.exponentialRampToValueAtTime(0.11, end);
+    hiss.connect(hissBp).connect(hissG).connect(master);
+
+    // Growl: a saw-wave sub pushed through a soft clipper, with a slow gnarly tremolo, so it snarls instead of hums.
+    const growl = ctx.createOscillator();
+    growl.type = 'sawtooth';
+    growl.frequency.setValueAtTime(34, t + 2);
+    growl.frequency.exponentialRampToValueAtTime(78, end);
+    const drive = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * 5);
+    drive.curve = curve;
+    const growlLp = ctx.createBiquadFilter();
+    growlLp.type = 'lowpass';
+    growlLp.frequency.setValueAtTime(180, t + 2);
+    growlLp.frequency.exponentialRampToValueAtTime(900, end);
+    const growlAm = ctx.createGain();
+    growlAm.gain.value = 0.6;
+    const growlLfo = ctx.createOscillator();
+    growlLfo.type = 'square';
+    growlLfo.frequency.value = 31;
+    const growlLfoG = ctx.createGain();
+    growlLfoG.gain.value = 0.3;
+    growlLfo.connect(growlLfoG).connect(growlAm.gain);
+    const growlG = ctx.createGain();
+    growlG.gain.setValueAtTime(0.0001, t + 2);
+    growlG.gain.exponentialRampToValueAtTime(0.3, end);
+    growl.connect(drive).connect(growlLp).connect(growlAm).connect(growlG).connect(master);
+
+    const nodes: AudioScheduledSourceNode[] = [hum, whine, roar, flutterLfo, hiss, growl, growlLfo];
     nodes.forEach((n) => n.start(t));
+    // The arc bursts are already scheduled with their own start times, so they are only collected for stopping.
+    nodes.push(...this.arcs(master, t + 3, end + 5, end));
     this.bed = {
       stop: () => {
         const now = ctx.currentTime;
@@ -91,6 +140,58 @@ export class IntroAudio {
     // Settle to a quiet idle once fully powered, so the READY beeps sit on top of a steady hum.
     master.gain.setValueAtTime(1, end);
     master.gain.linearRampToValueAtTime(0.35, end + 2);
+  }
+
+  /**
+   * Electrical arcing in the background: random crackle bursts and the odd zap, thickening as the
+   * power comes up, then settling to silence once it is steady. Returns the sources so they can be stopped.
+   */
+  private arcs(dest: AudioNode, from: number, to: number, peak: number): AudioScheduledSourceNode[] {
+    const ctx = this.ctx;
+    const made: AudioScheduledSourceNode[] = [];
+    const crackle = (at: number, level: number): void => {
+      const dur = 0.015 + Math.random() * 0.07;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf();
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1500 + Math.random() * 3000;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(level, at);
+      g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+      src.connect(hp).connect(g).connect(dest);
+      src.start(at, Math.random() * 0.5);
+      src.stop(at + dur + 0.02);
+      made.push(src);
+    };
+    const zap = (at: number, level: number): void => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      const f0 = 2500 + Math.random() * 2500;
+      o.frequency.setValueAtTime(f0, at);
+      o.frequency.exponentialRampToValueAtTime(180 + Math.random() * 200, at + 0.09);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(level, at);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.1);
+      o.connect(g).connect(dest);
+      o.start(at);
+      o.stop(at + 0.12);
+      made.push(o);
+    };
+    let at = from;
+    while (at < to) {
+      // Builds to a peak as the power comes up, then dies away to nothing by `to`.
+      const rise = Math.min(1, (at - from) / (peak - from));
+      const fall = at > peak ? Math.max(0, 1 - (at - peak) / (to - peak)) : 1;
+      const p = rise * fall;
+      const level = (0.05 + 0.22 * rise) * fall;
+      const burst = 1 + Math.floor(Math.random() * (1 + 3 * p));
+      for (let i = 0; i < burst; i++) crackle(at + i * (0.01 + Math.random() * 0.03), level * (0.5 + Math.random() * 0.5));
+      if (Math.random() < 0.12 + 0.18 * p) zap(at, level * 0.35);
+      // Gaps shrink from about half a second to about a tenth as the power builds.
+      at += (0.55 - 0.45 * p) * (0.4 + Math.random() * 1.2) + (1 - fall) * 0.6;
+    }
+    return made;
   }
 
   stop(): void {

@@ -9,7 +9,7 @@ import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
-import { PAGES, playIntro } from './ui/intro';
+import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
@@ -286,8 +286,17 @@ function demoBot(): void {
   }
 }
 
+/** Silence everything: Morse, held key tone, queued replays, and any effect tails. */
+function silence(): void {
+  if (replayTimer) { clearTimeout(replayTimer); replayTimer = null; }
+  director?.stopAll();
+  keyTone?.off();
+  if (state !== 'demo') void audio?.suspend();
+}
+
 function openSettings(): void {
-  if (state === 'playing') state = 'paused';
+  if (state === 'playing') { state = 'paused'; }
+  if (state === 'paused') silence();
   const resumeState = engine && !engine.gameOver ? 'paused' : state;
   show(
     settingsPanel(
@@ -319,7 +328,7 @@ function showPaused(): HTMLElement {
 
 /** Leave a round in progress: bank its score, then return to the title screen. */
 function quit(): void {
-  director?.stopAll();
+  silence();
   saveSession();
   if (engine) {
     const callsign = loadCallsign();
@@ -333,7 +342,7 @@ function quit(): void {
 function pause(): void {
   if (state !== 'playing') return;
   state = 'paused';
-  director?.stopAll();
+  silence();
   paddle.reset();
   show(showPaused());
 }
@@ -342,9 +351,10 @@ function resume(): void {
   if (state !== 'paused' || !engine) return;
   state = 'playing';
   show(null);
-  // Re-announce the selection so the target's tone restarts after a pause.
-  director?.select(engine.selected);
   last = performance.now();
+  // Un-freeze the audio, then re-announce the selection so the target's tone restarts after a pause.
+  const eng = engine;
+  void audio?.resume().then(() => { if (state === 'playing') director?.select(eng.selected); });
 }
 
 function setReference(on: boolean): void {
@@ -491,6 +501,6 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
   audio.setVolume(config.volume);
   audio.setSfx(config.sfx, config.sfxVolume);
   return audio;
-});
+}, introStartPage(location.search, PAGES));
 addEventListener('pagehide', saveSession);
 requestAnimationFrame(frame);

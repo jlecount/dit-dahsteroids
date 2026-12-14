@@ -57,10 +57,11 @@ export const PAGES: readonly Page[] = [
     lines: [
       { who: 'ENG', text: 'Wait.', pre: 900 },
       { who: 'ENG', text: 'Wait wait wait.', pre: 700 },
-      { who: 'ENG', text: 'The comm array is just an antenna. A very *bad* antenna.', pre: 900, speed: 45 },
+      { who: 'ENG', text: "Let's juice the comms array.", pre: 900, speed: 45 },
+      { who: 'ENG', text: 'If we can get 2000x the power, we can microwave some rocks.', pre: 900, speed: 45 },
+      { who: 'ENG', text: 'Like a Hot Pocket, but the pocket is an asteroid.', pre: 900, speed: 45 },
+      { who: 'ENG', text: 'Reroute Mr. Fusion to the comms array and we should get close to 1.21 GW RF out.', pre: 900, speed: 40 },
       { who: 'ENG', text: 'Superconducting waveguides, cooled to 4.2 kelvin.', pre: 900, speed: 45 },
-      { who: 'ENG', text: 'Mr. Fusion Mk 2 into the transmitter. 2.4 gigawatts, continuous wave.', pre: 900, speed: 40 },
-      { who: 'ENG', text: 'Rocks are mostly water. Water boils. Boiling rocks go *pop.*', pre: 900, speed: 45 },
       { who: 'ENG', text: '*hack, hack, hack*', pre: 1100 },
     ],
   },
@@ -71,14 +72,15 @@ export const PAGES: readonly Page[] = [
     lines: [
       { who: 'ENG', text: 'Okay. Okay okay okay.', at: 800, speed: 48 },
       { who: 'ENG', text: 'Chillers first. Do not cook the waveguides.', at: 3400, speed: 48 },
-      { who: 'ENG', text: 'Reactor to one-fifteen. The manual calls that a "suggestion."', at: 6200, speed: 44 },
+      { who: 'ENG', text: 'Reactor to 115%. The manual says this is possible. That\'s fine.', at: 6200, speed: 44 },
       { who: 'ENG', text: 'Gyrotrons coming up.', at: 11000, speed: 48 },
-      { who: 'ENG', text: 'VFO to 1.200. Do not drift.', at: 15800, speed: 48 },
+      { who: 'ENG', text: 'VFO to 2.450. Do not drift.', at: 15800, speed: 48 },
       // The reflected-power spike peaks around 18 s and settles by about 22 s.
       { who: 'ENG', text: "SWR... ooh, please don't kill me... settling down. Thank god.", at: 18200, speed: 42 },
       // Quiet while the status screen fills in.
       { who: 'ENG', text: 'Oh. *Oh.* Is that a one-point-one?', at: 27200, speed: 48 },
       { who: 'ENG', text: '*IT WORKS!*', waitFor: 'ready', pre: 1700, speed: 90 },
+      { who: 'ENG', text: "1.21 GW, on the mark! Let's shoot some asteroids.", pre: 1300, speed: 48 },
     ],
   },
 ];
@@ -103,8 +105,9 @@ export function parseMarkup(src: string): Segment[] {
  * Plays the pages inside `host`. A key (or click) finishes the line being typed; pressing again
  * moves to the next page; Esc skips the whole intro. Calls `done` exactly once.
  * The first screen waits for a key so the browser allows sound; `getAudio` is called then.
+ * `startAt` is the index of the first page to play (for jumping straight to a scene).
  */
-export function playIntro(host: HTMLElement, pages: readonly Page[], done: () => void, theme: Theme, getAudio: () => CwAudio): void {
+export function playIntro(host: HTMLElement, pages: readonly Page[], done: () => void, theme: Theme, getAudio: () => CwAudio, startAt = 0): void {
   const screen = document.createElement('div');
   screen.id = 'tty';
   const top = document.createElement('canvas');
@@ -123,6 +126,8 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
   let pageIx = -1;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopScene: (() => void) | null = null;
+  /** Set while the console is showing: lets the viewer scroll the picture. */
+  let scrollConsole: ((cssPixels: number) => void) | null = null;
   let introAudio: IntroAudio | null = null;
   let lineIx = 0;
   let pageStart = 0;
@@ -141,6 +146,8 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     introAudio?.stop();
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
     screen.remove();
     done();
   };
@@ -157,6 +164,8 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     clearTimeout(timer);
     stopScene?.();
     stopScene = null;
+    scrollConsole = null;
+    hint.textContent = 'any key: skip to the game';
     typing = null;
     waiting = false;
     signals.clear();
@@ -175,8 +184,10 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
       introAudio ??= new IntroAudio(getAudio());
       const ia = introAudio;
       ia.startBed();
-      stopScene = startConsoleScene(top, consoleAssets, { cue: (k) => ia.cue(k), ready: () => signal('ready') });
-      const stopVisual = stopScene;
+      const scene = startConsoleScene(top, consoleAssets, { cue: (k) => ia.cue(k), ready: () => signal('ready') });
+      scrollConsole = scene.scrollBy;
+      hint.textContent = 'scroll or drag: look around · any other key: skip to the game';
+      const stopVisual = scene;
       stopScene = () => {
         stopVisual();
         ia.stop();
@@ -189,7 +200,12 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     const page = pages[pageIx]!;
     const line = page.lines[lineIx];
     if (!line) {
-      timer = setTimeout(nextPage, page.hold ?? 1500);
+      if (pageIx === pages.length - 1) {
+        // Last page: let the visuals play out and wait for the player.
+        timer = setTimeout(showBeginPrompt, page.hold ?? 1500);
+      } else {
+        timer = setTimeout(nextPage, page.hold ?? 1500);
+      }
       return;
     }
     if (line.waitFor && !signals.has(line.waitFor)) {
@@ -198,6 +214,16 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     }
     const delay = line.at !== undefined && !line.waitFor ? Math.max(0, line.at - (performance.now() - pageStart)) : (line.pre ?? 500);
     timer = setTimeout(startLine, delay);
+  };
+
+  const showBeginPrompt = (): void => {
+    const prompt = document.createElement('div');
+    prompt.className = 'tty-begin';
+    prompt.innerHTML = '<span class="tty-cursor">█</span> HIT ANY KEY TO BEGIN';
+    cursor.remove();
+    out.append(prompt);
+    while (out.children.length > 1 && out.scrollHeight > out.clientHeight) out.firstElementChild?.remove();
+    hint.textContent = 'any key: begin the game';
   };
 
   const startLine = (): void => {
@@ -245,32 +271,30 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     timer = setTimeout(tick, line.speed ?? BASE_SPEED);
   };
 
+  /** Any key or click once the intro is running goes straight to the game. */
   const advance = (): void => {
-    if (!started) return;
-    if (typing) {
-      // Finish the line being typed, then carry on as normal.
-      clearTimeout(timer);
-      typing.show(typing.total);
-      typing = null;
-      lineIx++;
-      nextLine();
-    } else if (waiting) {
-      // Nothing is typing because the scene is still building up; leave it to play out.
-    } else {
-      nextPage();
-    }
+    if (started) finish();
   };
 
   const begin = (): void => {
     started = true;
-    hint.textContent = 'any key: finish line · again: next · esc: skip';
+    hint.textContent = 'any key: skip to the game';
     out.replaceChildren();
     const audio = getAudio();
     void audio.resume();
+    pageIx = Math.min(Math.max(0, startAt), pages.length - 1) - 1;
     nextPage();
   };
 
+  const SCROLL_KEYS: Record<string, number> = { ArrowUp: -40, ArrowDown: 40, PageUp: -200, PageDown: 200 };
   const onKey = (e: KeyboardEvent): void => {
+    const step = SCROLL_KEYS[e.key];
+    if (step !== undefined && started && scrollConsole) {
+      e.preventDefault();
+      e.stopPropagation();
+      scrollConsole(step);
+      return;
+    }
     if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key) || e.repeat) return;
     e.preventDefault();
     e.stopPropagation();
@@ -278,12 +302,28 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
     else if (!started) begin();
     else advance();
   };
+  // Pointer on the console picture drags it to look around; it never skips (a keystroke does that).
+  let dragY: number | null = null;
   const onPointer = (e: Event): void => {
     e.preventDefault();
     e.stopPropagation();
     if (!started) begin();
+    else if (scrollConsole && e.target === top) dragY = (e as PointerEvent).clientY;
     else advance();
   };
+  const onMove = (e: PointerEvent): void => {
+    if (dragY === null) return;
+    scrollConsole?.(dragY - e.clientY);
+    dragY = e.clientY;
+  };
+  const onUp = (): void => { dragY = null; };
+  top.addEventListener('wheel', (e) => {
+    if (!scrollConsole) return;
+    e.preventDefault();
+    scrollConsole(e.deltaY);
+  }, { passive: false });
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
 
   // Gate: a key press is needed before the browser lets us make sound.
   screen.classList.add('tty-full');
@@ -295,4 +335,14 @@ export function playIntro(host: HTMLElement, pages: readonly Page[], done: () =>
 
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('pointerdown', onPointer, true);
+}
+
+/** Reads `?intro=console` or `?intro=<page number, 1-based>` from a query string: the page to start on. */
+export function introStartPage(search: string, pages: readonly Page[]): number {
+  const v = new URLSearchParams(search).get('intro');
+  if (!v) return 0;
+  if (v === 'console') return Math.max(0, pages.findIndex((p) => p.top === 'console'));
+  if (v === 'swarm') return Math.max(0, pages.findIndex((p) => p.top === 'swarm'));
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) ? Math.min(Math.max(1, n), pages.length) - 1 : 0;
 }
