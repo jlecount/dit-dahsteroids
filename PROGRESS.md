@@ -33,6 +33,18 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Wrong answer: "That was a <letter>" line (never visual Morse)
 - [x] AGPL source link points at the GitHub repo
 
+### Intro sequence (plays before the title screen)
+- [x] Four pages of campy dialogue (CAPT / PILOT / ENG / LOG), then a console scene; `src/ui/intro.ts`, `introScene.ts`, `introConsole.ts`, `introAudio.ts`
+  1. The swarm: the captain orders the ship into the asteroid belt
+  2. The engineer's log: navigation offline, the ship rotating randomly (wording still a draft; user is writing it)
+  3. The bright idea: juice the comms array to microwave the rocks ("Like a Hot Pocket, but the pocket is an asteroid"), Mr. Fusion rerouted for about 1.21 GW RF out, "hack, hack, hack"
+  4. The console: timed power-up (chillers, reactor to 115%, gyrotrons, VFO, SWR spike that settles), then a status screen
+- [x] Swarm scene is a Frogger-style belt: horizontal lanes, alternating direction, wrapping at the edges (no more bouncing off an invisible barrier); rocks never enter the ship zone
+- [x] Numbers kept consistent: 1.21 GW everywhere, VFO 2.450 GHz (real microwave-oven frequency)
+- [x] Synthesized sound: spin-up whine, relay clicks, status blips, CW "READY"; a "PRESS ANY KEY TO BEGIN TRANSMISSION" gate unlocks audio
+- [x] Skipping: any key skips after the gate (scroll keys excepted on the console page); Esc skips the whole intro; clicking or dragging the console picture never skips
+- [x] Launch modes for testing: `?intro=console|swarm|<1-4>`
+
 ## Controls (differs from spec §5.1 / §8.3)
 Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
 Space replay · F2 reference mode · Esc pause (then Settings).
@@ -66,6 +78,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] Asteroid fragmentation (§3.4; not for v1)
 
 ## Open decisions
+- Intro: page 2 log wording (user writing it); the "2 things" second item was never given; whether the reactor line finishes before "Gyrotrons coming up." (11000 ms); rumble/growl/arc levels; nothing from the intro has been verified live in a browser yet. Saved for later gags: VSWR, SF6 deep voice, multipactor arcing, photon-recoil drift.
 - Paddle: test on the real adapter (key codes, feel of iambic B, speed); sending statistics are not separate yet; a pattern matching no character counts as a wrong answer.
 - Keep F2 as the reference key, or swap with Space.
 - Playtest tuning: spin rates, impulse, invulnerability, safe spawn distance, spawn rate and speed.

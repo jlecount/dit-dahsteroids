@@ -2,6 +2,8 @@
 * { box-sizing: border-box; }
 html, body { margin:0; height:100%; background:#000; color:var(--fg); font:14px ui-monospace, Menlo, Consolas, monospace; }
 #app { display:flex; flex-direction:column; height:100%; max-width:1400px; margin:0 auto; }
+#mobile-banner { display:none; padding:8px 14px; background:var(--gold); color:#000; font-weight:bold; text-align:center; }
+@media (pointer: coarse), (max-width: 700px) { #mobile-banner { display:block; } }
 #hud { display:flex; gap:22px; align-items:center; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--edge); }
 #hud b { color:var(--gold); font-size:16px; }
 #hud #mode { color:var(--mode); } #hud #wpm { color:var(--wpm); }
