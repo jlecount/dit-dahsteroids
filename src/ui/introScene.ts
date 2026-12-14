@@ -27,42 +27,49 @@ export interface Rock {
 export const dangerLimit = (height: number): number => shipY(height) - SHIP_R - SAFE_GAP;
 const shipY = (height: number): number => height - SHIP_R - 22;
 
+/** Vertical room given to each lane of the belt. */
+const LANE_PITCH = 66;
+
+/**
+ * Frogger-style belt: horizontal lanes stacked above the ship, each lane drifting one way at its
+ * own speed, alternating direction lane to lane. `count` is the approximate total number of rocks.
+ */
 export function makeRocks(rng: Rng, count: number, height: number): Rock[] {
   const limit = dangerLimit(height);
-  return Array.from({ length: count }, () => {
-    const r = range(rng, 12, 46);
-    const speed = range(rng, 70, 230);
-    const dir = rng() * Math.PI * 2;
-    return {
-      x: rng() * SCENE_WIDTH,
-      y: range(rng, r, Math.max(r + 1, limit - r)),
-      vx: Math.cos(dir) * speed,
-      vy: Math.sin(dir) * speed,
-      r,
-      angle: rng() * Math.PI * 2,
-      spin: range(rng, -2.5, 2.5),
-      shape: makeShape(rng, r),
-      color: Math.floor(rng() * 1000),
-    };
-  });
+  const lanes = Math.max(2, Math.floor(limit / LANE_PITCH));
+  const pitch = limit / lanes;
+  const perLane = Math.max(2, Math.ceil(count / lanes));
+  const maxR = Math.max(12, Math.min(46, pitch / 2 - 4));
+  const rocks: Rock[] = [];
+  for (let lane = 0; lane < lanes; lane++) {
+    const y = pitch * (lane + 0.5);
+    const speed = range(rng, 45, 150) * (lane % 2 === 0 ? 1 : -1);
+    const slot = SCENE_WIDTH / perLane;
+    for (let i = 0; i < perLane; i++) {
+      const r = range(rng, 12, maxR);
+      rocks.push({
+        x: slot * (i + 0.5) + range(rng, -slot * 0.25, slot * 0.25),
+        y,
+        vx: speed,
+        vy: 0,
+        r,
+        angle: rng() * Math.PI * 2,
+        spin: range(rng, -2.5, 2.5),
+        shape: makeShape(rng, r),
+        color: Math.floor(rng() * 1000),
+      });
+    }
+  }
+  return rocks;
 }
 
-/** Advance the swarm: wrap sideways, and bounce off the ceiling and the invisible line above the ship. */
-export function stepRocks(rocks: Rock[], dt: number, height: number): void {
-  const limit = dangerLimit(height);
+/** Advance the belt: every rock slides along its lane and wraps around the screen edges. */
+export function stepRocks(rocks: Rock[], dt: number, _height: number): void {
   for (const k of rocks) {
     k.x += k.vx * dt;
-    k.y += k.vy * dt;
     k.angle += k.spin * dt;
     if (k.x < -k.r) k.x += SCENE_WIDTH + 2 * k.r;
     else if (k.x > SCENE_WIDTH + k.r) k.x -= SCENE_WIDTH + 2 * k.r;
-    if (k.y + k.r > limit) {
-      k.y = limit - k.r;
-      k.vy = -Math.abs(k.vy);
-    } else if (k.y - k.r < 0) {
-      k.y = k.r;
-      k.vy = Math.abs(k.vy);
-    }
   }
 }
 
@@ -131,7 +138,7 @@ export function startIntroScene(canvas: HTMLCanvasElement, theme: Theme, rng: Rn
     height = Math.max(200, Math.round((SCENE_WIDTH * h) / w));
     canvas.width = SCENE_WIDTH;
     canvas.height = height;
-    rocks = makeRocks(rng, 26, height);
+    rocks = makeRocks(rng, 30, height);
   };
   fit();
   window.addEventListener('resize', fit);
