@@ -103,6 +103,11 @@ export class CwAudio implements Clock {
     osc.stop(t + dur + 0.05);
   }
 
+  /** For synthesized effects outside the game (the intro): the audio context and the effects bus. */
+  rig(): { ctx: AudioContext; out: AudioNode } {
+    return { ctx: this.ctx, out: this.sfxBus };
+  }
+
   now(): number {
     return this.ctx.currentTime;
   }

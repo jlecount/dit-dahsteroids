@@ -9,6 +9,7 @@ import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { TrainingLog } from './training/log';
+import { PAGES, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
@@ -485,6 +486,11 @@ function frame(now: number): void {
 
 applyTheme();
 updateHud();
-showStart();
+playIntro($('stage'), PAGES, showStart, theme, () => {
+  audio ??= new CwAudio();
+  audio.setVolume(config.volume);
+  audio.setSfx(config.sfx, config.sfxVolume);
+  return audio;
+});
 addEventListener('pagehide', saveSession);
 requestAnimationFrame(frame);
