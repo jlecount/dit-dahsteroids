@@ -1,5 +1,5 @@
 import { ATTACK_STYLES, type AttackStyle } from './game/particles';
-import { applyConfigPatch, arcadeValuesOf, lockScoringFields, type Config } from './config';
+import { applyConfigPatch, applyLevelUp, arcadeValuesOf, lockScoringFields, type Config } from './config';
 import { CURRENT_SCORING_VERSION, arcadeMultiplier, getScoringVersion } from '../shared/scoring/scoring.js';
 import { render as renderMorse } from './cw/encoder';
 import { CwAudio } from './cw/audio';
@@ -9,6 +9,7 @@ import { BONUS_DEFS, type BonusKind } from './game/bonus';
 import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
+import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
@@ -164,6 +165,14 @@ function newGame(): void {
   startRound(false);
 }
 
+/**
+ * Plays the new character's level intro on director `d`, then begins the level on engine `eng`. The callback
+ * acts only while `eng` is still the running game, so a callback left from an earlier game cannot reach a newer engine.
+ */
+function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
+  d.playLevelIntro(newChar, () => { if (engine === eng && state === 'playing') eng.beginLevel(); });
+}
+
 function startRound(demo: boolean): void {
   if (!demo) flushPendingScore();
   roundConfig = demo ? null : config;
@@ -192,7 +201,11 @@ function startRound(demo: boolean): void {
   const cfg = runConfig(demo);
   director = new Director(audio.createSink(), audio.createSink(), audio, log, cfg, (target, at) => engine?.noteHeard(target, at), audio.createSink());
   const d = director;
-  engine = new Engine(cfg, WORLD, Math.random, audio, {
+  const levelSoon = new URLSearchParams(location.search).has('levelSoon'); // dev: level up after 2 answers per character
+  const levelRule = !demo && isKochPool(cfg.pool, cfg.kochLength)
+    ? kochLevelRule(levelSoon ? { minSeconds: 0, minAnswers: 2, minAccuracy: 0 } : undefined)
+    : null;
+  const eng = new Engine(cfg, WORLD, Math.random, audio, {
     selected: (a) => d.select(a),
     fired: () => audio?.sfx('pulse'),
     destroyed: () => audio?.sfx('explode'),
@@ -217,7 +230,14 @@ function startRound(demo: boolean): void {
       else saveHighScores(res.table);
       showOver();
     },
-  });
+    levelUp: (change) => {
+      ({ live: config, round: roundConfig } = applyLevelUp(config, roundConfig!, change.pool));
+      saveConfig(config);
+      d.setConfig(runConfig(false));
+      startLevelIntro(d, eng, change.newChar);
+    },
+  }, levelRule ? { levelRule } : {});
+  engine = eng;
   paddle.setOptions(paddleOptions());
   const attack = new URLSearchParams(location.search).get('attack');
   if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
@@ -367,7 +387,11 @@ function resume(): void {
   last = performance.now();
   // Un-freeze the audio, then re-announce the selection so the target's tone restarts after a pause.
   const eng = engine;
-  void audio?.resume().then(() => { if (state === 'playing') director?.select(eng.selected); });
+  void audio?.resume().then(() => {
+    if (state !== 'playing') return;
+    if (eng.levelIntro) startLevelIntro(director!, eng, eng.levelIntro.newChar);
+    else director?.select(eng.selected);
+  });
 }
 
 function setReference(on: boolean): void {
@@ -378,6 +402,7 @@ function setReference(on: boolean): void {
 /** Route an answer from the keyboard or the paddle: a heard bonus letter first, otherwise the selected asteroid. */
 function answer(ch: string): void {
   if (!live() || !engine || !audio) return;
+  if (engine.levelIntro) return; // answers and reference lookups wait for the level intro to end
   if (referenceMode) {
     if (director?.lookup(ch)) {
       lastLookup = ch.toUpperCase();

@@ -1,7 +1,7 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { isSupported } from './cw/alphabet';
-import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH } from './training/koch';
+import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH, isKochPool } from './training/koch';
 import type { ArcadeValues, Difficulty, PresetDifficulty } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
@@ -177,6 +177,22 @@ export function lockScoringFields(live: Config, started: Config): Config {
     progressive: started.progressive,
     ...arcadeValuesOf(started),
   };
+}
+
+/**
+ * Settings after a level change. `round` takes the new pool and `kochLength: pool.length`. `live` takes the
+ * same when its pool is a Koch pool, so a non-Koch set chosen mid-game is kept. When the Koch start was
+ * changed mid-game (`live.kochLength !== round.kochLength`), `live` is returned unchanged.
+ */
+export function applyLevelUp(live: Config, round: Config, pool: readonly string[]): { live: Config; round: Config } {
+  const nextRound: Config = { ...round, pool: [...pool], kochLength: pool.length };
+  if (live.kochLength !== round.kochLength) return { live, round: nextRound };
+  const nextLive: Config = {
+    ...live,
+    pool: isKochPool(live.pool, live.kochLength) ? [...pool] : [...live.pool],
+    kochLength: pool.length,
+  };
+  return { live: nextLive, round: nextRound };
 }
 
 export function serializeConfig(c: Config): string {
