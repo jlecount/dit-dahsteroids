@@ -91,7 +91,7 @@ function updateHud(): void {
   $('mode').textContent =
     (c.mode === 'receive' ? 'RECEIVE' : c.mode === 'send' ? 'SEND' : 'LEARNING') + (c.playback === 'once' ? ' · ONCE' : ' · REPEAT');
   const arcade = arcadeMultiplier(getScoringVersion(CURRENT_SCORING_VERSION), engine ? engine.effectiveArcade() : arcadeValuesOf(c));
-  $('level').textContent = c.level.toUpperCase() + (c.progressive ? ' +PROGRESSIVE' : '') + ` · ×${arcade.toFixed(2)}`;
+  $('difficulty').textContent = c.difficulty.toUpperCase() + (c.progressive ? ' +PROGRESSIVE' : '') + ` · ×${arcade.toFixed(2)}`;
   $('wpm').textContent = String(c.wpm);
   $('refflag').hidden = !referenceMode;
 }

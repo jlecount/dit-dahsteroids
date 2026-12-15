@@ -4,7 +4,7 @@ import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
 import type { CharStats } from '../training/history';
 import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
-import type { Level, PresetLevel } from '../../shared/scoring/scoring.js';
+import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { difficultyPicker } from './difficulty';
 import { CHARACTER_CHOICES, characterSetFor, charactersPicker } from './characters';
@@ -92,13 +92,13 @@ export function settingsPanel(
     slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids),
     slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05, config.asteroidSize),
   ].join('');
-  let level: Level = config.level;
+  let difficulty: Difficulty = config.difficulty;
   // Choosing a preset fills in its four values. Custom keeps the values the sliders already hold.
-  // Setting .value from code fires no 'input' event, so the picker's selection is the only level state.
-  q('difficulty-slot').replaceWith(difficultyPicker('settings-level', level, arcadePane, (chosen) => {
-    level = chosen;
+  // Setting .value from code fires no 'input' event, so the picker's selection is the only difficulty state.
+  q('difficulty-slot').replaceWith(difficultyPicker('settings-difficulty', difficulty, arcadePane, (chosen) => {
+    difficulty = chosen;
     if (chosen === 'custom') return;
-    const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetLevel];
+    const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetDifficulty];
     for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
   }));
   let pool: string[] = [...config.pool];
@@ -116,7 +116,7 @@ export function settingsPanel(
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
-      level, progressive: q<HTMLSelectElement>('progressive').value === 'on',
+      difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
     });
     onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });
@@ -326,7 +326,7 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     },
     {
       id: 'difficulty', title: 'Difficulty',
-      legend: () => `Here’s ${h.config().level} difficulty`,
+      legend: () => `Here’s ${h.config().difficulty} difficulty`,
       blurb: 'What difficulty would you like? You can change it any time in Settings.',
       note: "You'll get more points for harder difficulty, as well as working with more characters.",
       controls: () => [],
@@ -340,7 +340,7 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
           range('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05),
         ];
         pane.append(...arcade.flatMap((c) => controlRow(c, 'ob-arcade-' + c.id, s)));
-        return difficultyPicker('ob-level', h.config().level, pane, (l) => { h.onChange({ level: l }); render(); });
+        return difficultyPicker('ob-difficulty', h.config().difficulty, pane, (l) => { h.onChange({ difficulty: l }); render(); });
       },
     },
     {

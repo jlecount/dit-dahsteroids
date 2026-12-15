@@ -8,8 +8,8 @@ export interface ArcadeValues {
   asteroidSize: number;
 }
 
-export type PresetLevel = 'easy' | 'medium' | 'hard';
-export type Level = PresetLevel | 'custom';
+export type PresetDifficulty = 'easy' | 'medium' | 'hard';
+export type Difficulty = PresetDifficulty | 'custom';
 
 export interface ScoringMultipliers {
   charSet(count: number): number;
@@ -25,7 +25,7 @@ export interface ScoringMultipliers {
 export interface ScoringVersion {
   readonly id: string;
   readonly multipliers: ScoringMultipliers;
-  readonly presets: Readonly<Record<PresetLevel, Readonly<ArcadeValues>>>;
+  readonly presets: Readonly<Record<PresetDifficulty, Readonly<ArcadeValues>>>;
   /** Arcade values at `activeSeconds` of play in Progressive mode. Throws on negative or non-finite time. */
   progression(start: ArcadeValues, activeSeconds: number): ArcadeValues;
 }

@@ -145,8 +145,8 @@ describe('engine', () => {
     expect(e.streak).toBe(0);
   });
 
-  it('scores a Hard-level kill at 186', () => {
-    const e = new Engine(applyConfigPatch(cfg, { level: 'hard' }), W, seeded(3), manualClock());
+  it('scores a Hard-difficulty kill at 186', () => {
+    const e = new Engine(applyConfigPatch(cfg, { difficulty: 'hard' }), W, seeded(3), manualClock());
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
     e.submit('k');
@@ -486,7 +486,7 @@ describe('answer facts', () => {
 
 describe('game record', () => {
   it('bundles the version, the settings the game started with, its length, score and events', () => {
-    const e = new Engine(applyConfigPatch(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), { level: 'hard' }), W, seeded(3), manualClock());
+    const e = new Engine(applyConfigPatch(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), { difficulty: 'hard' }), W, seeded(3), manualClock());
     e.time = 61.23456;
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
@@ -494,7 +494,7 @@ describe('game record', () => {
     expect(e.gameRecord()).toEqual({
       scoringVersion: 'v1',
       settings: {
-        mode: 'receive', pool: ['K', 'M'], wpm: 15, sendWpm: DEFAULT_CONFIG.sendWpm, level: 'hard', progressive: true,
+        mode: 'receive', pool: ['K', 'M'], wpm: 15, sendWpm: DEFAULT_CONFIG.sendWpm, difficulty: 'hard', progressive: true,
         playback: DEFAULT_CONFIG.playback,
         startArcade: { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 },
       },

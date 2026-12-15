@@ -1,7 +1,7 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { isSupported } from './cw/alphabet';
-import type { ArcadeValues, Level, PresetLevel } from '../shared/scoring/scoring.js';
+import type { ArcadeValues, Difficulty, PresetDifficulty } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 export type GameMode = 'receive' | 'learning' | 'send';
@@ -52,8 +52,8 @@ export interface Config {
   maxAsteroids: number;
   /** Multiplier on asteroid radius. */
   asteroidSize: number;
-  /** Difficulty level. A preset fixes the four arcade values above; Custom leaves them free. */
-  level: Level;
+  /** Difficulty. A preset fixes the four arcade values above; Custom leaves them free. */
+  difficulty: Difficulty;
   /** Arcade values rise with active play time (see progression in the scoring module). */
   progressive: boolean;
 }
@@ -79,16 +79,16 @@ export const DEFAULT_CONFIG: Config = {
   spawnInterval: 3,
   maxAsteroids: 5,
   asteroidSize: 1,
-  level: 'medium',
+  difficulty: 'medium',
   progressive: false,
 };
 
 const clamp = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 
-const PRESET_LEVELS: readonly PresetLevel[] = ['easy', 'medium', 'hard'];
-const isPresetLevel = (v: unknown): v is PresetLevel => PRESET_LEVELS.includes(v as PresetLevel);
-const levelPresets = () => getScoringVersion(CURRENT_SCORING_VERSION).presets;
+const PRESET_DIFFICULTIES: readonly PresetDifficulty[] = ['easy', 'medium', 'hard'];
+const isPresetDifficulty = (v: unknown): v is PresetDifficulty => PRESET_DIFFICULTIES.includes(v as PresetDifficulty);
+const difficultyPresets = () => getScoringVersion(CURRENT_SCORING_VERSION).presets;
 const ARCADE_KEYS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 const sameArcade = (a: ArcadeValues, b: ArcadeValues): boolean => ARCADE_KEYS.every((k) => a[k] === b[k]);
 
@@ -97,11 +97,11 @@ export function arcadeValuesOf(c: ArcadeValues): ArcadeValues {
   return { asteroidSpeed: c.asteroidSpeed, spawnInterval: c.spawnInterval, maxAsteroids: c.maxAsteroids, asteroidSize: c.asteroidSize };
 }
 
-/** Level for loaded data (Call 3 in the plan). */
-function resolveLevel(raw: unknown, arcade: ArcadeValues): Level {
+/** Difficulty for loaded data (Call 3 in the plan). */
+function resolveDifficulty(raw: unknown, arcade: ArcadeValues): Difficulty {
   if (raw === 'custom') return 'custom';
-  if (isPresetLevel(raw)) return sameArcade(levelPresets()[raw], arcade) ? raw : 'custom';
-  return PRESET_LEVELS.find((l) => sameArcade(levelPresets()[l], arcade)) ?? 'custom';
+  if (isPresetDifficulty(raw)) return sameArcade(difficultyPresets()[raw], arcade) ? raw : 'custom';
+  return PRESET_DIFFICULTIES.find((l) => sameArcade(difficultyPresets()[l], arcade)) ?? 'custom';
 }
 
 /** Merge untrusted data (e.g. from LocalStorage) over the defaults. */
@@ -114,7 +114,7 @@ export function normalizeConfig(raw: unknown): Config {
         .filter(isSupported)
     : [];
 
-  const base: Omit<Config, 'level' | 'progressive'> = {
+  const base: Omit<Config, 'difficulty' | 'progressive'> = {
     mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
@@ -139,20 +139,21 @@ export function normalizeConfig(raw: unknown): Config {
 
   return {
     ...base,
-    level: resolveLevel(r.level, base),
+    // Configs saved before the rename stored the difficulty under "level".
+    difficulty: resolveDifficulty(r.difficulty ?? r.level, base),
     progressive: typeof r.progressive === 'boolean' ? r.progressive : d.progressive,
   };
 }
 
 /**
- * Apply a settings change the way the UI means it: choosing a preset level fills in its four
+ * Apply a settings change the way the UI means it: choosing a preset difficulty fills in its four
  * arcade values (the preset wins over arcade values in the same patch); changing any arcade
- * value without choosing a level switches to Custom. The result is normalized.
+ * value without choosing a difficulty switches to Custom. The result is normalized.
  */
 export function applyConfigPatch(config: Config, patch: Partial<Config>): Config {
   const merged: Config = { ...config, ...patch };
-  if (isPresetLevel(patch.level)) Object.assign(merged, levelPresets()[patch.level]);
-  else if (patch.level === undefined && ARCADE_KEYS.some((k) => k in patch)) merged.level = 'custom';
+  if (isPresetDifficulty(patch.difficulty)) Object.assign(merged, difficultyPresets()[patch.difficulty]);
+  else if (patch.difficulty === undefined && ARCADE_KEYS.some((k) => k in patch)) merged.difficulty = 'custom';
   return normalizeConfig(merged);
 }
 
@@ -167,7 +168,7 @@ export function lockScoringFields(live: Config, started: Config): Config {
     pool: [...started.pool],
     wpm: started.wpm,
     sendWpm: started.sendWpm,
-    level: started.level,
+    difficulty: started.difficulty,
     progressive: started.progressive,
     ...arcadeValuesOf(started),
   };
