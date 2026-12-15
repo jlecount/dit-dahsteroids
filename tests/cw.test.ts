@@ -49,4 +49,52 @@ describe('Transmitter', () => {
     expect(sink.cancels).toBe(1);
     expect(tx.active).toBe(false);
   });
+
+  it('reports each presentation once, when the clock reaches its start', () => {
+    const clock = { t: 0, now() { return this.t; } } satisfies Clock & { t: number };
+    const tx = new Transmitter(new Rec(), clock);
+    const starts: { start: number; count: number }[] = [];
+    tx.start('E', { wpm: 20, frequency: 600, repeatGap: 1, maxPresentations: 0, delay: 0.2, onStart: (s) => starts.push(s) });
+    clock.t = 0.1;
+    tx.update();
+    expect(starts).toEqual([]); // scheduled, not sounding yet
+    clock.t = 0.2;
+    tx.update();
+    clock.t = 0.25;
+    tx.update();
+    expect(starts).toEqual([{ start: 0.2, count: 1 }]); // once, not on every update
+    clock.t = 0.27; // first presentation ends at 0.26; the next starts at 1.26
+    tx.update();
+    clock.t = 1.3;
+    tx.update();
+    expect(starts).toHaveLength(2);
+    expect(starts[1]!.start).toBeCloseTo(1.26);
+    expect(starts[1]!.count).toBe(2);
+  });
+
+  it('never reports a presentation cancelled before it sounds', () => {
+    const clock = { t: 0, now() { return this.t; } } satisfies Clock & { t: number };
+    const tx = new Transmitter(new Rec(), clock);
+    const starts: number[] = [];
+    tx.start('E', { wpm: 20, frequency: 600, repeatGap: 1, maxPresentations: 0, delay: 0.2, onStart: (s) => starts.push(s.start) });
+    clock.t = 0.1;
+    tx.update();
+    tx.cancel(); // the target changed within the select delay
+    clock.t = 0.5;
+    tx.update();
+    expect(starts).toEqual([]);
+  });
+
+  it('reports the start before the end when one update passes both', () => {
+    const clock = { t: 0, now() { return this.t; } } satisfies Clock & { t: number };
+    const tx = new Transmitter(new Rec(), clock);
+    const seen: string[] = [];
+    tx.start('E', {
+      wpm: 20, frequency: 600, repeatGap: 1, maxPresentations: 1,
+      onStart: () => seen.push('start'), onComplete: () => seen.push('end'),
+    });
+    clock.t = 0.5; // a long frame: past both the start (0) and the end (0.06)
+    tx.update();
+    expect(seen).toEqual(['start', 'end']);
+  });
 });

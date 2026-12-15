@@ -23,8 +23,16 @@ export interface TransmitOptions {
   maxPresentations: number;
   /** Delay before the first presentation starts. */
   delay?: number;
+  /** Called once when a presentation starts sounding (never for one cancelled before it sounds). */
+  onStart?: (info: PresentationStart) => void;
   /** Called when a presentation finishes (never for cancelled ones). */
   onComplete?: (info: PresentationInfo) => void;
+}
+
+export interface PresentationStart {
+  start: number;
+  /** Which presentation of this run is starting, counting from 1. */
+  count: number;
 }
 
 export interface PresentationInfo {
@@ -42,7 +50,7 @@ export interface PresentationInfo {
 export class Transmitter {
   private opts: TransmitOptions | null = null;
   private text = '';
-  private current: { start: number; end: number } | null = null;
+  private current: { start: number; end: number; startReported: boolean } | null = null;
   private count = 0;
 
   constructor(
@@ -86,6 +94,12 @@ export class Transmitter {
     const cur = this.current;
     if (!opts || !cur) return;
     const now = this.clock.now();
+    if (!cur.startReported && now >= cur.start) {
+      cur.startReported = true;
+      opts.onStart?.({ start: cur.start, count: this.count + 1 });
+      // onStart may have cancelled or restarted us.
+      if (this.opts !== opts || this.current !== cur) return;
+    }
     if (now < cur.end) return;
 
     this.count++;
@@ -107,6 +121,6 @@ export class Transmitter {
     for (const seg of r.tones) {
       this.sink.tone(start + seg.start, seg.duration, opts.frequency);
     }
-    this.current = { start, end: start + r.duration };
+    this.current = { start, end: start + r.duration, startReported: false };
   }
 }
