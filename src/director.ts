@@ -10,6 +10,12 @@ const SELECT_DELAY = 0.2;
 const RESUME_DELAY = 0.7;
 /** Bonus letters sound a fourth above the sidetone so they stand apart from the target. */
 const BONUS_PITCH = 1.33;
+/** Number of plays of the level intro character. */
+export const LEVEL_INTRO_PLAYS = 3;
+/** Seconds of silence between the end of one intro play and the start of the next. */
+const LEVEL_INTRO_GAP = 1;
+/** Seconds between the start of the intro and the first play. */
+const LEVEL_INTRO_DELAY = 0.6;
 
 /**
  * Decides what is audible. Only the selected asteroid transmits; changing the
@@ -23,6 +29,8 @@ export class Director {
   private selected: Asteroid | null = null;
   private referenceMode = false;
   private referencePlaying = false;
+  /** True from `playLevelIntro` until its last play ends or `stopAll` cancels it. */
+  private levelIntroPlaying = false;
   /** A bonus letter waiting for the target/reference to finish sounding. */
   private bonusPending: { id: number; char: string } | null = null;
   private bonusPlaying = false;
@@ -61,7 +69,7 @@ export class Director {
 
   setReferenceMode(on: boolean): void {
     this.referenceMode = on;
-    if (!on) {
+    if (!on && !this.levelIntroPlaying) {
       this.reference.cancel();
       this.referencePlaying = false;
       this.playTarget(RESUME_DELAY);
@@ -70,7 +78,7 @@ export class Director {
 
   /** Play a character on request; returns false if it isn't playable. */
   lookup(ch: string): boolean {
-    if (!isSupported(ch)) return false;
+    if (!isSupported(ch) || this.levelIntroPlaying) return false;
     this.target.cancel();
     this.dropBonus();
     this.referencePlaying = true;
@@ -89,11 +97,36 @@ export class Director {
     return true;
   }
 
+  /**
+   * Play `char` LEVEL_INTRO_PLAYS times on the reference transmitter, in every
+   * mode. `onDone` runs once, after the last play ends. `stopAll`, or a newer
+   * intro, cancels this intro without calling `onDone`.
+   */
+  playLevelIntro(char: string, onDone: () => void): void {
+    if (!isSupported(char)) throw new Error(`Cannot play level intro for "${char}"`);
+    this.stopAll();
+    this.levelIntroPlaying = true;
+    this.reference.start(char.toUpperCase(), {
+      wpm: this.config.wpm,
+      frequency: this.config.sidetone,
+      extraCharUnits: this.config.extraCharUnits,
+      repeatGap: LEVEL_INTRO_GAP,
+      maxPresentations: LEVEL_INTRO_PLAYS,
+      delay: LEVEL_INTRO_DELAY,
+      onComplete: (info) => {
+        if (info.count < LEVEL_INTRO_PLAYS) return;
+        this.levelIntroPlaying = false;
+        onDone();
+      },
+    });
+  }
+
   stopAll(): void {
     this.target.cancel();
     this.reference.cancel();
     this.dropBonus();
     this.referencePlaying = false;
+    this.levelIntroPlaying = false;
   }
 
   update(): void {
@@ -131,7 +164,7 @@ export class Director {
   private tryStartBonus(): void {
     const pending = this.bonusPending;
     if (pending === null || !this.bonus) return;
-    if (this.target.sounding || this.referencePlaying) return;
+    if (this.target.sounding || this.referencePlaying || this.levelIntroPlaying) return;
     this.bonusPending = null;
     this.bonusPlaying = true;
     this.resumeTarget = this.target.active;
@@ -153,7 +186,7 @@ export class Director {
 
   /** Play the selected asteroid's character again from the start. */
   replay(): boolean {
-    if (this.referencePlaying || !this.selected || this.config.mode === 'send') return false;
+    if (this.referencePlaying || this.levelIntroPlaying || !this.selected || this.config.mode === 'send') return false;
     this.target.cancel();
     this.playTarget(SELECT_DELAY);
     return true;
@@ -161,7 +194,7 @@ export class Director {
 
   private playTarget(delay: number): void {
     const a = this.selected;
-    if (!a || this.config.mode === 'send') return;
+    if (!a || this.config.mode === 'send' || this.levelIntroPlaying) return;
     if (this.bonusPlaying) {
       this.resumeTarget = true; // hold off; restarts when the bonus letter ends
       return;

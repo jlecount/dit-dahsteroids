@@ -787,6 +787,121 @@ describe('Director heard reports', () => {
   });
 });
 
+describe('Director level intro', () => {
+  type Span = { s: number; e: number };
+  const setup = (mode: 'receive' | 'send' = 'receive') => {
+    const clock = manualClock();
+    const targetTones: Span[] = [];
+    const referenceTones: Span[] = [];
+    const recorder = (into: Span[]) => ({
+      tone: (s: number, d: number) => void into.push({ s, e: s + d }),
+      cancel: () => {},
+    });
+    const d = new Director(recorder(targetTones), recorder(referenceTones), clock, new TrainingLog(),
+      { ...DEFAULT_CONFIG, mode, playback: 'once' as const }, () => {});
+    const run = (until: number) => { while (clock.t < until - 1e-9) { clock.t += 0.05; d.update(); } };
+    return { d, clock, targetTones, referenceTones, run };
+  };
+
+  it('plays the new character 3 times, then reports done', () => {
+    const { d, referenceTones, run } = setup();
+    let done = 0;
+    d.playLevelIntro('R', () => done++);
+    run(15);
+    expect(referenceTones).toHaveLength(9); // 'R' is .-. : 3 tones per play
+    expect(done).toBe(1);
+  });
+
+  it('plays in Send mode too', () => {
+    const { d, referenceTones, run } = setup('send');
+    let done = 0;
+    d.playLevelIntro('R', () => done++);
+    run(15);
+    expect(referenceTones).toHaveLength(9);
+    expect(done).toBe(1);
+  });
+
+  it('starts after a 0.6 s delay and leaves a 1 s gap between plays', () => {
+    const { d, referenceTones, run } = setup();
+    d.playLevelIntro('R', () => {});
+    run(15);
+    expect(referenceTones[0]!.s).toBeCloseTo(0.6);
+    const playEnd = referenceTones[2]!.e;
+    expect(referenceTones[3]!.s - playEnd).toBeCloseTo(1);
+    expect(referenceTones[6]!.s - referenceTones[5]!.e).toBeCloseTo(1);
+  });
+
+  it('reports done only after the last play has ended', () => {
+    const { d, clock, referenceTones, run } = setup();
+    let doneAt: number | null = null;
+    d.playLevelIntro('R', () => { doneAt = clock.t; });
+    run(15);
+    const lastToneEnd = referenceTones[8]!.e;
+    expect(doneAt).not.toBeNull();
+    expect(doneAt!).toBeGreaterThanOrEqual(lastToneEnd);
+    expect(doneAt!).toBeLessThan(lastToneEnd + 0.1);
+  });
+
+  it('stopAll cancels the intro without reporting done', () => {
+    const { d, referenceTones, run } = setup();
+    let done = 0;
+    d.playLevelIntro('R', () => done++);
+    run(1);
+    const toneCountAtStop = referenceTones.length;
+    d.stopAll();
+    run(15);
+    expect(done).toBe(0);
+    expect(referenceTones).toHaveLength(toneCountAtStop);
+  });
+
+  it('a new intro replaces a running one, and only the new one reports done', () => {
+    const { d, run } = setup();
+    let firstDone = 0;
+    let secondDone = 0;
+    d.playLevelIntro('R', () => firstDone++);
+    run(1);
+    d.playLevelIntro('K', () => secondDone++);
+    run(20);
+    expect(firstDone).toBe(0);
+    expect(secondDone).toBe(1);
+  });
+
+  it('does not start the target while the intro plays', () => {
+    const { d, targetTones, referenceTones, run } = setup();
+    d.playLevelIntro('R', () => {});
+    d.select(ast(900, 0, 0, 0, 0, 'E'));
+    run(15);
+    expect(targetTones).toEqual([]);
+    expect(referenceTones).toHaveLength(9);
+  });
+
+  it('leaving reference mode during the intro neither cuts it off nor starts the target', () => {
+    const { d, targetTones, referenceTones, run } = setup();
+    let done = 0;
+    d.playLevelIntro('R', () => done++);
+    d.setReferenceMode(true);
+    d.setReferenceMode(false);
+    d.select(ast(900, 0, 0, 0, 0, 'E'));
+    run(15);
+    expect(targetTones).toEqual([]);
+    expect(referenceTones).toHaveLength(9);
+    expect(done).toBe(1);
+  });
+
+  it('lookup and replay are refused while the intro plays', () => {
+    const { d } = setup();
+    d.select(ast(900, 0, 0, 0, 0, 'E'));
+    d.playLevelIntro('R', () => {});
+    expect(d.lookup('K')).toBe(false);
+    expect(d.replay()).toBe(false);
+  });
+
+  it('refuses a character that cannot be played', () => {
+    const { d } = setup();
+    expect(() => d.playLevelIntro('~', () => {})).toThrow('Cannot play level intro for "~"');
+  });
+});
+
 describe('bonus kinds', () => {
   it('weights the pick and rolls points within each kind\'s range', async () => {
     const { BONUS_DEFS, pickBonusKind, rollBonusPoints } = await import('../src/game/bonus');
