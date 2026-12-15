@@ -1,4 +1,5 @@
 import { drawBonusSprite } from './bonus';
+import { levelUpBanner } from './levelBanner';
 import { showsCharacters, type Config } from '../config';
 import { WRONG_FLASH_SECONDS } from '../game/engine';
 import type { Engine } from '../game/engine';
@@ -85,7 +86,29 @@ export class Renderer {
       ctx.fillStyle = rgba('#ff2d2d', engine.hitFlash * 0.5);
       ctx.fillRect(0, 0, W, H);
     }
+    if (engine.levelIntro) this.drawLevelIntro(engine.levelIntro.newChar, W, H);
     if (st.referenceMode) this.drawReferenceFrame(W, H, st);
+  }
+
+  /** Centred banner naming the character added by the level change. Shown in every mode. */
+  private drawLevelIntro(newChar: string, W: number, H: number): void {
+    const { ctx, theme: t } = this;
+    const banner = levelUpBanner(newChar);
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = t.select.halo;
+    ctx.shadowBlur = 14 * Math.max(0.5, t.glow);
+    ctx.font = 'bold 20px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = t.gold;
+    ctx.fillText(banner.title, W / 2, H / 2 - 70);
+    ctx.font = 'bold 44px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = t.fg;
+    ctx.fillText(banner.detail, W / 2, H / 2 - 10);
+    ctx.font = 'bold 36px ui-monospace, Menlo, Consolas, monospace';
+    ctx.fillStyle = t.mode;
+    ctx.fillText(banner.pattern, W / 2, H / 2 + 50);
+    ctx.restore();
   }
 
   private buildBackdrop(W: number, H: number): void {
