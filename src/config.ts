@@ -1,6 +1,6 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
-import { DIGITS, LETTERS, isSupported } from './cw/alphabet';
+import { isSupported } from './cw/alphabet';
 import type { ArcadeValues, Level, PresetLevel } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
@@ -81,13 +81,6 @@ export const DEFAULT_CONFIG: Config = {
   asteroidSize: 1,
   level: 'medium',
   progressive: false,
-};
-
-export const PRESETS: Record<string, string[]> = {
-  'Koch starter (K M)': ['K', 'M'],
-  'Letters A–Z': [...LETTERS],
-  'Numerals 0–9': [...DIGITS],
-  'Letters + numerals': [...LETTERS, ...DIGITS],
 };
 
 const clamp = (v: unknown, lo: number, hi: number, fallback: number): number =>

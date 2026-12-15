@@ -1,6 +1,5 @@
 import type { Config } from '../config';
-import { PRESETS, normalizeConfig } from '../config';
-import { isSupported } from '../cw/alphabet';
+import { normalizeConfig } from '../config';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
 import type { CharStats } from '../training/history';
@@ -8,6 +7,7 @@ import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../
 import type { Level, PresetLevel } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { difficultyPicker } from './difficulty';
+import { charactersPicker } from './characters';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
@@ -44,7 +44,6 @@ export function settingsPanel(
 ): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card';
-  const presetOptions = Object.keys(PRESETS).map((k) => `<option>${esc(k)}</option>`).join('');
   const themeOptions = THEMES.map((t) => `<option value="${t.id}" ${t.id === themeId ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
   const slider = (id: string, label: string, min: number, max: number, step: number, v: number) =>
     `<label for="${id}">${label}</label><div><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${v}"><span class="val" id="${id}-v">${v}</span></div>`;
@@ -59,9 +58,7 @@ export function settingsPanel(
       <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="learning" ${config.mode === 'learning' ? 'selected' : ''}>Learning (see it and hear it)</option></select>
       <label for="playback">Playback</label>
       <select id="playback"><option value="continuous" ${config.playback === 'continuous' ? 'selected' : ''}>Continuous (repeats)</option><option value="once" ${config.playback === 'once' ? 'selected' : ''}>On selection only (Space replays)</option></select>
-      <label for="preset">Preset</label>
-      <select id="preset"><option value="">— choose to fill pool —</option>${presetOptions}</select>
-      <label for="pool">Character pool</label><input id="pool" type="text" value="${esc(config.pool.join(''))}" autocomplete="off" spellcheck="false">
+      <div id="characters-slot"></div>
       ${slider('wpm', 'CW speed (WPM)', 5, 40, 1, config.wpm)}
       ${slider('sidetone', 'Tone (Hz)', 300, 1000, 10, config.sidetone)}
       ${slider('volume', 'Volume', 0, 1, 0.05, config.volume)}
@@ -104,15 +101,12 @@ export function settingsPanel(
     const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetLevel];
     for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
   }));
+  let pool: string[] = [...config.pool];
+  q('characters-slot').replaceWith(charactersPicker('settings-chars', config.pool, (chosen) => { pool = chosen; }));
   for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
     r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
   }
-  q<HTMLSelectElement>('preset').addEventListener('change', (e) => {
-    const p = PRESETS[(e.target as HTMLSelectElement).value];
-    if (p) q<HTMLInputElement>('pool').value = p.join('');
-  });
   q('apply').addEventListener('click', () => {
-    const pool = [...new Set([...q<HTMLInputElement>('pool').value.toUpperCase()].filter(isSupported))];
     if (pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
