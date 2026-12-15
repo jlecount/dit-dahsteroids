@@ -32,6 +32,8 @@ export const SAFE_SPAWN_DISTANCE = 220;
 export const RESPAWN_DELAY = 1.5;
 /** Base points for one asteroid, before multipliers. */
 export const ASTEROID_BASE_POINTS = 100;
+/** Game time from the start of play, or from beginLevel(), to the first asteroid spawn attempt. */
+export const FIRST_SPAWN_DELAY = 0.4;
 
 /** Streak multiplier under the current scoring version (the HUD shows it). */
 export function streakMultiplier(streak: number): number {
@@ -134,6 +136,8 @@ export class Engine {
   attackStyle: AttackStyle = 'lightning';
   /** The current bonus object, if any (at most one at a time). */
   bonus: Bonus | null = null;
+  /** The level change whose intro is running; null once beginLevel() ends it. */
+  levelIntro: LevelChange | null = null;
   private pulseSeq = 0;
   ship: Ship | null;
   lives = START_LIVES;
@@ -163,7 +167,7 @@ export class Engine {
 
   private pool: CharacterPool;
   private nextId = 1;
-  private spawnTimer = 0.4;
+  private spawnTimer = FIRST_SPAWN_DELAY;
   /** Arcade values at the start of play; Progressive scales from these. */
   private startArcade: ArcadeValues;
   private respawnTimer = 0;
@@ -178,7 +182,7 @@ export class Engine {
   private readonly levelRule: LevelRule | undefined;
   /** Answers to the current level's asteroids. */
   private tally = new AnswerTally();
-  /** Asteroids of the current level that were answered wrongly. */
+  /** Ids of asteroids whose first answer was wrong. Ids are unique per game, so the set is not cleared at level changes. */
   private readonly wrongAsteroidIds = new Set<number>();
   /** The character drawn at NEW_CHARACTER_WEIGHT until it has NEW_CHARACTER_ANSWERS answers; null otherwise. */
   private weightedNewChar: string | null = null;
@@ -299,11 +303,35 @@ export class Engine {
     const newChar = added[0]!;
     this.config = { ...this.config, pool: [...nextPool] };
     this.tally = new AnswerTally();
-    this.wrongAsteroidIds.clear();
     this.weightedNewChar = newChar;
     this.pool = new CharacterPool(nextPool, { [newChar]: NEW_CHARACTER_WEIGHT });
     this.levelStarts.push(this.startLevel());
-    this.events.levelUp?.({ level: this.level, newChar, pool: [...nextPool] });
+    const change: LevelChange = { level: this.level, newChar, pool: [...nextPool] };
+    this.startIntro(change);
+    this.events.levelUp?.(change);
+  }
+
+  /** Clears the field, bonus and selection, and holds the game until beginLevel(). Ship, particles, rings and pulses stay. */
+  private startIntro(change: LevelChange): void {
+    for (const a of this.asteroids) this.answers.forget({ kind: 'asteroid', id: a.id });
+    this.asteroids = [];
+    if (this.bonus) {
+      const b = this.bonus;
+      this.answers.forget({ kind: 'bonus', id: b.id });
+      this.bonus = null;
+      this.events.bonusGone?.(b);
+    }
+    this.selectedId = null;
+    this.events.selected?.(null);
+    this.levelIntro = change;
+  }
+
+  /** Ends the level intro: play resumes with the opening spawn delay and a fresh bonus countdown. */
+  beginLevel(): void {
+    if (this.levelIntro === null) throw new Error('No level intro to end');
+    this.levelIntro = null;
+    this.spawnTimer = FIRST_SPAWN_DELAY;
+    this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
   }
 
   /**
@@ -331,7 +359,7 @@ export class Engine {
   }
 
   update(dt: number): void {
-    if (this.gameOver) {
+    if (this.gameOver || this.levelIntro !== null) {
       updateParticles(this.particles, dt);
       updateRings(this.rings, dt);
       updatePulses(this.pulses, dt);
@@ -402,7 +430,7 @@ export class Engine {
    */
   claimBonus(ch: string): boolean {
     const b = this.bonus;
-    if (!b || this.gameOver) return false;
+    if (!b || this.gameOver || this.levelIntro !== null) return false;
     const c = ch.toUpperCase();
     if (c !== b.char) return false;
     if (this.config.mode === 'receive' && b.played === 0) return false;
@@ -452,10 +480,11 @@ export class Engine {
   }
 
   thrust(dir: 1 | -1): void {
-    if (this.ship && !this.gameOver) thrust(this.ship, dir);
+    if (this.ship && !this.gameOver && this.levelIntro === null) thrust(this.ship, dir);
   }
 
   select(dir: 1 | -1): void {
+    if (this.levelIntro !== null) return;
     this.setSelected(stepSelection(this.ordered(), this.selectedId, dir));
   }
 
@@ -466,7 +495,7 @@ export class Engine {
   /** Answer for the selected asteroid. Wrong answers only flash the asteroid. */
   submit(ch: string): SubmitResult {
     const target = this.selected;
-    if (!target || this.gameOver) return 'none';
+    if (!target || this.gameOver || this.levelIntro !== null) return 'none';
     if (this.ship) {
       const o = wrappedOffset(this.ship, target, this.world);
       this.pulses.push({ x: this.ship.x, y: this.ship.y, dx: o.x, dy: o.y, life: ATTACK_SECONDS[this.attackStyle], maxLife: ATTACK_SECONDS[this.attackStyle], style: this.attackStyle, seed: ++this.pulseSeq * 7919 });

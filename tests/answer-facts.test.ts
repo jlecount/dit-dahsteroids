@@ -73,4 +73,16 @@ describe('AnswerFactsTracker', () => {
     clock.t = 2.00049;
     expect(facts.answer(rock, 'receive')).toMatchObject({ firstHeardAt: 1.235, answeredAt: 2, answerSeconds: 0.765 });
   });
+
+  it('forget drops an object\'s open facts, so a later answer starts fresh', () => {
+    const clock = manualClock();
+    const facts = new AnswerFactsTracker(clock);
+    clock.t = 1; facts.selected(rock);
+    clock.t = 1.5; facts.wrong(rock, 'm');
+    facts.forget(rock);
+    facts.forget({ kind: 'bonus', id: 42 }); // never seen: no-op
+    clock.t = 5; facts.selected(rock);
+    clock.t = 6;
+    expect(facts.answer(rock, 'receive')).toMatchObject({ firstSelectedAt: 5, wrongAttempts: [] });
+  });
 });

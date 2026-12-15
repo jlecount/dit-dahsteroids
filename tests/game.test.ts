@@ -618,6 +618,7 @@ describe('levels', () => {
     s.ready = true;
     const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
     kill(e, 1, 'K');
+    e.beginLevel();
     s.ready = false;
     kill(e, 2, 'K');
     const ev = e.scoreEvents.at(-1) as Extract<ScoreEvent, { type: 'kill' }>;
@@ -632,6 +633,7 @@ describe('levels', () => {
     e.time = 200;
     s.ready = true;
     kill(e, 2, 'K');
+    e.beginLevel();
     s.ready = false;
     e.time = 210;
     kill(e, 3, 'K');
@@ -640,6 +642,7 @@ describe('levels', () => {
     expect(record.levels[0]!.endSeconds).toBe(200);
     expect(record.levels[1]!.startSeconds).toBe(200);
     expect(record.levels[1]!.settings.pool).toEqual(['K', 'M', 'R']);
+    expect(record.levels[1]!.settings.startArcade).toEqual(record.levels[0]!.settings.startArcade);
     expect(record.levels[0]!.score + record.levels[1]!.score).toBe(record.finalScore);
     expect(record.levels[0]!.events.length + record.levels[1]!.events.length).toBe(e.scoreEvents.length);
   });
@@ -656,6 +659,7 @@ describe('levels', () => {
     const e = new Engine({ ...cfg, spawnInterval: 0.5, maxAsteroids: 20 }, W, seeded(11), manualClock(), {}, { levelRule: rule });
     s.ready = true;
     kill(e, 1, 'K');
+    e.beginLevel();
     s.ready = false;
     const first = drawChars(e, 3000);
     expect(shareOf(first, 'R')).toBeGreaterThan(0.46);
@@ -671,11 +675,73 @@ describe('levels', () => {
     const e = new Engine({ ...cfg, spawnInterval: 0.5, maxAsteroids: 20 }, W, seeded(11), manualClock(), {}, { levelRule: rule });
     s.ready = true;
     kill(e, 1, 'K');
+    e.beginLevel();
     s.ready = false;
     e.setConfig({ ...e.config, pool: ['R', 'K', 'M'] });
     const chars = drawChars(e, 3000);
     expect(shareOf(chars, 'R')).toBeGreaterThan(0.46);
     expect(shareOf(chars, 'R')).toBeLessThan(0.54);
+  });
+
+  describe('level intro', () => {
+    it('clears the field and holds the game while the intro runs', () => {
+      const { s, rule } = stubRule();
+      s.ready = true;
+      const selections: (Asteroid | null)[] = [];
+      let bonusGoneCount = 0;
+      let introSeenByLevelUp: LevelChange | null | undefined;
+      const e: Engine = new Engine(cfg, W, seeded(3), manualClock(), {
+        selected: (a) => selections.push(a),
+        bonusGone: () => bonusGoneCount++,
+        levelUp: () => { introSeenByLevelUp = e.levelIntro; },
+      }, { levelRule: rule });
+      e.asteroids = [ast(1, 800, 300, 0, 0, 'K'), ast(2, 200, 100, 0, 0, 'M')];
+      e.bonus = { id: 9, kind: 'cherries', char: 'K', x: 100, y: 100, dir: 1, age: 1, duration: 8, plays: [0], points: 200, played: 1 };
+      e.selectNearest();
+      e.submit(e.selected!.char);
+      expect(e.levelIntro).toEqual({ level: 2, newChar: 'R', pool: ['K', 'M', 'R'] });
+      expect(introSeenByLevelUp).toEqual({ level: 2, newChar: 'R', pool: ['K', 'M', 'R'] });
+      expect(e.asteroids).toEqual([]);
+      expect(e.bonus).toBeNull();
+      expect(bonusGoneCount).toBe(1);
+      expect(e.selectedId).toBeNull();
+      expect(selections.at(-1)).toBeNull();
+      expect(e.ship).not.toBeNull();
+
+      const shipBefore = structuredClone(e.ship);
+      const t = e.time;
+      for (let i = 0; i < 200; i++) e.update(0.05);
+      expect(e.time).toBe(t);
+      expect(e.asteroids).toEqual([]);
+      expect(e.ship).toEqual(shipBefore);
+
+      e.asteroids = [ast(5, 800, 300, 0, 0, 'K')];
+      e.select(1);
+      e.thrust(1);
+      expect(e.selectedId).toBeNull();
+      expect(e.ship).toEqual(shipBefore);
+      expect(e.submit('k')).toBe('none');
+      expect(e.claimBonus('k')).toBe(false);
+    });
+
+    it('beginLevel resumes play', () => {
+      const { s, rule } = stubRule();
+      s.ready = true;
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      kill(e, 1, 'K');
+      s.ready = false;
+      e.beginLevel();
+      expect(e.levelIntro).toBeNull();
+      const t = e.time;
+      for (let i = 0; i < 20; i++) e.update(0.05);
+      expect(e.time).toBeCloseTo(t + 1);
+      expect(e.asteroids.length).toBeGreaterThan(0);
+    });
+
+    it('beginLevel without an intro throws', () => {
+      const e = new Engine(cfg, W, seeded(3), manualClock());
+      expect(() => e.beginLevel()).toThrow('No level intro to end');
+    });
   });
 });
 

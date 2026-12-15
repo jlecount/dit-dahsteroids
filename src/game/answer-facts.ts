@@ -75,6 +75,11 @@ export class AnswerFactsTracker {
     this.factsFor(target).wrongAttempts.push({ char: typed.toUpperCase(), at: this.now() });
   }
 
+  /** Drops the object's open facts. Forgetting an object the tracker has not seen is a no-op. */
+  forget(target: AnswerTarget): void {
+    this.open.delete(keyOf(target));
+  }
+
   /** The object was answered correctly now: return its facts and forget it. */
   answer(target: AnswerTarget, mode: GameMode): AnswerFacts {
     const f = this.factsFor(target);
