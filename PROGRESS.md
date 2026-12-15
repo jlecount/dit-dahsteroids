@@ -45,11 +45,22 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Skipping: any key skips after the gate (scroll keys excepted on the console page); Esc skips the whole intro; clicking or dragging the console picture never skips
 - [x] Launch modes for testing: `?intro=console|swarm|<1-4>`
 
+### Scoring engine (sub-project 1 of 4)
+- [x] Versioned scoring module `shared/scoring/scoring.js` (types in `scoring.d.ts`): v1 multipliers, streak, presets and Progressive curve; importable from `src/` and `server/`
+- [x] Difficulty Easy / Medium / Hard / Custom and Progressive toggle; scoring settings locked for the duration of a game
+- [x] Score event log with raw facts and answer facts per kill and bonus; in-memory game record (`Engine.gameRecord()`), not yet sent
+- [x] Client no longer posts new-scale scores to `/api/scores`; old-scale local high scores removed at startup
+
 ## Controls (differs from spec §5.1 / §8.3)
 Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
 Space replay · F2 reference mode · Esc pause (then Settings).
 
 ## To do
+
+### Scoring and leaderboards (sub-projects 2–4)
+- [ ] Persistence and rescoring (sub-project 2): send the game record at game over with a local outbox; server schema and event log storage; rescoring script; larger body limit; server backs up and wipes the old leaderboard; delete `submitScore` in `src/training/remote.ts`
+- [ ] Leaderboard UI (sub-project 3): 16 boards, browse controls, hover panel
+- [ ] Personal records (sub-project 4)
 
 ### Phase 2 leftovers
 - [ ] Experimental-conditions tagging — §12.4 (sessions record mode/wpm/pool/targeting; no visual-load or mouse/auto conditions yet)
@@ -85,6 +96,17 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - 25 Hz bonus tone audibility; hosting for dit-dah.net.
 - Update the spec's controls sections (§5.1, §8.3) to match the build.
 - A colorblind theme.
+- Scoring Call 1: scoring-affecting settings are locked for a scored game; changes from the pause menu apply from the next game. While locked, the game also plays with the locked values.
+- Scoring Call 2: a bonus collected at streak 0 uses ×1.0; otherwise it uses the current streak value.
+- Scoring Call 3: level on load. Stored `custom` loads as Custom; a stored preset whose four values match loads as that preset; mismatched values load as Custom; a missing or invalid level becomes the matching preset, else Custom.
+- Scoring Call 4: the reference chart does not freeze the game, so active time is `engine.time`.
+- Scoring Call 5: no score migration. Local old-scale scores are removed at startup (onboarded flag kept). The server leaderboard is backed up and wiped in sub-project 2. No Legacy board.
+- Scoring Call 6: spec Easy minute-10 multiplier corrected from ×1.28 to ×1.29 (formula with 2-decimal rounding).
+- Scoring Call 7: Progressive limits only stop growth. A Custom start beyond a limit keeps its value (speed 200, interval 0.5, max 15, size 0.5).
+- Scoring Call 8: the first-run setup's asteroid speed slider switches the level to Custom when moved.
+- Scoring Call 9: every score event keeps raw data to allow rescoring under a future version (asteroid id and character; bonus id, kind, character and rolled base; wrong-answer reset asteroid id and typed key). `v1` does not read these fields.
+- Scoring Call 10: kill and bonus events carry answer facts measured on the audio clock. `v1` does not score them; answer time records its basis (`answerFrom`).
+- Scoring Call 11: the game record is held in memory only and is not persisted or sent in sub-project 1. Local high scores stay summary-only.
 
 ## Notes
 - Morse is auditory only: never display dots/dashes anywhere in the UI.
@@ -96,7 +118,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 
 ## Streak multiplier
 
-Score multiplier is x1, +1 per 5 correct answers in a row, capped at x5. A wrong answer or a lost ship resets the streak. HUD shows STREAK n · xM; the award popup shows the multiplied points.
+Streak multiplier is ×(1 + 0.1 × (streak − 1)), capped at ×5 (reached at streak 41). The streak counts the current kill, so streak 1 is ×1.00. A wrong answer or a lost ship resets the streak. HUD shows `STREAK n · ×m.m` and `LEVEL … · ×a.aa`; the award popup shows the multiplied points.
 
 ## Title screen
 
