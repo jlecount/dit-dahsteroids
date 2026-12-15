@@ -18,13 +18,27 @@ const NAME_KEY = 'dit-dahsteroids.callsign.v1';
 export const loadCallsign = (): string => safe(() => cleanName(localStorage.getItem(NAME_KEY) ?? ''), '');
 export const saveCallsign = (n: string): void => safe(() => (n ? localStorage.setItem(NAME_KEY, n) : localStorage.removeItem(NAME_KEY)), undefined);
 
-const SCORES_KEY = 'dit-dahsteroids.highscores.v1';
+const SCORES_KEY = 'dit-dahsteroids.highscores.v2';
 export const loadHighScores = (): HighScore[] => safe(() => parseHighScores(localStorage.getItem(SCORES_KEY)), []);
 export const saveHighScores = (t: HighScore[]): void => safe(() => localStorage.setItem(SCORES_KEY, JSON.stringify(t)), undefined);
 
 const CONFIG_KEY_PRESENT = () => localStorage.getItem(CONFIG_KEY) !== null;
 const ONBOARDED_KEY = 'dit-dahsteroids.onboarded.v1';
 export const markOnboarded = (): void => safe(() => localStorage.setItem(ONBOARDED_KEY, '1'), undefined);
+
+// Scores saved before the scoring rework are on a different scale. They are
+// removed; a player who had them is recorded as onboarded so the intro does
+// not reappear.
+const OLD_SCALE_SCORES_KEY = 'dit-dahsteroids.highscores.v1';
+type KeyValueStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export function retireOldScaleScores(store?: KeyValueStore): void {
+  safe(() => {
+    const s = store ?? localStorage;
+    if (s.getItem(OLD_SCALE_SCORES_KEY) === null) return;
+    s.setItem(ONBOARDED_KEY, '1');
+    s.removeItem(OLD_SCALE_SCORES_KEY);
+  }, undefined);
+}
 /** True once the setup intro was finished or skipped, or when any earlier profile data exists. */
 export const isOnboarded = (): boolean =>
   safe(() => localStorage.getItem(ONBOARDED_KEY) !== null || CONFIG_KEY_PRESENT() || localStorage.getItem(NAME_KEY) !== null || localStorage.getItem(SCORES_KEY) !== null, true);

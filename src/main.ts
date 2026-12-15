@@ -1,5 +1,6 @@
 import { ATTACK_STYLES, type AttackStyle } from './game/particles';
-import { normalizeConfig, type Config } from './config';
+import { applyConfigPatch, arcadeValuesOf, lockScoringFields, type Config } from './config';
+import { CURRENT_SCORING_VERSION, arcadeMultiplier, getScoringVersion } from '../shared/scoring/scoring.js';
 import { render as renderMorse } from './cw/encoder';
 import { CwAudio } from './cw/audio';
 import { Director } from './director';
@@ -13,8 +14,8 @@ import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
-import { fetchLeaderboard, submitScore } from './training/remote';
-import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { fetchLeaderboard } from './training/remote';
+import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
 const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
@@ -23,6 +24,7 @@ const WORLD = { width: 1280, height: 720 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let config: Config = loadConfig();
+retireOldScaleScores();
 let theme = themeById(loadThemeId());
 const renderer = new Renderer($<HTMLCanvasElement>('game'), theme);
 const overlay = $('overlay');
@@ -38,8 +40,12 @@ const paddle = new PaddleInput(
   },
   { wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse, device: config.paddleDevice },
 );
-const paddleOptions = () => ({ wpm: config.sendWpm, mode: config.keyer, reverse: config.paddleReverse, device: config.paddleDevice });
+const paddleOptions = () => ({ wpm: activeConfig().sendWpm, mode: activeConfig().keyer, reverse: activeConfig().paddleReverse, device: activeConfig().paddleDevice });
 let engine: Engine | null = null;
+/** Settings the current scored game started with; null outside a scored game. Scoring fields stay at these values until the next game. */
+let roundConfig: Config | null = null;
+/** Settings in effect for what is on screen: the running game's (locked) config, or the saved settings when no game runs. */
+const activeConfig = (): Config => engine?.config ?? config;
 let log = new TrainingLog();
 const history = new IdbHistoryStore();
 let session: SessionMeta | null = null;
@@ -76,13 +82,17 @@ function show(panel: HTMLElement | null): void {
 }
 
 function updateHud(): void {
+  const c = activeConfig();
   $('score').textContent = String(engine?.score ?? 0);
-  const mult = streakMultiplier(engine?.streak ?? 0);
-  $('streak').textContent = `${engine?.streak ?? 0}` + (mult > 1 ? ` · ×${mult}` : '');
+  const streak = engine?.streak ?? 0;
+  const mult = streakMultiplier(streak); // multiplier the last kill earned (streak 24 -> x3.3)
+  $('streak').textContent = `${streak}` + (mult > 1 ? ` · ×${mult.toFixed(1)}` : '');
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
   $('mode').textContent =
-    (config.mode === 'receive' ? 'RECEIVE' : config.mode === 'send' ? 'SEND' : 'LEARNING') + (config.playback === 'once' ? ' · ONCE' : ' · REPEAT');
-  $('wpm').textContent = String(config.wpm);
+    (c.mode === 'receive' ? 'RECEIVE' : c.mode === 'send' ? 'SEND' : 'LEARNING') + (c.playback === 'once' ? ' · ONCE' : ' · REPEAT');
+  const arcade = arcadeMultiplier(getScoringVersion(CURRENT_SCORING_VERSION), engine ? engine.effectiveArcade() : arcadeValuesOf(c));
+  $('level').textContent = c.level.toUpperCase() + (c.progressive ? ' +PROGRESSIVE' : '') + ` · ×${arcade.toFixed(2)}`;
+  $('wpm').textContent = String(c.wpm);
   $('refflag').hidden = !referenceMode;
 }
 
@@ -98,7 +108,6 @@ function saveSession(): void {
 function flushPendingScore(): void {
   if (!pendingScore) return;
   saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
-  submitScore(pendingScore);
   pendingScore = null;
 }
 
@@ -106,6 +115,7 @@ function showStart(): void {
   flushPendingScore();
   state = 'menu';
   engine = null;
+  roundConfig = null;
   renderer.clear();
   updateHud();
   show(splashPanel(loadHighScores(), openSettings, openProgress));
@@ -127,7 +137,6 @@ function showOver(): void {
     if (name) saveCallsign(name);
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
-    submitScore(named);
   }, log, newGame, openSettings, openProgress, showStart));
 }
 
@@ -145,8 +154,10 @@ function openProgress(): void {
 }
 
 /** The demo above the setup panels runs a little busier than the real game so each change shows quickly. */
-const runConfig = (demo: boolean): Config =>
-  demo ? { ...config, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) } : config;
+const runConfig = (demo: boolean): Config => {
+  if (demo) return { ...config, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) };
+  return roundConfig ? lockScoringFields(config, roundConfig) : config;
+};
 
 function newGame(): void {
   endDemo();
@@ -155,6 +166,7 @@ function newGame(): void {
 
 function startRound(demo: boolean): void {
   if (!demo) flushPendingScore();
+  roundConfig = demo ? null : config;
   if (!audio) {
     audio = new CwAudio();
   }
@@ -197,15 +209,16 @@ function startRound(demo: boolean): void {
       d.setReferenceMode(false);
       saveSession();
       const callsign = loadCallsign();
-      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) };
+      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, ...(callsign ? { name: callsign } : {}) };
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
       pendingScore = null;
       if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else { saveHighScores(res.table); submitScore(entry); }
+      else saveHighScores(res.table);
       showOver();
     },
   });
+  paddle.setOptions(paddleOptions());
   const attack = new URLSearchParams(location.search).get('attack');
   if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
   const bonusSoon = new URLSearchParams(location.search).get('bonus');
@@ -257,7 +270,7 @@ function endDemo(): void {
 
 /** Apply a setting while the demo runs, and let the player hear the difference. */
 function changeLive(patch: Partial<Config>): void {
-  config = normalizeConfig({ ...config, ...patch });
+  config = applyConfigPatch(config, patch);
   saveConfig(config);
   applyConfig();
   if ('wpm' in patch || 'sidetone' in patch || 'volume' in patch || 'repeatGap' in patch || 'playback' in patch) {
@@ -303,6 +316,7 @@ function openSettings(): void {
       config,
       theme.id,
       loadCallsign(),
+      roundConfig !== null && engine !== null && !engine.gameOver,
       (next, themeId, callsign) => {
         saveCallsign(callsign);
         config = next;
@@ -332,9 +346,8 @@ function quit(): void {
   saveSession();
   if (engine) {
     const callsign = loadCallsign();
-    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: config.wpm, ...(callsign ? { name: callsign } : {}) };
+    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, ...(callsign ? { name: callsign } : {}) };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
-    submitScore(entry);
   }
   showStart();
 }
@@ -400,7 +413,7 @@ window.addEventListener('keydown', (e) => {
     // Only the player's answers; Tab, Space and Enter stay with the setup controls.
     if ((target instanceof HTMLInputElement && target.type === 'text') || e.ctrlKey && !paddleForCode(e.code)) return;
     if (paddle.key(e, true)) { e.preventDefault(); detected('keys'); return; }
-    if (typeable(e) && !e.repeat && config.mode !== 'send') { e.preventDefault(); answer(e.key); }
+    if (typeable(e) && !e.repeat && activeConfig().mode !== 'send') { e.preventDefault(); answer(e.key); }
     return;
   }
 
@@ -442,7 +455,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!typeable(e) || e.repeat || !audio) return;
   e.preventDefault();
-  if (config.mode === 'send' && !referenceMode) return; // send mode is answered with the paddle
+  if (activeConfig().mode === 'send' && !referenceMode) return; // send mode is answered with the paddle
   answer(e.key);
 });
 
@@ -489,7 +502,7 @@ function frame(now: number): void {
   }
   if (engine) {
     renderer.draw(engine, {
-      config, referenceMode, lastLookup, clock: wall,
+      config: engine.config, referenceMode, lastLookup, clock: wall,
       thrustAge: wall - thrustAt, thrustDir, paused: state === 'paused',
     });
     updateHud();

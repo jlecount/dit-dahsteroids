@@ -5,8 +5,12 @@ import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
 import type { CharStats } from '../training/history';
 import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
+import type { Level, PresetLevel } from '../../shared/scoring/scoring.js';
+import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard', custom: 'Custom' };
+const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
 /** Arcade-style title screen: scores, a blinking prompt, and links. Any key (handled in main) starts. */
 export function splashPanel(scores: HighScore[], onSettings: () => void, onProgress: () => void): HTMLElement {
@@ -34,6 +38,7 @@ export function settingsPanel(
   config: Config,
   themeId: string,
   callsign: string,
+  scoringLocked: boolean,
   onApply: (c: Config, themeId: string, callsign: string) => void,
   onClose: () => void,
 ): HTMLElement {
@@ -45,6 +50,7 @@ export function settingsPanel(
     `<label for="${id}">${label}</label><div><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${v}"><span class="val" id="${id}-v">${v}</span></div>`;
   el.innerHTML = `
     <h2>Settings</h2>
+    ${scoringLocked ? '<p>Changes to mode, characters, CW speed, paddle speed, difficulty and Progressive take effect in your next game.</p>' : ''}
     <div class="grid">
       <label for="mode">Mode</label>
       <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="learning" ${config.mode === 'learning' ? 'selected' : ''}>Learning (see it and hear it)</option></select>
@@ -67,10 +73,14 @@ export function settingsPanel(
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
+      <label for="level">Difficulty</label>
+      <select id="level">${(Object.keys(LEVEL_NAMES) as Level[]).map((l) => `<option value="${l}" ${config.level === l ? 'selected' : ''}>${LEVEL_NAMES[l]}</option>`).join('')}</select>
+      <label for="progressive">Progressive</label>
+      <select id="progressive"><option value="off" ${config.progressive ? '' : 'selected'}>Off</option><option value="on" ${config.progressive ? 'selected' : ''}>On (gets harder every minute)</option></select>
       ${slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed)}
       ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
       ${slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids)}
-      ${slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.1, config.asteroidSize)}
+      ${slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05, config.asteroidSize)}
       <label for="callsign">Callsign</label><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table">
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
     </div>
@@ -85,6 +95,21 @@ export function settingsPanel(
     const p = PRESETS[(e.target as HTMLSelectElement).value];
     if (p) q<HTMLInputElement>('pool').value = p.join('');
   });
+  const setSlider = (id: string, v: number) => {
+    q<HTMLInputElement>(id).value = String(v);
+    q(id + '-v').textContent = String(v);
+  };
+  // Choosing a preset fills in its four values. Setting .value from code fires no 'input' event, so this does not flip the level to Custom.
+  q<HTMLSelectElement>('level').addEventListener('change', (e) => {
+    const level = (e.target as HTMLSelectElement).value as Level;
+    if (level === 'custom') return;
+    const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[level as PresetLevel];
+    for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
+  });
+  // Moving any of the four by hand switches to Custom.
+  for (const id of ARCADE_SLIDERS) {
+    q(id).addEventListener('input', () => { q<HTMLSelectElement>('level').value = 'custom'; });
+  }
   q('apply').addEventListener('click', () => {
     const pool = [...new Set([...q<HTMLInputElement>('pool').value.toUpperCase()].filter(isSupported))];
     if (pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
@@ -96,6 +121,7 @@ export function settingsPanel(
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
+      level: q<HTMLSelectElement>('level').value, progressive: q<HTMLSelectElement>('progressive').value === 'on',
     });
     onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });
