@@ -4,18 +4,13 @@
 // read or write config.
 
 import type { Level } from '../../shared/scoring/scoring.js';
+import { choicePicker, type PickerChoice } from './choicePicker';
 
-export interface DifficultyChoice {
-  level: Level;
-  label: string;
-  subtitle: string;
-}
-
-export const DIFFICULTY_CHOICES: readonly DifficultyChoice[] = [
-  { level: 'easy', label: 'Easy', subtitle: "I'm just learning, go easy." },
-  { level: 'medium', label: 'Medium', subtitle: 'I know some Morse. Keep it steady.' },
-  { level: 'hard', label: 'Hard', subtitle: 'Bring on the asteroid storm.' },
-  { level: 'custom', label: 'Custom', subtitle: 'I want to tailor my own settings.' },
+export const DIFFICULTY_CHOICES: readonly PickerChoice<Level>[] = [
+  { value: 'easy', label: 'Easy', subtitle: "I'm just learning, go easy." },
+  { value: 'medium', label: 'Medium', subtitle: 'I know some Morse. Keep it steady.' },
+  { value: 'hard', label: 'Hard', subtitle: 'Bring on the asteroid storm.' },
+  { value: 'custom', label: 'Custom', subtitle: 'I want to tailor my own settings.' },
 ];
 
 /**
@@ -29,42 +24,12 @@ export function difficultyPicker(
   customPane: HTMLElement,
   onLevel: (level: Level) => void,
 ): HTMLElement {
-  const fieldset = document.createElement('fieldset');
-  fieldset.className = 'difficulty';
-
-  const legend = document.createElement('legend');
-  legend.textContent = 'Difficulty';
-  fieldset.append(legend);
-
-  customPane.classList.add('diff-pane');
-  customPane.hidden = level !== 'custom';
-
-  for (const choice of DIFFICULTY_CHOICES) {
-    const row = document.createElement('label');
-    row.className = 'diff-choice';
-
-    const radio = document.createElement('input');
-    radio.type = 'radio';
-    radio.name = name;
-    radio.value = choice.level;
-    radio.checked = choice.level === level;
-    radio.addEventListener('change', () => {
-      const selected = radio.value as Level;
-      customPane.hidden = selected !== 'custom';
-      onLevel(selected);
-    });
-
-    const label = document.createElement('b');
-    label.textContent = choice.label;
-
-    const subtitle = document.createElement('span');
-    subtitle.className = 'diff-sub';
-    subtitle.textContent = choice.subtitle;
-
-    row.append(radio, label, subtitle);
-    fieldset.append(row);
-    if (choice.level === 'custom') fieldset.append(customPane);
-  }
-
-  return fieldset;
+  return choicePicker({
+    name,
+    legend: 'Difficulty',
+    choices: DIFFICULTY_CHOICES,
+    selected: level,
+    customPane,
+    onSelect: onLevel,
+  });
 }
