@@ -11,6 +11,7 @@ import type { Rng } from '../rng';
 import { range } from '../rng';
 import { render as renderMorse } from '../cw/encoder';
 import { CharacterPool } from '../training/character-pool';
+import { AnswerTally, type LevelRule } from './level-rule';
 import type { Bonus } from './bonus';
 import type { BonusKind } from './bonus';
 import { BONUS_DEFS, BONUS_INTERVAL, nextBonusDelay, pickBonusKind, spawnBonus, updateBonus } from './bonus';
@@ -51,15 +52,55 @@ export type ScoreEvent =
   | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
   | ({ type: 'streak_reset'; t: number } & StreakReset);
 
+/** Weight of the newest character in the draw, until it has NEW_CHARACTER_ANSWERS answers in its level. */
+export const NEW_CHARACTER_WEIGHT = 2;
+export const NEW_CHARACTER_ANSWERS = 10;
+
+/** The settings one level was played under. `startArcade` is the game's start values. */
+export type LevelSettings = Pick<Config, 'mode' | 'pool' | 'wpm' | 'sendWpm' | 'difficulty' | 'progressive' | 'playback'> & { startArcade: ArcadeValues };
+
+/** One level of a finished game. */
+export interface LevelRecord {
+  settings: LevelSettings;
+  /** Game time the level started, in seconds, rounded to milliseconds. */
+  startSeconds: number;
+  /** Game time the level ended, in seconds, rounded to milliseconds. The last level ends at the game's end. */
+  endSeconds: number;
+  /** Points scored during this level. */
+  score: number;
+  /** Score and streak events made during this level, in game order. */
+  events: ScoreEvent[];
+}
+
 /** Everything needed to rescore one finished game under any scoring version. Held in memory; sub-project 2 sends it. */
 export interface GameRecord {
   scoringVersion: string;
-  /** The scoring-relevant settings the game started with (locked for the whole game). */
-  settings: Pick<Config, 'mode' | 'pool' | 'wpm' | 'sendWpm' | 'difficulty' | 'progressive' | 'playback'> & { startArcade: ArcadeValues };
   /** Active play time in seconds, rounded to milliseconds. */
   durationSeconds: number;
   finalScore: number;
-  events: ScoreEvent[];
+  /** The game's levels in order; the first is the level the game started on. */
+  levels: LevelRecord[];
+}
+
+/** A level entered mid-game: its 1-based number, the character it added, and the pool it plays. */
+export interface LevelChange {
+  level: number;
+  newChar: string;
+  pool: readonly string[];
+}
+
+export interface EngineOptions {
+  /** Decides after each correct answer whether to enter the next level. Without it, the game stays on level 1. */
+  levelRule?: LevelRule;
+}
+
+/** Where a level began, kept until the game record is taken. */
+interface LevelStart {
+  settings: LevelSettings;
+  startSeconds: number;
+  startScore: number;
+  /** Index in `scoreEvents` of this level's first event. */
+  firstEventIndex: number;
 }
 
 export interface EngineEvents {
@@ -78,6 +119,8 @@ export interface EngineEvents {
   /** The bonus crossed off-screen uncollected. */
   bonusGone?(b: Bonus): void;
   gameOver?(): void;
+  /** A level rule added a character; the game is now on the new level. */
+  levelUp?(change: LevelChange): void;
 }
 
 export class Engine {
@@ -130,6 +173,15 @@ export class Engine {
   private bonusTimer: number;
   /** Raw answer facts per asteroid and bonus, on the audio clock. */
   private readonly answers: AnswerFactsTracker;
+  /** One entry per level played, in order; the last entry is the current level. */
+  private readonly levelStarts: LevelStart[];
+  private readonly levelRule: LevelRule | undefined;
+  /** Answers to the current level's asteroids. */
+  private tally = new AnswerTally();
+  /** Asteroids of the current level that were answered wrongly. */
+  private readonly wrongAsteroidIds = new Set<number>();
+  /** The character drawn at NEW_CHARACTER_WEIGHT until it has NEW_CHARACTER_ANSWERS answers; null otherwise. */
+  private weightedNewChar: string | null = null;
 
   constructor(
     config: Config,
@@ -137,10 +189,13 @@ export class Engine {
     private readonly rng: Rng,
     clock: Clock,
     private readonly events: EngineEvents = {},
+    options: EngineOptions = {},
   ) {
     this.answers = new AnswerFactsTracker(clock);
     this.config = config;
     this.startArcade = arcadeValuesOf(config);
+    this.levelRule = options.levelRule;
+    this.levelStarts = [this.startLevel()];
     this.world = world;
     this.pool = new CharacterPool(config.pool);
     this.ship = createShip(rng, world.width / 2, world.height / 2);
@@ -160,7 +215,15 @@ export class Engine {
   setConfig(config: Config): void {
     this.config = config;
     this.startArcade = arcadeValuesOf(config);
-    this.pool = new CharacterPool(config.pool);
+    if (!this.pool.sameMembers(config.pool)) {
+      this.pool = new CharacterPool(config.pool);
+      this.weightedNewChar = null;
+    }
+  }
+
+  /** The 1-based number of the level being played. */
+  get level(): number {
+    return this.levelStarts.length;
   }
 
   /** Arcade values in effect right now: the configured ones, or the Progressive curve at this.time. */
@@ -185,17 +248,76 @@ export class Engine {
 
   /** A snapshot of this game for rescoring. Later play does not change a record already taken. */
   gameRecord(): GameRecord {
-    const c = this.config;
+    const levels = this.levelStarts.map((start, i): LevelRecord => {
+      const next = this.levelStarts[i + 1];
+      return {
+        settings: start.settings,
+        startSeconds: start.startSeconds,
+        endSeconds: next ? next.startSeconds : this.eventTime(),
+        score: (next ? next.startScore : this.score) - start.startScore,
+        events: this.scoreEvents.slice(start.firstEventIndex, next?.firstEventIndex),
+      };
+    });
     return structuredClone({
       scoringVersion: this.scoringVersionId,
-      settings: {
-        mode: c.mode, pool: c.pool, wpm: c.wpm, sendWpm: c.sendWpm, difficulty: c.difficulty, progressive: c.progressive,
-        playback: c.playback, startArcade: this.startArcade,
-      },
       durationSeconds: this.eventTime(),
       finalScore: this.score,
-      events: this.scoreEvents,
+      levels,
     });
+  }
+
+  /** Where a level starts now, with the settings it is played under. */
+  private startLevel(): LevelStart {
+    const c = this.config;
+    return {
+      settings: {
+        mode: c.mode, pool: [...c.pool], wpm: c.wpm, sendWpm: c.sendWpm, difficulty: c.difficulty, progressive: c.progressive,
+        playback: c.playback, startArcade: { ...this.startArcade },
+      },
+      startSeconds: this.eventTime(),
+      startScore: this.score,
+      firstEventIndex: this.scoreEvents.length,
+    };
+  }
+
+  /** Asks the level rule about the next level, after a correct answer. */
+  private offerLevelChange(): void {
+    if (!this.levelRule) return;
+    const current = this.levelStarts[this.levelStarts.length - 1]!;
+    const next = this.levelRule.nextPool(this.config.pool, this.tally, this.eventTime() - current.startSeconds);
+    if (next !== null) this.enterLevel(next);
+  }
+
+  /** Starts the next level with `nextPool`, which must be the current pool plus exactly one character. */
+  private enterLevel(nextPool: string[]): void {
+    const current = this.config.pool;
+    const added = nextPool.filter((c) => !current.includes(c));
+    const removed = current.filter((c) => !nextPool.includes(c));
+    if (nextPool.length !== current.length + 1 || added.length !== 1 || removed.length !== 0) {
+      throw new Error(`A level must add exactly one character: [${current.join(', ')}] -> [${nextPool.join(', ')}]`);
+    }
+    const newChar = added[0]!;
+    this.config = { ...this.config, pool: [...nextPool] };
+    this.tally = new AnswerTally();
+    this.wrongAsteroidIds.clear();
+    this.weightedNewChar = newChar;
+    this.pool = new CharacterPool(nextPool, { [newChar]: NEW_CHARACTER_WEIGHT });
+    this.levelStarts.push(this.startLevel());
+    this.events.levelUp?.({ level: this.level, newChar, pool: [...nextPool] });
+  }
+
+  /**
+   * Counts an asteroid's answer in the level tally. Only the first answer to each asteroid
+   * counts: a wrong first answer is recorded as wrong, a correct one only if no wrong answer came before.
+   */
+  private tallyAnswer(a: Asteroid, correct: boolean): void {
+    if (this.wrongAsteroidIds.has(a.id)) return;
+    if (!correct) this.wrongAsteroidIds.add(a.id);
+    this.tally.record(a.char, correct);
+    if (this.weightedNewChar !== null && this.tally.answers(this.weightedNewChar) >= NEW_CHARACTER_ANSWERS) {
+      this.weightedNewChar = null;
+      this.pool = new CharacterPool(this.config.pool);
+    }
   }
 
   get selected(): Asteroid | null {
@@ -352,6 +474,7 @@ export class Engine {
     }
     if (ch.toUpperCase() !== target.char) {
       target.hit = WRONG_FLASH_SECONDS;
+      this.tallyAnswer(target, false);
       this.answers.wrong({ kind: 'asteroid', id: target.id }, ch);
       this.recordStreakReset({ reason: 'wrong', asteroidId: target.id, typed: ch.toUpperCase() });
       this.lastWrong = { char: ch.toUpperCase(), at: this.time };
@@ -362,7 +485,9 @@ export class Engine {
       this.events.wrong?.(target);
       return 'wrong';
     }
+    this.tallyAnswer(target, true);
     this.destroy(target);
+    this.offerLevelChange();
     return 'correct';
   }
 

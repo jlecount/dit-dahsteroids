@@ -9,6 +9,9 @@ import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
 import { orderByThreat, stepSelection, timeToImpact } from '../src/game/targeting';
 import { seeded } from '../src/rng';
 import { TrainingLog } from '../src/training/log';
+import type { LevelChange, ScoreEvent } from '../src/game/engine';
+import type { LevelRule } from '../src/game/level-rule';
+import { awardPoints, getScoringVersion } from '../shared/scoring/scoring.js';
 
 const W = { width: 1000, height: 600 };
 const ast = (id: number, x: number, y: number, vx = 0, vy = 0, char = 'K'): Asteroid => ({
@@ -493,14 +496,19 @@ describe('game record', () => {
     e.submit('k');
     expect(e.gameRecord()).toEqual({
       scoringVersion: 'v1',
-      settings: {
-        mode: 'receive', pool: ['K', 'M'], wpm: 15, sendWpm: DEFAULT_CONFIG.sendWpm, difficulty: 'hard', progressive: true,
-        playback: DEFAULT_CONFIG.playback,
-        startArcade: { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 },
-      },
       durationSeconds: 61.235,
       finalScore: e.score,
-      events: e.scoreEvents,
+      levels: [{
+        settings: {
+          mode: 'receive', pool: ['K', 'M'], wpm: 15, sendWpm: DEFAULT_CONFIG.sendWpm, difficulty: 'hard', progressive: true,
+          playback: DEFAULT_CONFIG.playback,
+          startArcade: { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 },
+        },
+        startSeconds: 0,
+        endSeconds: 61.235,
+        score: e.score,
+        events: e.scoreEvents,
+      }],
     });
   });
 
@@ -510,8 +518,164 @@ describe('game record', () => {
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
     e.submit('k');
-    expect(record.events).toEqual([]);
+    expect(record.levels[0]!.events).toEqual([]);
     expect(record.finalScore).toBe(0);
+  });
+});
+
+describe('levels', () => {
+  const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
+  /** A rule that records what it was shown and adds 'R' once `ready` is set. */
+  const stubRule = () => {
+    const s = { ready: false, seen: [] as { k: number; kAcc: number; secs: number }[] };
+    const rule: LevelRule = {
+      nextPool: (pool, t, secs) => {
+        s.seen.push({ k: t.answers('K'), kAcc: t.recentAccuracy('K', 10), secs });
+        return s.ready ? [...pool, 'R'] : null;
+      },
+    };
+    return { s, rule };
+  };
+  const kill = (e: Engine, id: number, ch: string) => {
+    e.asteroids = [ast(id, 800, 300, 0, 0, ch)];
+    e.selectNearest();
+    e.submit(ch);
+  };
+  const miss = (e: Engine, id: number, ch: string, typed: string) => {
+    e.asteroids = [ast(id, 800, 300, 0, 0, ch)];
+    e.selectNearest();
+    e.submit(typed);
+  };
+  /** Spawns one asteroid per update for `updates` updates and returns the characters drawn. */
+  const drawChars = (e: Engine, updates: number): string[] => {
+    const chars: string[] = [];
+    for (let i = 0; i < updates; i++) {
+      e.update(0.6);
+      for (const a of e.asteroids) chars.push(a.char);
+      e.asteroids = [];
+    }
+    return chars;
+  };
+  const shareOf = (chars: string[], ch: string) => chars.filter((c) => c === ch).length / chars.length;
+
+  it('counts an asteroid once, correct only if the first answer was right', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    miss(e, 1, 'K', 'm');
+    kill(e, 1, 'K');
+    expect(s.seen.at(-1)).toMatchObject({ k: 1, kAcc: 0 });
+  });
+
+  it('counts a wrong answer even if that asteroid is never destroyed', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    miss(e, 1, 'K', 'm');
+    kill(e, 2, 'K');
+    expect(s.seen.at(-1)).toMatchObject({ k: 2, kAcc: 0.5 });
+  });
+
+  it('does not count bonus claims', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    e.bonus = { id: 1, kind: 'cherries', char: 'K', x: 100, y: 100, dir: 1, age: 1, duration: 8, plays: [0], points: 200, played: 1 };
+    expect(e.claimBonus('k')).toBe(true);
+    kill(e, 2, 'K');
+    expect(s.seen.at(-1)!.k).toBe(1);
+  });
+
+  it('asks the rule only after a correct answer, with the time spent in the level', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    e.time = 50;
+    miss(e, 1, 'K', 'm');
+    expect(s.seen).toHaveLength(0);
+    kill(e, 1, 'K');
+    expect(s.seen.at(-1)!.secs).toBe(50);
+  });
+
+  it('starts the next level with the extra character and keeps score, lives and streak', () => {
+    const { s, rule } = stubRule();
+    s.ready = true;
+    const changes: LevelChange[] = [];
+    const e = new Engine(cfg, W, seeded(3), manualClock(), { levelUp: (c) => changes.push(c) }, { levelRule: rule });
+    kill(e, 1, 'K');
+    expect(changes).toEqual([{ level: 2, newChar: 'R', pool: ['K', 'M', 'R'] }]);
+    expect(e.level).toBe(2);
+    expect(e.config.pool).toEqual(['K', 'M', 'R']);
+    expect(e.score).toBe(100);
+    expect(e.streak).toBe(1);
+    expect(e.lives).toBe(3);
+  });
+
+  it('rejects a rule pool that is not the current pool plus exactly one character', () => {
+    const rule: LevelRule = { nextPool: () => ['K', 'R'] };
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    expect(() => kill(e, 1, 'K')).toThrow();
+  });
+
+  it('scores level 2 with the larger pool', () => {
+    const { s, rule } = stubRule();
+    s.ready = true;
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    kill(e, 1, 'K');
+    s.ready = false;
+    kill(e, 2, 'K');
+    const ev = e.scoreEvents.at(-1) as Extract<ScoreEvent, { type: 'kill' }>;
+    expect(ev.points).toBe(awardPoints(getScoringVersion('v1'), { base: 100, streak: ev.streak, charCount: 3, wpm: cfg.wpm, arcade: ev.arcade }));
+  });
+
+  it('records each level with its own settings, span, subtotal and events', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    e.time = 10;
+    kill(e, 1, 'K');
+    e.time = 200;
+    s.ready = true;
+    kill(e, 2, 'K');
+    s.ready = false;
+    e.time = 210;
+    kill(e, 3, 'K');
+    const record = e.gameRecord();
+    expect(record.levels).toHaveLength(2);
+    expect(record.levels[0]!.endSeconds).toBe(200);
+    expect(record.levels[1]!.startSeconds).toBe(200);
+    expect(record.levels[1]!.settings.pool).toEqual(['K', 'M', 'R']);
+    expect(record.levels[0]!.score + record.levels[1]!.score).toBe(record.finalScore);
+    expect(record.levels[0]!.events.length + record.levels[1]!.events.length).toBe(e.scoreEvents.length);
+  });
+
+  it('never changes level without a rule', () => {
+    const e = new Engine(cfg, W, seeded(3), manualClock());
+    for (let i = 1; i <= 20; i++) kill(e, i, 'K');
+    expect(e.level).toBe(1);
+    expect(e.gameRecord().levels).toHaveLength(1);
+  });
+
+  it('draws the new character twice as often until it has 10 answers', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine({ ...cfg, spawnInterval: 0.5, maxAsteroids: 20 }, W, seeded(11), manualClock(), {}, { levelRule: rule });
+    s.ready = true;
+    kill(e, 1, 'K');
+    s.ready = false;
+    const first = drawChars(e, 3000);
+    expect(shareOf(first, 'R')).toBeGreaterThan(0.46);
+    expect(shareOf(first, 'R')).toBeLessThan(0.54);
+    for (let i = 0; i < 10; i++) kill(e, 100 + i, 'R');
+    const second = drawChars(e, 3000);
+    expect(shareOf(second, 'R')).toBeGreaterThan(1 / 3 - 0.04);
+    expect(shareOf(second, 'R')).toBeLessThan(1 / 3 + 0.04);
+  });
+
+  it('keeps the weighted draw when setConfig names the same characters', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine({ ...cfg, spawnInterval: 0.5, maxAsteroids: 20 }, W, seeded(11), manualClock(), {}, { levelRule: rule });
+    s.ready = true;
+    kill(e, 1, 'K');
+    s.ready = false;
+    e.setConfig({ ...e.config, pool: ['R', 'K', 'M'] });
+    const chars = drawChars(e, 3000);
+    expect(shareOf(chars, 'R')).toBeGreaterThan(0.46);
+    expect(shareOf(chars, 'R')).toBeLessThan(0.54);
   });
 });
 
