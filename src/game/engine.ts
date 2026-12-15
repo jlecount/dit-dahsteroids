@@ -51,6 +51,17 @@ export type ScoreEvent =
   | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
   | ({ type: 'streak_reset'; t: number } & StreakReset);
 
+/** Everything needed to rescore one finished game under any scoring version. Held in memory; sub-project 2 sends it. */
+export interface GameRecord {
+  scoringVersion: string;
+  /** The scoring-relevant settings the game started with (locked for the whole game). */
+  settings: Pick<Config, 'mode' | 'pool' | 'wpm' | 'sendWpm' | 'level' | 'progressive' | 'playback'> & { startArcade: ArcadeValues };
+  /** Active play time in seconds, rounded to milliseconds. */
+  durationSeconds: number;
+  finalScore: number;
+  events: ScoreEvent[];
+}
+
 export interface EngineEvents {
   /** Selection changed (id null = nothing selected). */
   selected?(a: Asteroid | null): void;
@@ -170,6 +181,21 @@ export class Engine {
   /** The player looked a character up in the reference chart. */
   noteLookup(char: string): void {
     if (this.selectedId !== null) this.answers.lookedUp({ kind: 'asteroid', id: this.selectedId }, char);
+  }
+
+  /** A snapshot of this game for rescoring. Later play does not change a record already taken. */
+  gameRecord(): GameRecord {
+    const c = this.config;
+    return structuredClone({
+      scoringVersion: this.scoringVersionId,
+      settings: {
+        mode: c.mode, pool: c.pool, wpm: c.wpm, sendWpm: c.sendWpm, level: c.level, progressive: c.progressive,
+        playback: c.playback, startArcade: this.startArcade,
+      },
+      durationSeconds: this.eventTime(),
+      finalScore: this.score,
+      events: this.scoreEvents,
+    });
   }
 
   get selected(): Asteroid | null {
