@@ -1,6 +1,8 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { DIGITS, LETTERS, isSupported } from './cw/alphabet';
+import type { ArcadeValues, Level, PresetLevel } from '../shared/scoring/scoring.js';
+import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 export type GameMode = 'receive' | 'learning' | 'send';
 export type { KeyerMode, PaddleDevice };
@@ -50,6 +52,10 @@ export interface Config {
   maxAsteroids: number;
   /** Multiplier on asteroid radius. */
   asteroidSize: number;
+  /** Difficulty level. A preset fixes the four arcade values above; Custom leaves them free. */
+  level: Level;
+  /** Arcade values rise with active play time (see progression in the scoring module). */
+  progressive: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -73,6 +79,8 @@ export const DEFAULT_CONFIG: Config = {
   spawnInterval: 3,
   maxAsteroids: 5,
   asteroidSize: 1,
+  level: 'medium',
+  progressive: false,
 };
 
 export const PRESETS: Record<string, string[]> = {
@@ -85,6 +93,24 @@ export const PRESETS: Record<string, string[]> = {
 const clamp = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 
+const PRESET_LEVELS: readonly PresetLevel[] = ['easy', 'medium', 'hard'];
+const isPresetLevel = (v: unknown): v is PresetLevel => PRESET_LEVELS.includes(v as PresetLevel);
+const levelPresets = () => getScoringVersion(CURRENT_SCORING_VERSION).presets;
+const ARCADE_KEYS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
+const sameArcade = (a: ArcadeValues, b: ArcadeValues): boolean => ARCADE_KEYS.every((k) => a[k] === b[k]);
+
+/** The four values that define arcade difficulty. */
+export function arcadeValuesOf(c: ArcadeValues): ArcadeValues {
+  return { asteroidSpeed: c.asteroidSpeed, spawnInterval: c.spawnInterval, maxAsteroids: c.maxAsteroids, asteroidSize: c.asteroidSize };
+}
+
+/** Level for loaded data (Call 3 in the plan). */
+function resolveLevel(raw: unknown, arcade: ArcadeValues): Level {
+  if (raw === 'custom') return 'custom';
+  if (isPresetLevel(raw)) return sameArcade(levelPresets()[raw], arcade) ? raw : 'custom';
+  return PRESET_LEVELS.find((l) => sameArcade(levelPresets()[l], arcade)) ?? 'custom';
+}
+
 /** Merge untrusted data (e.g. from LocalStorage) over the defaults. */
 export function normalizeConfig(raw: unknown): Config {
   const d = DEFAULT_CONFIG;
@@ -95,7 +121,7 @@ export function normalizeConfig(raw: unknown): Config {
         .filter(isSupported)
     : [];
 
-  return {
+  const base: Omit<Config, 'level' | 'progressive'> = {
     mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
@@ -116,6 +142,41 @@ export function normalizeConfig(raw: unknown): Config {
     spawnInterval: clamp(r.spawnInterval, 0.5, 20, d.spawnInterval),
     maxAsteroids: Math.round(clamp(r.maxAsteroids, 1, 20, d.maxAsteroids)),
     asteroidSize: clamp(r.asteroidSize, 0.5, 2, d.asteroidSize),
+  };
+
+  return {
+    ...base,
+    level: resolveLevel(r.level, base),
+    progressive: typeof r.progressive === 'boolean' ? r.progressive : d.progressive,
+  };
+}
+
+/**
+ * Apply a settings change the way the UI means it: choosing a preset level fills in its four
+ * arcade values (the preset wins over arcade values in the same patch); changing any arcade
+ * value without choosing a level switches to Custom. The result is normalized.
+ */
+export function applyConfigPatch(config: Config, patch: Partial<Config>): Config {
+  const merged: Config = { ...config, ...patch };
+  if (isPresetLevel(patch.level)) Object.assign(merged, levelPresets()[patch.level]);
+  else if (patch.level === undefined && ARCADE_KEYS.some((k) => k in patch)) merged.level = 'custom';
+  return normalizeConfig(merged);
+}
+
+/**
+ * During a scored game, the settings that change the score keep the values the game started
+ * with. Everything else (volume, tone, playback, paddle device, ...) follows the live settings.
+ */
+export function lockScoringFields(live: Config, started: Config): Config {
+  return {
+    ...live,
+    mode: started.mode,
+    pool: [...started.pool],
+    wpm: started.wpm,
+    sendWpm: started.sendWpm,
+    level: started.level,
+    progressive: started.progressive,
+    ...arcadeValuesOf(started),
   };
 }
 
