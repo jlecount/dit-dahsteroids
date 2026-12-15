@@ -7,7 +7,7 @@ import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../
 import type { Level, PresetLevel } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { difficultyPicker } from './difficulty';
-import { charactersPicker } from './characters';
+import { CHARACTER_CHOICES, characterSetFor, charactersPicker } from './characters';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
@@ -280,6 +280,9 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     return [lab, wrap];
   };
 
+  /** The pool the characters picker last reported; may be empty while the Custom box is cleared. */
+  let draftPool: string[] = h.config().pool;
+
   const steps: Step[] = [
     {
       id: 'callsign', title: 'Welcome, operator',
@@ -338,6 +341,25 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
         ];
         pane.append(...arcade.flatMap((c) => controlRow(c, 'ob-arcade-' + c.id, s)));
         return difficultyPicker('ob-level', h.config().level, pane, (l) => { h.onChange({ level: l }); render(); });
+      },
+    },
+    {
+      id: 'characters',
+      title: 'What characters do you want to play with?',
+      blurb: 'You can change these any time in Settings.',
+      note: 'Working with more characters earns you a higher score.',
+      legend: () => `Here’s the game with ${CHARACTER_CHOICES.find((c) => c.value === characterSetFor(h.config().pool))!.label}`,
+      controls: () => [],
+      canAdvance: () => draftPool.length > 0,
+      // The picker does not re-render this step on change, so focus stays in the Custom box while typing.
+      body: (s) => {
+        draftPool = [...h.config().pool];
+        return charactersPicker('ob-chars', h.config().pool, (p) => {
+          draftPool = p;
+          if (p.length > 0) h.onChange({ pool: p });
+          h.onLegend(s.legend?.() ?? '');
+          syncNext();
+        });
       },
     },
     {
