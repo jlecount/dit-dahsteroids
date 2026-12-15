@@ -1,5 +1,5 @@
-// Owns the Koch character order and the Koch pool of a given length. Imports no config
-// module, so config can depend on this module.
+// Owns the Koch character order, the Koch pool of a given length, and the Koch level rule
+// with its thresholds. Imports no config module, so config can depend on this module.
 
 import type { LevelRule } from '../game/level-rule';
 
@@ -11,6 +11,9 @@ export const KOCH_MAX_LENGTH = 40;
 
 /** The first `length` characters of KOCH_ORDER. */
 export function kochPool(length: number): string[] {
+  if (!Number.isInteger(length) || length < KOCH_MIN_LENGTH || length > KOCH_MAX_LENGTH) {
+    throw new Error(`length must be an integer in ${KOCH_MIN_LENGTH}..${KOCH_MAX_LENGTH}, got ${length}`);
+  }
   return KOCH_ORDER.slice(0, length);
 }
 
@@ -27,7 +30,7 @@ export interface KochThresholds {
   minAccuracy: number;
 }
 
-export const KOCH_THRESHOLDS: KochThresholds = { minSeconds: 180, minAnswers: 10, minAccuracy: 0.9 };
+export const KOCH_THRESHOLDS: Readonly<KochThresholds> = Object.freeze({ minSeconds: 180, minAnswers: 10, minAccuracy: 0.9 });
 
 /** Appends the first KOCH_ORDER character missing from the pool once every pool character meets the thresholds. */
 export function kochLevelRule(thresholds: KochThresholds = KOCH_THRESHOLDS): LevelRule {

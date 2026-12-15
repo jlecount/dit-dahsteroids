@@ -13,7 +13,7 @@ describe('config: difficulty on load (Call 3)', () => {
     expect(c.progressive).toBe(false);
   });
 
-  it('derives the difficulty for a config saved before levels existed', () => {
+  it('derives the difficulty for a config saved before difficulties existed', () => {
     expect(normalizeConfig(EASY_VALUES).difficulty).toBe('easy');
     expect(normalizeConfig({ ...EASY_VALUES, asteroidSpeed: 40 }).difficulty).toBe('custom');
   });

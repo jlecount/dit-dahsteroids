@@ -340,7 +340,7 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
           range('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05),
         ];
         pane.append(...arcade.flatMap((c) => controlRow(c, 'ob-arcade-' + c.id, s)));
-        return difficultyPicker('ob-difficulty', h.config().difficulty, pane, (l) => { h.onChange({ difficulty: l }); render(); });
+        return difficultyPicker('ob-difficulty', h.config().difficulty, pane, (chosen) => { h.onChange({ difficulty: chosen }); render(); });
       },
     },
     {

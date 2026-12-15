@@ -104,7 +104,7 @@ describe('scoring v1: progression', () => {
     );
   });
 
-  it('all levels converge on x3.69 by minute 40', () => {
+  it('all difficulties converge on x3.69 by minute 40', () => {
     for (const start of [EASY, MEDIUM, HARD]) expect(am(atMinute(start, 40))).toBeCloseTo(3.69, 2);
   });
 

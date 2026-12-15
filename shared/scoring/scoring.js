@@ -22,7 +22,7 @@ const v1 = Object.freeze({
     medium: Object.freeze({ asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 }),
     hard: Object.freeze({ asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 }),
   }),
-  // Progressive mode: values change once per active minute, starting from the level's values.
+  // Progressive mode: values change once per active minute, starting from the difficulty's values.
   // Each limit only stops growth; it never moves a start value toward easier (Call 7).
   progression(start, activeSeconds) {
     if (!Number.isFinite(activeSeconds) || activeSeconds < 0) {

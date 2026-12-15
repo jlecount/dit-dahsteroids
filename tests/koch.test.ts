@@ -20,6 +20,17 @@ describe('kochPool', () => {
   it('takes the first n characters', () => {
     expect(kochPool(4)).toEqual(['K', 'M', 'R', 'S']);
   });
+
+  it('accepts the lengths at both ends of the range', () => {
+    expect(kochPool(KOCH_MIN_LENGTH)).toHaveLength(2);
+    expect(kochPool(KOCH_MAX_LENGTH)).toHaveLength(40);
+  });
+
+  it('throws for a length outside KOCH_MIN_LENGTH..KOCH_MAX_LENGTH or not an integer', () => {
+    for (const length of [0, 1, 41, -3, 2.5, NaN, Infinity]) {
+      expect(() => kochPool(length)).toThrow(/length/);
+    }
+  });
 });
 
 describe('isKochPool', () => {

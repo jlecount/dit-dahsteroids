@@ -22,6 +22,9 @@ export class AnswerTally {
 
   /** Fraction correct over the last `window` answers for `char`; 0 when there are none. */
   recentAccuracy(char: string, window: number): number {
+    if (!Number.isInteger(window) || window < 1) {
+      throw new Error(`window must be a positive integer, got ${window}`);
+    }
     const results = this.results.get(char) ?? [];
     const recent = results.slice(-window);
     if (recent.length === 0) return 0;
