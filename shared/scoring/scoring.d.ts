@@ -25,6 +25,9 @@ export interface ScoringMultipliers {
 export interface ScoringVersion {
   readonly id: string;
   readonly multipliers: ScoringMultipliers;
+  readonly presets: Readonly<Record<PresetLevel, Readonly<ArcadeValues>>>;
+  /** Arcade values at `activeSeconds` of play in Progressive mode. Throws on negative or non-finite time. */
+  progression(start: ArcadeValues, activeSeconds: number): ArcadeValues;
 }
 
 export interface AwardInput {

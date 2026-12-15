@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CURRENT_SCORING_VERSION,
+  arcadeMultiplier,
   awardPoints,
   getScoringVersion,
   streakMultiplier,
@@ -60,5 +61,73 @@ describe('scoring versions', () => {
   it('throws on an unknown version id', () => {
     expect(() => getScoringVersion('v9')).toThrow(/Unknown scoring version/);
     expect(() => getScoringVersion('toString')).toThrow(/Unknown scoring version/);
+  });
+});
+
+const am = (a: ArcadeValues) => arcadeMultiplier(v, a);
+const atMinute = (start: ArcadeValues, minute: number) => v.progression(start, minute * 60);
+
+describe('scoring v1: presets', () => {
+  it('holds the spec preset values', () => {
+    expect(v.presets.easy).toEqual(EASY);
+    expect(v.presets.medium).toEqual(MEDIUM);
+    expect(v.presets.hard).toEqual(HARD);
+  });
+
+  it('arcade multiplier per preset: Easy x0.55, Medium x1.00, Hard x1.86', () => {
+    expect(am(v.presets.easy)).toBeCloseTo(0.55, 2);
+    expect(am(v.presets.medium)).toBeCloseTo(1, 2);
+    expect(am(v.presets.hard)).toBeCloseTo(1.86, 2);
+  });
+});
+
+describe('scoring v1: progression', () => {
+  it('minute 0 returns the start values', () => {
+    for (const start of [EASY, MEDIUM, HARD]) expect(v.progression(start, 0)).toEqual(start);
+  });
+
+  it('minute 5 values (speed, interval, max, size)', () => {
+    expect(atMinute(EASY, 5)).toEqual({ asteroidSpeed: 46.84, spawnInterval: 3.67, maxAsteroids: 5, asteroidSize: 1.07 });
+    expect(atMinute(MEDIUM, 5)).toEqual({ asteroidSpeed: 73.6, spawnInterval: 2.2, maxAsteroids: 7, asteroidSize: 0.86 });
+    expect(atMinute(HARD, 5)).toEqual({ asteroidSpeed: 113.75, spawnInterval: 1.1, maxAsteroids: 10, asteroidSize: 0.69 });
+  });
+
+  it('arcade multiplier by minute matches the spec table (Easy minute 10 is 1.29, see Call 6)', () => {
+    expect([0, 5, 10, 20].map((n) => am(atMinute(MEDIUM, n)))).toEqual(
+      [1, 1.47, 2.16, 3.62].map((x) => expect.closeTo(x, 2)),
+    );
+    expect([0, 5, 10, 20].map((n) => am(atMinute(EASY, n)))).toEqual(
+      [0.55, 0.85, 1.29, 2.59].map((x) => expect.closeTo(x, 2)),
+    );
+    expect([0, 5, 10, 20].map((n) => am(atMinute(HARD, n)))).toEqual(
+      [1.86, 2.65, 3.68, 3.69].map((x) => expect.closeTo(x, 2)),
+    );
+  });
+
+  it('all levels converge on x3.69 by minute 40', () => {
+    for (const start of [EASY, MEDIUM, HARD]) expect(am(atMinute(start, 40))).toBeCloseTo(3.69, 2);
+  });
+
+  it('limits hold for very long games', () => {
+    for (const start of [EASY, MEDIUM, HARD]) {
+      expect(v.progression(start, 1e6)).toEqual({ asteroidSpeed: 150, spawnInterval: 0.8, maxAsteroids: 12, asteroidSize: 0.6 });
+    }
+  });
+
+  it('a limit never makes a Custom start easier (Call 7)', () => {
+    const beyond: ArcadeValues = { asteroidSpeed: 200, spawnInterval: 0.5, maxAsteroids: 15, asteroidSize: 0.5 };
+    expect(atMinute(beyond, 10)).toEqual(beyond);
+  });
+
+  it('changes exactly at the minute boundary', () => {
+    expect(v.progression(MEDIUM, 59.999)).toEqual(v.progression(MEDIUM, 0));
+    expect(v.progression(MEDIUM, 60)).toEqual(v.progression(MEDIUM, 61));
+    expect(v.progression(MEDIUM, 60)).not.toEqual(v.progression(MEDIUM, 0));
+  });
+
+  it('throws on negative or non-finite time', () => {
+    expect(() => v.progression(MEDIUM, -1)).toThrow(/activeSeconds/);
+    expect(() => v.progression(MEDIUM, Number.NaN)).toThrow(/activeSeconds/);
+    expect(() => v.progression(MEDIUM, Number.POSITIVE_INFINITY)).toThrow(/activeSeconds/);
   });
 });

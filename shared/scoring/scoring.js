@@ -3,6 +3,8 @@
 // This file imports nothing so it loads unchanged in the browser bundle and in Node.
 // To change a rule, add a new version (v2, ...) to VERSIONS; never edit a published version.
 
+const round2 = (x) => Math.round(x * 100) / 100;
+
 const v1 = Object.freeze({
   id: 'v1',
   multipliers: Object.freeze({
@@ -15,6 +17,25 @@ const v1 = Object.freeze({
     // The streak counts the current kill: 1 = first kill in a row = x1.0. Streak 0 is treated as 1.
     streak: (streak) => Math.min(5, 1 + 0.1 * (Math.max(1, streak) - 1)),
   }),
+  presets: Object.freeze({
+    easy: Object.freeze({ asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 }),
+    medium: Object.freeze({ asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 }),
+    hard: Object.freeze({ asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 }),
+  }),
+  // Progressive mode: values change once per active minute, starting from the level's values.
+  // Each limit only stops growth; it never moves a start value toward easier (Call 7).
+  progression(start, activeSeconds) {
+    if (!Number.isFinite(activeSeconds) || activeSeconds < 0) {
+      throw new Error(`activeSeconds must be a finite number >= 0, got ${activeSeconds}`);
+    }
+    const n = Math.floor(activeSeconds / 60);
+    return {
+      asteroidSpeed: round2(Math.max(start.asteroidSpeed, Math.min(150, start.asteroidSpeed * 1.06 ** n))),
+      spawnInterval: round2(Math.min(start.spawnInterval, Math.max(0.8, start.spawnInterval * 0.94 ** n))),
+      maxAsteroids: Math.max(start.maxAsteroids, Math.min(12, start.maxAsteroids + Math.floor(n / 2))),
+      asteroidSize: round2(Math.min(start.asteroidSize, Math.max(0.6, start.asteroidSize * 0.97 ** n))),
+    };
+  },
 });
 
 const VERSIONS = Object.freeze({ v1 });
