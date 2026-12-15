@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, lockScoringFields, normalizeConfig } from '../src/config';
+import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, lockScoringFields, normalizeConfig, parseConfig, serializeConfig } from '../src/config';
 
 const EASY_VALUES = { asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 };
 const HARD_VALUES = { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 };
@@ -113,5 +113,12 @@ describe('config: kochLength', () => {
     expect(normalizeConfig({ kochLength: 99 }).kochLength).toBe(40);
     expect(normalizeConfig({ kochLength: 5.6 }).kochLength).toBe(6);
     expect(normalizeConfig({ kochLength: 'x' }).kochLength).toBe(2);
+  });
+});
+
+describe('config: kochLength persistence', () => {
+  it('keeps a stored kochLength across serialize and parse', () => {
+    const saved = normalizeConfig({ kochLength: 7 });
+    expect(parseConfig(serializeConfig(saved)).kochLength).toBe(7);
   });
 });

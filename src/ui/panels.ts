@@ -113,7 +113,7 @@ export function settingsPanel(
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
       wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
       sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleDevice: q<HTMLSelectElement>('device').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
-      maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
+      maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits, kochLength: config.kochLength,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
       difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
