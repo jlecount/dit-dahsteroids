@@ -104,3 +104,14 @@ describe('config: lockScoringFields', () => {
     expect(c.volume).toBe(0.1);
   });
 });
+
+describe('config: kochLength', () => {
+  it('defaults to 2 and is clamped to 2..40 and rounded', () => {
+    expect(DEFAULT_CONFIG.kochLength).toBe(2);
+    expect(normalizeConfig({}).kochLength).toBe(2);
+    expect(normalizeConfig({ kochLength: 1 }).kochLength).toBe(2);
+    expect(normalizeConfig({ kochLength: 99 }).kochLength).toBe(40);
+    expect(normalizeConfig({ kochLength: 5.6 }).kochLength).toBe(6);
+    expect(normalizeConfig({ kochLength: 'x' }).kochLength).toBe(2);
+  });
+});

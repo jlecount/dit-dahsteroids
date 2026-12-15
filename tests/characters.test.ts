@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CHARACTER_CHOICES, CHARACTER_POOLS, characterSetFor, cleanPool } from '../src/ui/characters';
+import { CHARACTER_POOLS, characterChoices, characterSetFor, cleanPool, presetPool } from '../src/ui/characters';
 import { DIGITS, LETTERS } from '../src/cw/alphabet';
 
 describe('character choices', () => {
-  it('lists the five choices in order with details and subtitles', () => {
-    expect(CHARACTER_CHOICES).toEqual([
-      { value: 'koch', label: 'Koch course', detail: 'K M', subtitle: 'Two characters to start learning by ear.' },
+  it('shows the current Koch characters on the Koch choice', () => {
+    expect(characterChoices(4)[0]).toEqual({ value: 'koch', label: 'Koch course', detail: 'K M R S', subtitle: 'Starts with two; adds one as you learn them.' });
+  });
+
+  it('lists the other choices in order with details and subtitles', () => {
+    expect(characterChoices(2).slice(1)).toEqual([
       { value: 'letters', label: 'Letters', detail: 'A–Z' },
       { value: 'numbers', label: 'Numbers', detail: '0–9' },
       { value: 'lettersNumbers', label: 'Letters and numbers', detail: 'A–Z, 0–9' },
@@ -13,9 +16,8 @@ describe('character choices', () => {
     ]);
   });
 
-  it('maps each preset to its pool', () => {
+  it('maps each fixed preset to its pool', () => {
     expect(CHARACTER_POOLS).toEqual({
-      koch: ['K', 'M'],
       letters: LETTERS,
       numbers: DIGITS,
       lettersNumbers: [...LETTERS, ...DIGITS],
@@ -23,20 +25,33 @@ describe('character choices', () => {
   });
 });
 
-describe('characterSetFor', () => {
-  it('matches a preset exactly', () => {
-    expect(characterSetFor(['K', 'M'])).toBe('koch');
+describe('presetPool', () => {
+  it('returns the Koch pool at the given length', () => {
+    expect(presetPool('koch', 3)).toEqual(['K', 'M', 'R']);
   });
 
-  it('matches a preset in any order', () => {
-    expect(characterSetFor(['M', 'K'])).toBe('koch');
-    expect(characterSetFor([...DIGITS, ...LETTERS].reverse())).toBe('lettersNumbers');
+  it('returns the fixed pools regardless of Koch length', () => {
+    expect(presetPool('letters', 3)).toEqual(LETTERS);
+  });
+});
+
+describe('characterSetFor', () => {
+  it('recognises the Koch course only at the saved length', () => {
+    expect(characterSetFor(['K', 'M', 'R'], 3)).toBe('koch');
+    expect(characterSetFor(['K', 'M', 'R'], 2)).toBe('custom');
+  });
+
+  it('matches a Koch pool in any order', () => {
+    expect(characterSetFor(['M', 'K'], 2)).toBe('koch');
+  });
+
+  it('matches a fixed preset in any order', () => {
+    expect(characterSetFor([...DIGITS, ...LETTERS].reverse(), 2)).toBe('lettersNumbers');
   });
 
   it('returns custom for anything else', () => {
-    expect(characterSetFor(['K', 'M', 'R'])).toBe('custom');
-    expect(characterSetFor(['A', '?'])).toBe('custom');
-    expect(characterSetFor([])).toBe('custom');
+    expect(characterSetFor(['A', '?'], 2)).toBe('custom');
+    expect(characterSetFor([], 2)).toBe('custom');
   });
 });
 

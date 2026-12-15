@@ -7,7 +7,7 @@ import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../
 import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { difficultyPicker } from './difficulty';
-import { CHARACTER_CHOICES, characterSetFor, charactersPicker } from './characters';
+import { characterChoices, characterSetFor, charactersPicker } from './characters';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
@@ -102,7 +102,7 @@ export function settingsPanel(
     for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
   }));
   let pool: string[] = [...config.pool];
-  q('characters-slot').replaceWith(charactersPicker('settings-chars', config.pool, (chosen) => { pool = chosen; }));
+  q('characters-slot').replaceWith(charactersPicker('settings-chars', config.pool, config.kochLength, (chosen) => { pool = chosen; }));
   for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
     r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
   }
@@ -348,13 +348,13 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       title: 'What characters do you want to play with?',
       blurb: 'You can change these any time in Settings.',
       note: 'Working with more characters earns you a higher score.',
-      legend: () => `Here’s the game with ${CHARACTER_CHOICES.find((c) => c.value === characterSetFor(h.config().pool))!.label}`,
+      legend: () => `Here’s the game with ${characterChoices(h.config().kochLength).find((c) => c.value === characterSetFor(h.config().pool, h.config().kochLength))!.label}`,
       controls: () => [],
       canAdvance: () => draftPool.length > 0,
       // The picker does not re-render this step on change, so focus stays in the Custom box while typing.
       body: (s) => {
         draftPool = [...h.config().pool];
-        return charactersPicker('ob-chars', h.config().pool, (p) => {
+        return charactersPicker('ob-chars', h.config().pool, h.config().kochLength, (p) => {
           draftPool = p;
           if (p.length > 0) h.onChange({ pool: p });
           h.onLegend(s.legend?.() ?? '');

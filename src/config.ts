@@ -1,6 +1,7 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { isSupported } from './cw/alphabet';
+import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH } from './training/koch';
 import type { ArcadeValues, Difficulty, PresetDifficulty } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
@@ -16,6 +17,8 @@ export interface Config {
   mode: GameMode;
   /** Characters that may appear on asteroids. Never empty. */
   pool: string[];
+  /** Number of characters in the Koch course pool, KOCH_MIN_LENGTH..KOCH_MAX_LENGTH. */
+  kochLength: number;
 
   // CW difficulty
   wpm: number;
@@ -61,6 +64,7 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   mode: 'receive',
   pool: ['K', 'M'],
+  kochLength: 2,
   playback: 'once',
   wpm: 25,
   sidetone: 600,
@@ -101,7 +105,7 @@ export function arcadeValuesOf(c: ArcadeValues): ArcadeValues {
 function resolveDifficulty(raw: unknown, arcade: ArcadeValues): Difficulty {
   if (raw === 'custom') return 'custom';
   if (isPresetDifficulty(raw)) return sameArcade(difficultyPresets()[raw], arcade) ? raw : 'custom';
-  return PRESET_DIFFICULTIES.find((l) => sameArcade(difficultyPresets()[l], arcade)) ?? 'custom';
+  return PRESET_DIFFICULTIES.find((d) => sameArcade(difficultyPresets()[d], arcade)) ?? 'custom';
 }
 
 /** Merge untrusted data (e.g. from LocalStorage) over the defaults. */
@@ -117,6 +121,7 @@ export function normalizeConfig(raw: unknown): Config {
   const base: Omit<Config, 'difficulty' | 'progressive'> = {
     mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
+    kochLength: Math.round(clamp(r.kochLength, KOCH_MIN_LENGTH, KOCH_MAX_LENGTH, d.kochLength)),
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
     wpm: clamp(r.wpm, 5, 60, d.wpm),
     sidetone: clamp(r.sidetone, 300, 1200, d.sidetone),
