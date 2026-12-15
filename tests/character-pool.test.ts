@@ -26,6 +26,14 @@ describe('CharacterPool', () => {
     expect(() => new CharacterPool(['K'], { K: Number.POSITIVE_INFINITY })).toThrow();
   });
 
+  it('rejects a weight for a character outside the pool', () => {
+    expect(() => new CharacterPool(['K', 'M'], { R: 2 })).toThrow();
+  });
+
+  it('rejects two weight keys that name the same character after uppercasing', () => {
+    expect(() => new CharacterPool(['K'], { k: 2, K: 3 })).toThrow();
+  });
+
   it('compares members regardless of order', () => {
     expect(new CharacterPool(['K', 'M']).sameMembers(['M', 'K'])).toBe(true);
     expect(new CharacterPool(['K', 'M']).sameMembers(['K', 'M', 'R'])).toBe(false);

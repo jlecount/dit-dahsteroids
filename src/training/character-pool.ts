@@ -16,8 +16,11 @@ export class CharacterPool {
 
     const weightOf = new Map<string, number>();
     for (const [ch, w] of Object.entries(weights)) {
+      const upper = ch.toUpperCase();
       if (!Number.isFinite(w) || w <= 0) throw new Error(`Invalid weight ${w} for character ${ch}`);
-      weightOf.set(ch.toUpperCase(), w);
+      if (!this.chars.includes(upper)) throw new Error(`Weight given for ${ch}, which is not in the pool`);
+      if (weightOf.has(upper)) throw new Error(`Two weights given for character ${upper}`);
+      weightOf.set(upper, w);
     }
     const perChar = this.chars.map((c) => weightOf.get(c) ?? 1);
     this.uniform = perChar.every((w) => w === 1);
