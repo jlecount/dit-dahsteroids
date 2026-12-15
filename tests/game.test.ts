@@ -246,6 +246,37 @@ describe('engine', () => {
     expect(e.streak).toBe(11);
   });
 
+  it('logs kills, streak resets and bonus pickups in order', () => {
+    const e = make();
+    e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('k');
+    e.asteroids = [ast(2, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('m'); // wrong
+    e.submit('m'); // wrong again at streak 0: no second reset event
+    e.asteroids = []; // nothing selected, so the bonus letter is not blocked
+    e.bonus = bonusAt(200);
+    e.claimBonus('k');
+    expect(e.scoreEvents.map((x) => x.type)).toEqual(['kill', 'streak_reset', 'bonus']);
+    expect(e.scoreEvents[0]).toMatchObject({
+      type: 'kill', asteroidId: 1, char: 'K', base: 100, streak: 1, points: 100,
+      arcade: { asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 },
+    });
+    expect(e.scoreEvents[1]).toMatchObject({ type: 'streak_reset', reason: 'wrong', asteroidId: 2, typed: 'M' });
+    expect(e.scoreEvents[2]).toMatchObject({ type: 'bonus', bonusId: 1, kind: 'cherries', char: 'K', base: 200, streak: 1, points: 200 });
+  });
+
+  it('logs a streak reset when the ship is lost', () => {
+    const e = make();
+    e.streak = 3;
+    const s = e.ship!;
+    e.asteroids = [ast(100, s.x, s.y)];
+    e.update(0.01);
+    expect(e.ship).toBeNull();
+    expect(e.scoreEvents.at(-1)).toMatchObject({ type: 'streak_reset', reason: 'ship_lost' });
+  });
+
   it('rolls bonus bases 100 above the old ranges, in steps of 50', () => {
     const rng = seeded(5);
     for (let i = 0; i < 200; i++) {

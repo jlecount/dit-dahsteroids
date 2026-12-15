@@ -39,6 +39,15 @@ export const WRONG_FLASH_SECONDS = 0.6;
 
 export type SubmitResult = 'correct' | 'wrong' | 'none';
 
+/** Why the streak went back to 0, with the facts of a wrong answer. */
+export type StreakReset = { reason: 'wrong'; asteroidId: number; typed: string } | { reason: 'ship_lost' };
+
+/** One score- or streak-changing event, in game order. Sub-project 2 sends these to the server for replay. */
+export type ScoreEvent =
+  | { type: 'kill'; t: number; asteroidId: number; char: string; base: number; streak: number; points: number; arcade: ArcadeValues }
+  | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues }
+  | ({ type: 'streak_reset'; t: number } & StreakReset);
+
 export interface EngineEvents {
   /** Selection changed (id null = nothing selected). */
   selected?(a: Asteroid | null): void;
@@ -77,6 +86,8 @@ export class Engine {
   private readonly scoring = getScoringVersion(CURRENT_SCORING_VERSION);
   /** Correct answers in a row; reset by a wrong answer or a lost ship. */
   streak = 0;
+  /** Every score- or streak-changing event so far, in game order. */
+  scoreEvents: ScoreEvent[] = [];
   selectedId: number | null = null;
   gameOver = false;
   /** Seconds of game time elapsed. */
@@ -226,7 +237,12 @@ export class Engine {
     if (this.config.mode === 'receive' && b.played === 0) return false;
     if (this.selected?.char === c) return false;
     const def = BONUS_DEFS[b.kind];
-    const points = this.award(b.points, Math.max(1, this.streak)); // a bonus does not change the streak
+    const streak = Math.max(1, this.streak);
+    const points = this.award(b.points, streak); // a bonus does not change the streak
+    this.scoreEvents.push({
+      type: 'bonus', t: this.eventTime(), bonusId: b.id, kind: b.kind, char: b.char,
+      base: b.points, streak, points, arcade: this.effectiveArcade(),
+    });
     this.score += points;
     this.lastAward = { points, x: b.x, y: b.y, at: this.time };
     if (this.ship) {
@@ -286,7 +302,7 @@ export class Engine {
     }
     if (ch.toUpperCase() !== target.char) {
       target.hit = WRONG_FLASH_SECONDS;
-      this.streak = 0;
+      this.recordStreakReset({ reason: 'wrong', asteroidId: target.id, typed: ch.toUpperCase() });
       this.lastWrong = { char: ch.toUpperCase(), at: this.time };
       // A few sparks off the rim: it was struck, but not destroyed.
       this.particles.push(...burst(this.rng, target.x, target.y, 26, 140 + target.radius * 2));
@@ -315,6 +331,10 @@ export class Engine {
     this.asteroids = this.asteroids.filter((x) => x.id !== a.id);
     const streak = this.streak + 1; // the streak counts this kill
     const points = this.award(ASTEROID_BASE_POINTS, streak);
+    this.scoreEvents.push({
+      type: 'kill', t: this.eventTime(), asteroidId: a.id, char: a.char,
+      base: ASTEROID_BASE_POINTS, streak, points, arcade: this.effectiveArcade(),
+    });
     this.streak = streak;
     this.score += points;
     this.lastAward = { points, x: a.x, y: a.y, at: this.time };
@@ -340,12 +360,23 @@ export class Engine {
     );
   }
 
+  /** Game time rounded to milliseconds, as stored on score events. */
+  private eventTime(): number {
+    return Math.round(this.time * 1000) / 1000;
+  }
+
+  /** Zero the streak, logging the reset only when there was a streak to lose. */
+  private recordStreakReset(reset: StreakReset): void {
+    if (this.streak > 0) this.scoreEvents.push({ type: 'streak_reset', t: this.eventTime(), ...reset });
+    this.streak = 0;
+  }
+
   private loseShip(): void {
     const s = this.ship!;
     this.explode(s.x, s.y, SHIP_RADIUS * 2, 1.5);
     this.addShake(0.7, 15);
     this.ship = null;
-    this.streak = 0;
+    this.recordStreakReset({ reason: 'ship_lost' });
     this.lives--;
     this.hitFlash = 0.4;
     this.events.shipLost?.(this.lives);
