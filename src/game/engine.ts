@@ -216,7 +216,11 @@ export class Engine {
     this.bonusTimer = nextBonusDelay(this.rng, this.bonusRange);
   }
 
+  /** Replaces the settings. With a level rule set, the pool cannot change within a level. */
   setConfig(config: Config): void {
+    if (this.levelRule && !this.pool.sameMembers(config.pool)) {
+      throw new Error(`Pool changed mid-level: [${this.config.pool.join(', ')}] -> [${config.pool.join(', ')}]`);
+    }
     this.config = config;
     this.startArcade = arcadeValuesOf(config);
     if (!this.pool.sameMembers(config.pool)) {
@@ -323,6 +327,8 @@ export class Engine {
     }
     this.selectedId = null;
     this.events.selected?.(null);
+    this.lastAward = null;
+    this.lastWrong = null;
     this.levelIntro = change;
   }
 
@@ -364,6 +370,8 @@ export class Engine {
       updateRings(this.rings, dt);
       updatePulses(this.pulses, dt);
       this.shake = Math.max(0, this.shake - dt);
+      // The intro decays the ship-hit flash at the running rate; game over leaves it as it was.
+      if (this.levelIntro !== null) this.hitFlash = Math.max(0, this.hitFlash - dt);
       return;
     }
     this.time += dt;

@@ -698,7 +698,12 @@ describe('levels', () => {
       e.asteroids = [ast(1, 800, 300, 0, 0, 'K'), ast(2, 200, 100, 0, 0, 'M')];
       e.bonus = { id: 9, kind: 'cherries', char: 'K', x: 100, y: 100, dir: 1, age: 1, duration: 8, plays: [0], points: 200, played: 1 };
       e.selectNearest();
+      e.submit(e.selected!.char === 'Z' ? 'Q' : 'Z'); // wrong: sets lastWrong
+      expect(e.lastWrong).not.toBeNull();
+      e.hitFlash = 0.3;
       e.submit(e.selected!.char);
+      expect(e.lastAward).toBeNull();
+      expect(e.lastWrong).toBeNull();
       expect(e.levelIntro).toEqual({ level: 2, newChar: 'R', pool: ['K', 'M', 'R'] });
       expect(introSeenByLevelUp).toEqual({ level: 2, newChar: 'R', pool: ['K', 'M', 'R'] });
       expect(e.asteroids).toEqual([]);
@@ -710,7 +715,9 @@ describe('levels', () => {
 
       const shipBefore = structuredClone(e.ship);
       const t = e.time;
+      expect(e.hitFlash).toBe(0.3);
       for (let i = 0; i < 200; i++) e.update(0.05);
+      expect(e.hitFlash).toBe(0);
       expect(e.time).toBe(t);
       expect(e.asteroids).toEqual([]);
       expect(e.ship).toEqual(shipBefore);
@@ -727,15 +734,32 @@ describe('levels', () => {
     it('beginLevel resumes play', () => {
       const { s, rule } = stubRule();
       s.ready = true;
-      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      const selections: (Asteroid | null)[] = [];
+      const e = new Engine(cfg, W, seeded(3), manualClock(), { selected: (a) => selections.push(a) }, { levelRule: rule });
       kill(e, 1, 'K');
       s.ready = false;
+      selections.length = 0;
       e.beginLevel();
       expect(e.levelIntro).toBeNull();
       const t = e.time;
       for (let i = 0; i < 20; i++) e.update(0.05);
       expect(e.time).toBeCloseTo(t + 1);
       expect(e.asteroids.length).toBeGreaterThan(0);
+      expect(selections[0]).not.toBeNull();
+      expect(selections[0]).toBe(e.asteroids[0]);
+    });
+
+    it('rejects a pool change mid-level when a level rule is set', () => {
+      const { rule } = stubRule();
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      expect(() => e.setConfig({ ...e.config, pool: ['K', 'M', 'R'] })).toThrow(/mid-level/);
+      expect(e.config.pool).toEqual(['K', 'M']);
+    });
+
+    it('allows a pool change when no level rule is set', () => {
+      const e = new Engine(cfg, W, seeded(3), manualClock());
+      e.setConfig({ ...e.config, pool: ['K', 'M', 'R'] });
+      expect(e.config.pool).toEqual(['K', 'M', 'R']);
     });
 
     it('beginLevel without an intro throws', () => {
