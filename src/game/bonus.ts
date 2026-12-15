@@ -18,7 +18,7 @@ export interface BonusDef {
   name: string;
   /** Relative chance of being the next visitor (weights need not sum to 100). */
   weight: number;
-  /** Base award range [min, max], rolled per visit in steps of 50 and multiplied by the streak multiplier like an asteroid. */
+  /** Base award range [min, max] before BONUS_BASE_OFFSET; rolled per visit in steps of 50, then scored with the same multipliers as an asteroid. */
   points: readonly [min: number, max: number];
   /** Seconds to cross the screen. */
   crossSeconds: number;
@@ -69,7 +69,7 @@ export interface Bonus {
   duration: number;
   /** Start times (s since entry) of each scheduled play of the letter. */
   plays: number[];
-  /** Base award rolled for this visit (before the streak multiplier). */
+  /** Base award rolled for this visit (BONUS_BASE_OFFSET included, before multipliers). */
   points: number;
   /** How many plays have started so far. */
   played: number;
@@ -91,10 +91,13 @@ export function pickBonusKind(rng: Rng): BonusKind {
   return kinds[kinds.length - 1]!;
 }
 
-/** Roll a base award within the kind's range, in steps of 50. */
+/** Added to every rolled bonus base (spec: "the BONUS_DEFS range plus 100"). */
+export const BONUS_BASE_OFFSET = 100;
+
+/** Roll a base award within the kind's range plus BONUS_BASE_OFFSET, in steps of 50. */
 export function rollBonusPoints(rng: Rng, kind: BonusKind): number {
   const [lo, hi] = BONUS_DEFS[kind].points;
-  return lo + Math.floor(rng() * ((hi - lo) / 50 + 1)) * 50;
+  return lo + BONUS_BASE_OFFSET + Math.floor(rng() * ((hi - lo) / 50 + 1)) * 50;
 }
 
 export function spawnBonus(rng: Rng, o: { id: number; kind: BonusKind; char: string; world: World; playDur: number }): Bonus {

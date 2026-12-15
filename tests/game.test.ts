@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG, applyConfigPatch, normalizeConfig } from '../src/config';
 import type { Asteroid } from '../src/game/asteroid';
 import { Director } from '../src/director';
+import { BONUS_BASE_OFFSET, rollBonusPoints, type Bonus } from '../src/game/bonus';
 import { Engine } from '../src/game/engine';
 import { wrapDelta } from '../src/game/geometry';
 import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
@@ -185,6 +186,42 @@ describe('engine', () => {
     for (let i = 0; i < 20 && e.selectedId === null; i++) e.update(0.1);
     expect(e.selectedId).not.toBeNull();
   });
+
+  const bonusAt = (points: number): Bonus => ({
+    id: 1, kind: 'cherries', char: 'K', x: 100, y: 100, dir: 1,
+    age: 1, duration: 8, plays: [0], points, played: 1,
+  });
+
+  it('a bonus collected at streak 0 pays its base and leaves the streak at 0', () => {
+    const e = make();
+    e.bonus = bonusAt(200);
+    expect(e.claimBonus('k')).toBe(true);
+    expect(e.score).toBe(200);
+    expect(e.streak).toBe(0);
+  });
+
+  it('a bonus collected at streak 11 pays double and leaves the streak at 11', () => {
+    const e = make();
+    e.streak = 11; // streak multiplier at 11 is x2.0
+    e.bonus = bonusAt(200);
+    e.claimBonus('k');
+    expect(e.score).toBe(400);
+    expect(e.streak).toBe(11);
+  });
+
+  it('rolls bonus bases 100 above the old ranges, in steps of 50', () => {
+    const rng = seeded(5);
+    for (let i = 0; i < 200; i++) {
+      const common = rollBonusPoints(rng, 'cherries'); // old range 100–200
+      expect(common).toBeGreaterThanOrEqual(200);
+      expect(common).toBeLessThanOrEqual(300);
+      expect((common - 200) % 50).toBe(0);
+      const rare = rollBonusPoints(rng, 'kitten'); // old range 900–1300
+      expect(rare).toBeGreaterThanOrEqual(1000);
+      expect(rare).toBeLessThanOrEqual(1400);
+      expect((rare - 1000) % 50).toBe(0);
+    }
+  });
 });
 
 describe('config', () => {
@@ -346,8 +383,8 @@ describe('bonus kinds', () => {
       count[k] = (count[k] ?? 0) + 1;
       const p = rollBonusPoints(rng, k);
       const [lo, hi] = BONUS_DEFS[k].points;
-      expect(p).toBeGreaterThanOrEqual(lo);
-      expect(p).toBeLessThanOrEqual(hi);
+      expect(p).toBeGreaterThanOrEqual(lo + BONUS_BASE_OFFSET);
+      expect(p).toBeLessThanOrEqual(hi + BONUS_BASE_OFFSET);
       expect(p % 50).toBe(0);
     }
     const total = Object.values(BONUS_DEFS).reduce((s, d) => s + d.weight, 0);
