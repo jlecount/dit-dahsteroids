@@ -7,9 +7,9 @@ import type { CharStats } from '../training/history';
 import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
 import type { Level, PresetLevel } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
+import { difficultyPicker } from './difficulty';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const LEVEL_NAMES: Record<Level, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard', custom: 'Custom' };
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
 /** Arcade-style title screen: scores, a blinking prompt, and links. Any key (handled in main) starts. */
@@ -52,6 +52,9 @@ export function settingsPanel(
     <h2>Settings</h2>
     ${scoringLocked ? '<p>Changes to mode, characters, CW speed, paddle speed, difficulty and Progressive take effect in your next game.</p>' : ''}
     <div class="grid">
+      <div id="difficulty-slot"></div>
+      <label for="progressive">Progressive</label>
+      <select id="progressive"><option value="off" ${config.progressive ? '' : 'selected'}>Off</option><option value="on" ${config.progressive ? 'selected' : ''}>On (gets harder every minute)</option></select>
       <label for="mode">Mode</label>
       <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="learning" ${config.mode === 'learning' ? 'selected' : ''}>Learning (see it and hear it)</option></select>
       <label for="playback">Playback</label>
@@ -73,14 +76,6 @@ export function settingsPanel(
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
-      <label for="level">Difficulty</label>
-      <select id="level">${(Object.keys(LEVEL_NAMES) as Level[]).map((l) => `<option value="${l}" ${config.level === l ? 'selected' : ''}>${LEVEL_NAMES[l]}</option>`).join('')}</select>
-      <label for="progressive">Progressive</label>
-      <select id="progressive"><option value="off" ${config.progressive ? '' : 'selected'}>Off</option><option value="on" ${config.progressive ? 'selected' : ''}>On (gets harder every minute)</option></select>
-      ${slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed)}
-      ${slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval)}
-      ${slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids)}
-      ${slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05, config.asteroidSize)}
       <label for="callsign">Callsign</label><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table">
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
     </div>
@@ -88,6 +83,27 @@ export function settingsPanel(
     <div class="row"><button id="apply" type="button">Apply &amp; resume</button><button id="cancel" type="button">Cancel</button></div>`;
 
   const q = <T extends HTMLElement>(id: string) => el.querySelector<T>('#' + id)!;
+  const setSlider = (id: string, v: number) => {
+    q<HTMLInputElement>(id).value = String(v);
+    q(id + '-v').textContent = String(v);
+  };
+  // The arcade sliders sit in a pane that the picker shows only for Custom.
+  const arcadePane = document.createElement('div');
+  arcadePane.innerHTML = [
+    slider('asteroidSpeed', 'Asteroid speed', 10, 200, 5, config.asteroidSpeed),
+    slider('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5, config.spawnInterval),
+    slider('maxAsteroids', 'Max asteroids', 1, 12, 1, config.maxAsteroids),
+    slider('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05, config.asteroidSize),
+  ].join('');
+  let level: Level = config.level;
+  // Choosing a preset fills in its four values. Custom keeps the values the sliders already hold.
+  // Setting .value from code fires no 'input' event, so the picker's selection is the only level state.
+  q('difficulty-slot').replaceWith(difficultyPicker('settings-level', level, arcadePane, (chosen) => {
+    level = chosen;
+    if (chosen === 'custom') return;
+    const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetLevel];
+    for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
+  }));
   for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
     r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
   }
@@ -95,21 +111,6 @@ export function settingsPanel(
     const p = PRESETS[(e.target as HTMLSelectElement).value];
     if (p) q<HTMLInputElement>('pool').value = p.join('');
   });
-  const setSlider = (id: string, v: number) => {
-    q<HTMLInputElement>(id).value = String(v);
-    q(id + '-v').textContent = String(v);
-  };
-  // Choosing a preset fills in its four values. Setting .value from code fires no 'input' event, so this does not flip the level to Custom.
-  q<HTMLSelectElement>('level').addEventListener('change', (e) => {
-    const level = (e.target as HTMLSelectElement).value as Level;
-    if (level === 'custom') return;
-    const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[level as PresetLevel];
-    for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
-  });
-  // Moving any of the four by hand switches to Custom.
-  for (const id of ARCADE_SLIDERS) {
-    q(id).addEventListener('input', () => { q<HTMLSelectElement>('level').value = 'custom'; });
-  }
   q('apply').addEventListener('click', () => {
     const pool = [...new Set([...q<HTMLInputElement>('pool').value.toUpperCase()].filter(isSupported))];
     if (pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
@@ -121,7 +122,7 @@ export function settingsPanel(
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
-      level: q<HTMLSelectElement>('level').value, progressive: q<HTMLSelectElement>('progressive').value === 'on',
+      level, progressive: q<HTMLSelectElement>('progressive').value === 'on',
     });
     onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });
