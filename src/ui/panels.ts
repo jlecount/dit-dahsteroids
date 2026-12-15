@@ -209,7 +209,13 @@ interface Ctl {
   value: () => string;
   apply: (v: string) => void;
 }
-interface Step { id: string; title: string; blurb: string; controls: () => Ctl[]; note?: string; /** Caption over the demo: what it is showing right now. */ legend?: () => string }
+interface Step {
+  id: string; title: string; blurb: string; controls: () => Ctl[]; note?: string;
+  /** Caption over the demo: what it is showing right now. */
+  legend?: () => string;
+  /** Extra markup placed after the controls. Receives this step so its rows can report legend changes. */
+  body?: (s: Step) => HTMLElement;
+}
 
 export interface OnboardingHooks {
   config: () => Config;
@@ -240,6 +246,35 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     value: () => (show ? show(h.config()) : String(h.config()[id])),
     apply: (v) => h.onChange({ [id]: map ? map(v) : v } as Partial<Config>),
   });
+  /** One labelled control for a step. `inputId` is the id of the control element. */
+  const controlRow = (c: Ctl, inputId: string, s: Step): [HTMLLabelElement, HTMLDivElement] => {
+    const lab = document.createElement('label');
+    lab.htmlFor = inputId;
+    lab.textContent = c.label;
+    const wrap = document.createElement('div');
+    if (c.type === 'select') {
+      const sel = document.createElement('select');
+      sel.id = inputId;
+      for (const [v, t] of c.options!) sel.add(new Option(t, v, false, v === c.value()));
+      sel.addEventListener('change', () => { c.apply(sel.value); h.onLegend(s.legend?.() ?? ''); });
+      wrap.append(sel);
+    } else if (c.type === 'range') {
+      const inp = document.createElement('input');
+      inp.type = 'range'; inp.id = inputId;
+      inp.min = String(c.min); inp.max = String(c.max); inp.step = String(c.step); inp.value = c.value();
+      const val = document.createElement('span');
+      val.className = 'val'; val.textContent = inp.value;
+      inp.addEventListener('input', () => { val.textContent = inp.value; c.apply(inp.value); h.onLegend(s.legend?.() ?? ''); });
+      wrap.append(inp, val);
+    } else {
+      const inp = document.createElement('input');
+      inp.type = 'text'; inp.id = inputId; inp.maxLength = MAX_NAME_LENGTH;
+      inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = h.callsign; inp.style.textTransform = 'uppercase';
+      inp.addEventListener('input', () => c.apply(inp.value));
+      wrap.append(inp);
+    }
+    return [lab, wrap];
+  };
 
   const steps: Step[] = [
     {
@@ -271,7 +306,30 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
         range('repeatGap', 'Pause between repeats (s)', 0.3, 6, 0.1),
       ],
     },
-    { id: 'speed', title: 'Asteroid speed', legend: () => `Here’s how new asteroids drift at speed ${h.config().asteroidSpeed}`, blurb: 'How fast the rocks drift toward you. New asteroids use the new speed.', controls: () => [range('asteroidSpeed', 'Speed', 10, 200, 5)] },
+    {
+      id: 'difficulty', title: 'Difficulty',
+      legend: () => `Here’s ${h.config().level} difficulty`,
+      blurb: 'What difficulty would you like? You can change it any time in Settings.',
+      note: "You'll get more points for harder difficulty, as well as working with more characters.",
+      controls: () => [],
+      // The four arcade sliders appear only under Custom; each one patches config live, as the other controls do.
+      body: (s) => {
+        const pane = document.createElement('div');
+        const arcade: Ctl[] = [
+          range('asteroidSpeed', 'Asteroid speed', 10, 200, 5),
+          range('spawnInterval', 'Spawn interval (s)', 0.5, 10, 0.5),
+          range('maxAsteroids', 'Max asteroids', 1, 12, 1),
+          range('asteroidSize', 'Asteroid size', 0.6, 1.6, 0.05),
+        ];
+        pane.append(...arcade.flatMap((c) => controlRow(c, 'ob-arcade-' + c.id, s)));
+        return difficultyPicker('ob-level', h.config().level, pane, (l) => { h.onChange({ level: l }); render(); });
+      },
+    },
+    {
+      id: 'progressive', title: 'Progressive',
+      blurb: 'Do you want the game to become more challenging as you progress?',
+      controls: () => [select('progressive', 'Progressive', [['no', 'No, keep the difficulty steady'], ['yes', 'Yes, get harder every minute of play']], (v) => v === 'yes', (c) => (c.progressive ? 'yes' : 'no'))],
+    },
     {
       id: 'mode', title: 'Game mode',
       legend: () => ({ receive: 'Here’s receive mode: you only hear the letter', learning: 'Here’s learning mode: you see and hear the letter', send: 'Here’s send mode: the letter is shown, you key it' })[h.config().mode],
@@ -309,40 +367,14 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       ${s.note ? `<p class="ob-note">${esc(s.note)}</p>` : ''}
       <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button">${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
     const grid = el.querySelector('#ob-grid')!;
-    s.controls().forEach((c, i) => {
-      const lab = document.createElement('label');
-      lab.htmlFor = 'ob-c' + i;
-      lab.textContent = c.label;
-      const wrap = document.createElement('div');
-      if (c.type === 'select') {
-        const sel = document.createElement('select');
-        sel.id = 'ob-c' + i;
-        for (const [v, t] of c.options!) sel.add(new Option(t, v, false, v === c.value()));
-        sel.addEventListener('change', () => { c.apply(sel.value); h.onLegend(s.legend?.() ?? ''); });
-        wrap.append(sel);
-      } else if (c.type === 'range') {
-        const inp = document.createElement('input');
-        inp.type = 'range'; inp.id = 'ob-c' + i;
-        inp.min = String(c.min); inp.max = String(c.max); inp.step = String(c.step); inp.value = c.value();
-        const val = document.createElement('span');
-        val.className = 'val'; val.textContent = inp.value;
-        inp.addEventListener('input', () => { val.textContent = inp.value; c.apply(inp.value); h.onLegend(s.legend?.() ?? ''); });
-        wrap.append(inp, val);
-      } else {
-        const inp = document.createElement('input');
-        inp.type = 'text'; inp.id = 'ob-c' + i; inp.maxLength = MAX_NAME_LENGTH;
-        inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = h.callsign; inp.style.textTransform = 'uppercase';
-        inp.addEventListener('input', () => c.apply(inp.value));
-        wrap.append(inp);
-      }
-      grid.append(lab, wrap);
-    });
+    s.controls().forEach((c, i) => grid.append(...controlRow(c, 'ob-c' + i, s)));
+    if (s.body) grid.append(s.body(s));
     el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
     el.querySelector('#ob-next')!.addEventListener('click', () => { if (at === list.length - 1) h.onDone(); else { at++; render(); } });
     el.querySelector('#ob-skip')!.addEventListener('click', h.onDone);
     h.onStep(s.id);
     h.onLegend(s.legend?.() ?? '');
-    (grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!.focus();
+    (grid.querySelector<HTMLElement>('input[type=radio]:checked') ?? grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!.focus();
   };
   render();
   return el;
