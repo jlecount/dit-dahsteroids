@@ -414,6 +414,8 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     const grid = el.querySelector('#ob-grid')!;
     s.controls().forEach((c, i) => grid.append(...controlRow(c, 'ob-c' + i, s)));
     if (s.body) grid.append(s.body(s));
+    // A body can reset the state canAdvance reads, so re-check Next after building it.
+    syncNext();
     el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
     el.querySelector('#ob-next')!.addEventListener('click', () => { if (at === list.length - 1) h.onDone(); else { at++; render(); } });
     // Page 1 has no Skip: the callsign is required before anything else.
