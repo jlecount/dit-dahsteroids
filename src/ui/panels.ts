@@ -213,6 +213,10 @@ interface Step {
   id: string; title: string; blurb: string; controls: () => Ctl[]; note?: string;
   /** Caption over the demo: what it is showing right now. */
   legend?: () => string;
+  /** Bulleted list under the blurb: one [term, description] pair per option the step offers. */
+  points?: () => [string, string][];
+  /** When present and false, Next is disabled (Enter does nothing either). */
+  canAdvance?: () => boolean;
   /** Extra markup placed after the controls. Receives this step so its rows can report legend changes. */
   body?: (s: Step) => HTMLElement;
 }
@@ -236,7 +240,13 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
   el.className = 'onboard';
   let inputType: 'keyboard' | 'a' | 'b' | 'single' = 'keyboard';
   const paddle = () => inputType !== 'keyboard';
-  const range = (id: keyof Config, label: string, min: number, max: number, step: number): Ctl => ({
+  let callsign = cleanName(h.callsign);
+  /** Disables Next while the current step's canAdvance check fails. */
+  const syncNext = (): void => {
+    const s = visible()[at]!;
+    el.querySelector<HTMLButtonElement>('#ob-next')!.disabled = s.canAdvance?.() === false;
+  };
+  const range =(id: keyof Config, label: string, min: number, max: number, step: number): Ctl => ({
     id, label, type: 'range', min, max, step,
     value: () => String(h.config()[id]),
     apply: (v) => h.onChange({ [id]: Number(v) } as Partial<Config>),
@@ -269,8 +279,8 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     } else {
       const inp = document.createElement('input');
       inp.type = 'text'; inp.id = inputId; inp.maxLength = MAX_NAME_LENGTH;
-      inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = h.callsign; inp.style.textTransform = 'uppercase';
-      inp.addEventListener('input', () => c.apply(inp.value));
+      inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = c.value(); inp.style.textTransform = 'uppercase';
+      inp.addEventListener('input', () => { c.apply(inp.value); syncNext(); });
       wrap.append(inp);
     }
     return [lab, wrap];
@@ -280,18 +290,29 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     {
       id: 'callsign', title: 'Welcome, operator',
       blurb: 'Let’s tune the game to you. Above is a live demo; every setting you change here takes effect in it straight away.',
-      controls: () => [{ id: 'callsign', label: 'Callsign or name', type: 'text', value: () => '', apply: (v) => h.onCallsign(cleanName(v)) }],
-      note: 'Used on the high score table. Optional.',
+      controls: () => [{ id: 'callsign', label: 'Callsign or name', type: 'text', value: () => callsign, apply: (v) => { callsign = cleanName(v); h.onCallsign(callsign); } }],
+      canAdvance: () => callsign !== '',
+      note: 'Used on the high score table.',
     },
     {
-      id: 'input', title: 'How will you answer?',
-      blurb: 'Type the letters on a keyboard, or send them with a paddle. Try it: answer the letter you hear.',
+      id: 'input', title: 'Do you want to use a paddle or key?',
+      blurb: 'If not, you can use the keyboard.',
       legend: () => (paddle() ? 'Your turn: key the letter you hear with your paddle' : 'Your turn: type the letter you hear'),
+      // The paddle questions appear only after the player answers Yes.
       controls: () => [
-        { id: 'inputType', label: 'Answer with', type: 'select', value: () => inputType,
-          options: [['keyboard', 'Keyboard (type the letter)'], ['b', 'Iambic B paddle'], ['a', 'Iambic A paddle'], ['single', 'Single-paddle key (no squeeze)']],
-          apply: (v) => { inputType = v as typeof inputType; if (paddle()) h.onChange({ keyer: inputType as 'a' | 'b' | 'single' }); else h.onChange({ mode: h.config().mode === 'send' ? 'receive' : h.config().mode }); render(); } },
-        ...(paddle() ? [select('paddleDevice', 'Connected through', [['both', 'Lakey / Vail (auto-detect)'], ['keys', 'Keyboard keys only (Ctrl or [ ])'], ['mouse', 'Mouse buttons only (left = dit, right = dah)']])] : []),
+        { id: 'usePaddle', label: 'Paddle or key', type: 'select', value: () => (paddle() ? 'yes' : 'no'),
+          options: [['no', 'No, I’ll use the keyboard'], ['yes', 'Yes']],
+          apply: (v) => {
+            inputType = v === 'yes' ? h.config().keyer : 'keyboard';
+            if (!paddle()) h.onChange({ mode: h.config().mode === 'send' ? 'receive' : h.config().mode });
+            render();
+          } },
+        ...(paddle() ? [
+          { id: 'keyer', label: 'Paddle type', type: 'select', value: () => inputType,
+            options: [['b', 'Iambic B paddle'], ['a', 'Iambic A paddle'], ['single', 'Single-paddle key (no squeeze)']],
+            apply: (v) => { inputType = v as typeof inputType; h.onChange({ keyer: v as 'a' | 'b' | 'single' }); } } as Ctl,
+          select('paddleDevice', 'Connected through', [['both', 'Lakey / Vail (auto-detect)'], ['keys', 'Keyboard keys only (Ctrl or [ ])'], ['mouse', 'Mouse buttons only (left = dit, right = dah)']]),
+        ] : []),
       ],
       note: paddle() ? 'Keys: left Ctrl or [ = dit, right Ctrl or ] = dah. Lakey: left button = dit, right button = dah.' : 'Type the character you hear. You can switch to a paddle any time in Settings.',
     },
@@ -333,7 +354,14 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     {
       id: 'mode', title: 'Game mode',
       legend: () => ({ receive: 'Here’s receive mode: you only hear the letter', learning: 'Here’s learning mode: you see and hear the letter', send: 'Here’s send mode: the letter is shown, you key it' })[h.config().mode],
-      blurb: 'Receive: you only hear the character. Learning: you see and hear the character, so you learn it as you go.' + (paddle() ? ' Send: the letter is shown and you key it with your paddle.' : ''),
+      blurb: 'How each character reaches you:',
+      points: () => [
+        ['Receive', 'you only hear it.'],
+        ['Learning', 'you see and hear it, so you learn it as you go.'],
+        paddle()
+          ? ['Send', 'it is shown and you key it with your paddle.']
+          : ['Send', 'not available, because no paddle is set up. Choose a paddle on the “Do you want to use a paddle or key?” page to use it.'],
+      ],
       controls: () => [select('mode', 'Mode', [['receive', 'Receive (listen)'], ['learning', 'Learning (see it and hear it)'], ...(paddle() ? [['send', 'Send (see it, key it)'] as Opt] : [])])],
     },
     {
@@ -360,22 +388,32 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     at = Math.min(at, list.length - 1);
     const s = list[at]!;
     el.innerHTML = `
-      <div class="ob-head"><span class="ob-n">SETUP ${at + 1}/${list.length}</span><h2>${esc(s.title)}</h2><button id="ob-skip" type="button" class="link">Skip setup</button></div>
+      <div class="ob-head"><span class="ob-n">SETUP ${at + 1}/${list.length}</span><h2>${esc(s.title)}</h2>${at === 0 ? '' : '<button id="ob-skip" type="button" class="link">Skip setup</button>'}</div>
       <p>${esc(s.blurb)}</p>
+      ${s.points ? `<ul class="ob-points">${s.points().map(([term, text]) => `<li><b>${esc(term)}</b>: ${esc(text)}</li>`).join('')}</ul>` : ''}
       <div class="grid" id="ob-grid"></div>
       ${s.id === 'input' && paddle() ? '<p class="ob-detect" id="ob-detect">Press your paddle…</p>' : ''}
       ${s.note ? `<p class="ob-note">${esc(s.note)}</p>` : ''}
-      <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button">${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
+      <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button" ${s.canAdvance?.() === false ? 'disabled' : ''}>${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
     const grid = el.querySelector('#ob-grid')!;
     s.controls().forEach((c, i) => grid.append(...controlRow(c, 'ob-c' + i, s)));
     if (s.body) grid.append(s.body(s));
     el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
     el.querySelector('#ob-next')!.addEventListener('click', () => { if (at === list.length - 1) h.onDone(); else { at++; render(); } });
-    el.querySelector('#ob-skip')!.addEventListener('click', h.onDone);
+    // Page 1 has no Skip: the callsign is required before anything else.
+    el.querySelector('#ob-skip')?.addEventListener('click', h.onDone);
     h.onStep(s.id);
     h.onLegend(s.legend?.() ?? '');
-    (grid.querySelector<HTMLElement>('input[type=radio]:checked') ?? grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!.focus();
+    const focusTarget = (grid.querySelector<HTMLElement>('input[type=radio]:checked') ?? grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!;
+    // The first render runs before the caller mounts the panel; focus() on a detached element is a no-op.
+    queueMicrotask(() => focusTarget.focus());
   };
+  // Enter advances, except on a button, which Enter already activates.
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.repeat || e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    el.querySelector<HTMLButtonElement>('#ob-next')!.click();
+  });
   render();
   return el;
 }

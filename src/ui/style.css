@@ -64,6 +64,8 @@ button.link { background:none; color:var(--mode); padding:2px 4px; text-decorati
 .ob-n { color:var(--accent); letter-spacing:.2em; font-size:12px; }
 .onboard p { margin:4px 0; color:var(--dim); line-height:1.4; }
 .onboard .ob-note { font-size:12px; }
+.ob-points { margin:4px 0; padding-left:20px; color:var(--dim); line-height:1.4; }
+.ob-points b { color:var(--fg); }
 .onboard .grid { grid-template-columns:200px 1fr; margin:8px 0; }
 .onboard .grid > div { display:flex; align-items:center; }
 .onboard input[type=range] { flex:1; }
