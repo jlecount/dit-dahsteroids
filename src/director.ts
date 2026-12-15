@@ -1,4 +1,5 @@
 import type { Config } from './config';
+import type { AnswerTarget } from './game/answer-facts';
 import type { Asteroid } from './game/asteroid';
 import type { Clock, ToneSink } from './cw/transmitter';
 import { Transmitter } from './cw/transmitter';
@@ -23,7 +24,7 @@ export class Director {
   private referenceMode = false;
   private referencePlaying = false;
   /** A bonus letter waiting for the target/reference to finish sounding. */
-  private bonusPending: string | null = null;
+  private bonusPending: { id: number; char: string } | null = null;
   private bonusPlaying = false;
   /** Whether the target should be restarted when the bonus letter ends. */
   private resumeTarget = false;
@@ -34,6 +35,8 @@ export class Director {
     private readonly clock: Clock,
     private readonly log: TrainingLog,
     private config: Config,
+    /** A presentation of an asteroid's or bonus's Morse started sounding at `at` (audio clock). */
+    private readonly onHeard: (target: AnswerTarget, at: number) => void,
     bonusSink?: ToneSink,
   ) {
     this.target = new Transmitter(targetSink, clock);
@@ -105,10 +108,10 @@ export class Director {
    * the target or a reference lookup: if one is sounding, the bonus waits for
    * it to end, and the target is held back until the bonus letter finishes.
    */
-  playBonus(ch: string): void {
+  playBonus(bonus: { id: number; char: string }): void {
     if (!this.bonus || this.config.mode === 'send') return;
     if (this.bonusPending !== null || this.bonusPlaying) return;
-    this.bonusPending = ch;
+    this.bonusPending = bonus;
     this.tryStartBonus();
   }
 
@@ -126,20 +129,21 @@ export class Director {
   }
 
   private tryStartBonus(): void {
-    const ch = this.bonusPending;
-    if (ch === null || !this.bonus) return;
+    const pending = this.bonusPending;
+    if (pending === null || !this.bonus) return;
     if (this.target.sounding || this.referencePlaying) return;
     this.bonusPending = null;
     this.bonusPlaying = true;
     this.resumeTarget = this.target.active;
     this.target.cancel();
-    this.bonus.start(ch, {
+    this.bonus.start(pending.char, {
       wpm: this.config.wpm,
       frequency: this.config.sidetone * BONUS_PITCH,
       extraCharUnits: this.config.extraCharUnits,
       repeatGap: 1,
       maxPresentations: 1,
       delay: 0.1,
+      onStart: (s) => this.onHeard({ kind: 'bonus', id: pending.id }, s.start),
       onComplete: () => {
         this.bonusPlaying = false;
         if (this.resumeTarget && !this.referencePlaying) this.playTarget(RESUME_DELAY);
@@ -148,10 +152,11 @@ export class Director {
   }
 
   /** Play the selected asteroid's character again from the start. */
-  replay(): void {
-    if (this.referencePlaying) return;
+  replay(): boolean {
+    if (this.referencePlaying || !this.selected || this.config.mode === 'send') return false;
     this.target.cancel();
     this.playTarget(SELECT_DELAY);
+    return true;
   }
 
   private playTarget(delay: number): void {
@@ -168,6 +173,7 @@ export class Director {
       repeatGap: this.config.repeatGap,
       maxPresentations: this.config.playback === 'once' ? 1 : this.config.maxRepeats,
       delay,
+      onStart: (s) => this.onHeard({ kind: 'asteroid', id: a.id }, s.start),
       onComplete: (info) => this.log.presentationEnded(a.id, info.end),
     });
   }

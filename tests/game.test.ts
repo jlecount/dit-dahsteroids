@@ -15,6 +15,9 @@ const ast = (id: number, x: number, y: number, vx = 0, vy = 0, char = 'K'): Aste
   id, char, x, y, vx, vy, radius: 30, angle: 0, spin: 0, hit: 0, shape: [{ x: 30, y: 0 }, { x: 0, y: 30 }, { x: -30, y: 0 }],
 });
 
+/** A clock the test sets by hand (stands in for the audio clock). */
+const manualClock = () => ({ t: 0, now() { return this.t; } });
+
 describe('geometry', () => {
   it('wraps shortest across the edge', () => {
     expect(wrapDelta(990, 10, 1000)).toBe(20);
@@ -85,7 +88,7 @@ describe('targeting', () => {
 
 describe('engine', () => {
   const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
-  const make = (events = {}) => new Engine(cfg, W, seeded(3), events);
+  const make = (events = {}) => new Engine(cfg, W, seeded(3), manualClock(), events);
 
   it('with Progressive off, difficulty does not change over time', () => {
     const e = make();
@@ -94,7 +97,7 @@ describe('engine', () => {
   });
 
   it('with Progressive on, difficulty follows the curve: Medium at minute 5', () => {
-    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3));
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3), manualClock());
     expect(e.effectiveArcade()).toEqual({ asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 }); // minute 0
     e.time = 299.9;
     expect(e.effectiveArcade().asteroidSpeed).toBe(69.44); // still minute 4: 55 x 1.06^4
@@ -103,7 +106,7 @@ describe('engine', () => {
   });
 
   it('with Progressive on, a kill at minute 5 scores 147', () => {
-    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3));
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3), manualClock());
     e.time = 300;
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
@@ -112,7 +115,7 @@ describe('engine', () => {
   });
 
   it('with Progressive on, the asteroid count rises past the starting max but never past 12', () => {
-    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], progressive: true }), { width: 1280, height: 720 }, seeded(4));
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], progressive: true }), { width: 1280, height: 720 }, seeded(4), manualClock());
     e.time = 3600; // far past the limits: speed 150, interval 0.8, max 12, size 0.6
     let peak = 0;
     for (let i = 0; i < 400; i++) {
@@ -143,7 +146,7 @@ describe('engine', () => {
   });
 
   it('scores a Hard-level kill at 186', () => {
-    const e = new Engine(applyConfigPatch(cfg, { level: 'hard' }), W, seeded(3));
+    const e = new Engine(applyConfigPatch(cfg, { level: 'hard' }), W, seeded(3), manualClock());
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
     e.submit('k');
@@ -151,7 +154,7 @@ describe('engine', () => {
   });
 
   it('uses the paddle speed (sendWpm), not the receive speed, in send mode', () => {
-    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], mode: 'send', wpm: 40, sendWpm: 15 }), W, seeded(3));
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], mode: 'send', wpm: 40, sendWpm: 15 }), W, seeded(3), manualClock());
     e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
     e.selectNearest();
     e.submit('k');
@@ -212,7 +215,7 @@ describe('engine', () => {
   });
 
   it('never spawns inside the safe distance and respects the cap', () => {
-    const e = new Engine({ ...DEFAULT_CONFIG, spawnInterval: 0.5, maxAsteroids: 3 }, W, seeded(11));
+    const e = new Engine({ ...DEFAULT_CONFIG, spawnInterval: 0.5, maxAsteroids: 3 }, W, seeded(11), manualClock());
     for (let i = 0; i < 400; i++) { e.update(0.05); if (e.ship) e.ship.invulnerable = 99; expect(e.asteroids.length).toBeLessThanOrEqual(3); }
     expect(e.asteroids.length).toBeGreaterThan(0);
   });
@@ -326,7 +329,7 @@ describe('Director playback', () => {
     const tones: number[] = [];
     const sink = { tone: (s: number) => void tones.push(s), cancel: () => {} };
     const clock = { t: 0, now() { return this.t; } };
-    const d = new Director(sink, sink, clock, new TrainingLog(), { ...DEFAULT_CONFIG, playback });
+    const d = new Director(sink, sink, clock, new TrainingLog(), { ...DEFAULT_CONFIG, playback }, () => {});
     d.select(ast(900, 0, 0, 0, 0, 'E'));
     for (let i = 0; i < 100; i++) { clock.t += 0.1; d.update(); }
     d.replay();
@@ -344,7 +347,7 @@ describe('Director playback', () => {
 describe('answer pulse', () => {
   it('fires a pulse from the ship at the selected asteroid on any answer', () => {
     let fired = 0;
-    const e = new Engine(DEFAULT_CONFIG, { width: 800, height: 600 }, seeded(7), { fired: () => fired++ });
+    const e = new Engine(DEFAULT_CONFIG, { width: 800, height: 600 }, seeded(7), manualClock(), { fired: () => fired++ });
     for (let i = 0; i < 400 && !e.selected; i++) e.update(0.05);
     const t = e.selected!;
     e.submit(t.char === 'K' ? 'M' : 'K');
@@ -361,7 +364,7 @@ describe('bonus objects', () => {
   const bigW = { width: 1280, height: 720 };
 
   it('appears one at a time, between 60 and 240 s apart, and always leaves', () => {
-    const e = new Engine(cfg, bigW, seeded(5));
+    const e = new Engine(cfg, bigW, seeded(5), manualClock());
     let appearances: number[] = [];
     let prev = false;
     for (let t = 0; t < 3000; t += 0.1) {
@@ -380,7 +383,7 @@ describe('bonus objects', () => {
   it('fires plays, and collecting needs the letter to have sounded', () => {
     const plays: string[] = [];
     let got = 0;
-    const e = new Engine(cfg, bigW, seeded(9), { bonusPlay: (b) => plays.push(b.char), bonusCollected: () => got++ });
+    const e = new Engine(cfg, bigW, seeded(9), manualClock(), { bonusPlay: (b) => plays.push(b.char), bonusCollected: () => got++ });
     e.setBonusInterval(1, 1);
     while (!e.bonus) e.update(0.05);
     const b = e.bonus;
@@ -395,7 +398,7 @@ describe('bonus objects', () => {
   it('plays 2-3 times per crossing and reports it leaving', () => {
     const plays: number[] = [];
     let gone = 0;
-    const e = new Engine(cfg, bigW, seeded(2), { bonusPlay: () => plays.push(1), bonusGone: () => gone++ });
+    const e = new Engine(cfg, bigW, seeded(2), manualClock(), { bonusPlay: () => plays.push(1), bonusGone: () => gone++ });
     e.setBonusInterval(1, 1);
     while (!e.bonus) e.update(0.05);
     while (e.bonus) e.update(0.05);
@@ -424,12 +427,12 @@ describe('Director bonus audio', () => {
     };
     const target = rec(), ref = rec(), bonus = rec();
     const cfg = { ...DEFAULT_CONFIG, mode: 'receive' as const, playback: 'continuous' as const, repeatGap: 0.3, maxRepeats: 0 };
-    const d = new Director(target, ref, clock, new TrainingLog(), cfg, bonus);
+    const d = new Director(target, ref, clock, new TrainingLog(), cfg, () => {}, bonus);
     d.select(ast(900, 0, 0, 0, 0, 'Q'));
     // Fire bonus plays at many different moments across the target's cycle.
     for (let i = 0; i < 600; i++) {
       clock.t += 0.05;
-      if (i % 37 === 5) d.playBonus('K');
+      if (i % 37 === 5) d.playBonus({ id: 1, char: 'K' });
       d.update();
     }
     expect(bonus.tones.length).toBeGreaterThan(5);
@@ -437,6 +440,89 @@ describe('Director bonus audio', () => {
     expect(overlap).toBe(false);
     const lastTarget = Math.max(...target.tones.map((t) => t.e));
     expect(lastTarget).toBeGreaterThan(clock.t - 6); // target still repeating at the end
+  });
+});
+
+describe('answer facts', () => {
+  it('a kill event carries the answer facts of the destroyed asteroid', () => {
+    const clock = manualClock();
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15 }), W, seeded(3), clock);
+    clock.t = 10;
+    e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.noteHeard({ kind: 'asteroid', id: 1 }, 10.2);
+    clock.t = 11;
+    e.noteReplay();
+    e.noteLookup('k');
+    clock.t = 11.5;
+    e.submit('m'); // wrong
+    clock.t = 12;
+    e.submit('k');
+    expect(e.scoreEvents.at(-1)).toMatchObject({
+      type: 'kill',
+      answer: {
+        firstSelectedAt: 10, firstHeardAt: 10.2, answeredAt: 12, answerSeconds: 1.8, answerFrom: 'first_heard',
+        presentationsHeard: 1, replays: 1, lookups: [{ char: 'K', at: 11 }], wrongAttempts: [{ char: 'M', at: 11.5 }],
+      },
+    });
+  });
+
+  it('in Send mode, a bonus is timed from when it appeared', () => {
+    const clock = manualClock();
+    const cfg = { ...DEFAULT_CONFIG, mode: 'send' as const, spawnInterval: 99, maxAsteroids: 0 };
+    const e = new Engine(cfg, { width: 1280, height: 720 }, seeded(9), clock);
+    e.setBonusInterval(1, 1);
+    for (let i = 0; i < 1000 && !e.bonus; i++) { clock.t += 0.05; e.update(0.05); }
+    const b = e.bonus!;
+    const appearedAt = Math.round(clock.t * 1000) / 1000;
+    clock.t += 2;
+    expect(e.claimBonus(b.char)).toBe(true);
+    expect(e.scoreEvents.at(-1)).toMatchObject({
+      type: 'bonus',
+      answer: { firstSelectedAt: appearedAt, answerSeconds: 2, answerFrom: 'first_selected' },
+    });
+  });
+});
+
+describe('Director heard reports', () => {
+  const setup = (mode: 'receive' | 'send' = 'receive') => {
+    const clock = manualClock();
+    const sink = { tone: () => {}, cancel: () => {} };
+    const heard: { kind: string; id: number; at: number }[] = [];
+    const d = new Director(sink, sink, clock, new TrainingLog(), { ...DEFAULT_CONFIG, mode, playback: 'once' as const },
+      (target, at) => heard.push({ ...target, at }), sink);
+    const run = (until: number) => { while (clock.t < until - 1e-9) { clock.t += 0.05; d.update(); } };
+    return { d, heard, run };
+  };
+
+  it('reports the target when its Morse starts, not one switched away within the select delay', () => {
+    const { d, heard, run } = setup();
+    d.select(ast(900, 0, 0, 0, 0, 'E'));
+    run(0.1);
+    d.select(ast(901, 0, 0, 0, 0, 'E')); // switched before 900 sounded
+    run(1);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ kind: 'asteroid', id: 901 });
+    expect(heard[0]!.at).toBeCloseTo(0.3);
+  });
+
+  it('reports a bonus letter when it sounds', () => {
+    const { d, heard, run } = setup();
+    d.playBonus({ id: 7, char: 'K' });
+    run(1);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ kind: 'bonus', id: 7 });
+    expect(heard[0]!.at).toBeCloseTo(0.1);
+  });
+
+  it('replay says whether it replayed', () => {
+    const r = setup();
+    expect(r.d.replay()).toBe(false); // nothing selected
+    r.d.select(ast(900, 0, 0, 0, 0, 'E'));
+    expect(r.d.replay()).toBe(true);
+    const send = setup('send');
+    send.d.select(ast(900, 0, 0, 0, 0, 'E'));
+    expect(send.d.replay()).toBe(false); // nothing is played in Send mode
   });
 });
 

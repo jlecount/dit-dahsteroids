@@ -6,6 +6,7 @@ import {
   getScoringVersion,
   streakMultiplier as versionStreakMultiplier,
 } from '../../shared/scoring/scoring.js';
+import type { Clock } from '../cw/transmitter';
 import type { Rng } from '../rng';
 import { range } from '../rng';
 import { render as renderMorse } from '../cw/encoder';
@@ -13,6 +14,8 @@ import { CharacterPool } from '../training/character-pool';
 import type { Bonus } from './bonus';
 import type { BonusKind } from './bonus';
 import { BONUS_DEFS, BONUS_INTERVAL, nextBonusDelay, pickBonusKind, spawnBonus, updateBonus } from './bonus';
+import type { AnswerFacts, AnswerTarget } from './answer-facts';
+import { AnswerFactsTracker } from './answer-facts';
 import type { Asteroid } from './asteroid';
 import { isGone, spawnAsteroid } from './asteroid';
 import type { Vec, World } from './geometry';
@@ -44,8 +47,8 @@ export type StreakReset = { reason: 'wrong'; asteroidId: number; typed: string }
 
 /** One score- or streak-changing event, in game order. Sub-project 2 sends these to the server for replay. */
 export type ScoreEvent =
-  | { type: 'kill'; t: number; asteroidId: number; char: string; base: number; streak: number; points: number; arcade: ArcadeValues }
-  | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues }
+  | { type: 'kill'; t: number; asteroidId: number; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
+  | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
   | ({ type: 'streak_reset'; t: number } & StreakReset);
 
 export interface EngineEvents {
@@ -114,13 +117,17 @@ export class Engine {
   /** Dev: always spawn this kind instead of a weighted pick. */
   private forcedBonusKind: BonusKind | null = null;
   private bonusTimer: number;
+  /** Raw answer facts per asteroid and bonus, on the audio clock. */
+  private readonly answers: AnswerFactsTracker;
 
   constructor(
     config: Config,
     world: World,
     private readonly rng: Rng,
+    clock: Clock,
     private readonly events: EngineEvents = {},
   ) {
+    this.answers = new AnswerFactsTracker(clock);
     this.config = config;
     this.startArcade = arcadeValuesOf(config);
     this.world = world;
@@ -148,6 +155,21 @@ export class Engine {
   /** Arcade values in effect right now: the configured ones, or the Progressive curve at this.time. */
   effectiveArcade(): ArcadeValues {
     return this.config.progressive ? this.scoring.progression(this.startArcade, this.time) : arcadeValuesOf(this.config);
+  }
+
+  /** A presentation of this object's Morse started sounding at `at` (audio clock). */
+  noteHeard(target: AnswerTarget, at: number): void {
+    this.answers.heard(target, at);
+  }
+
+  /** The player replayed the selected asteroid's Morse. */
+  noteReplay(): void {
+    if (this.selectedId !== null) this.answers.replayed({ kind: 'asteroid', id: this.selectedId });
+  }
+
+  /** The player looked a character up in the reference chart. */
+  noteLookup(char: string): void {
+    if (this.selectedId !== null) this.answers.lookedUp({ kind: 'asteroid', id: this.selectedId }, char);
   }
 
   get selected(): Asteroid | null {
@@ -220,6 +242,7 @@ export class Engine {
       const char = this.pool.pick(this.rng);
       const playDur = renderMorse(char, { wpm: this.config.wpm, extraCharUnits: this.config.extraCharUnits }).duration;
       this.bonus = spawnBonus(this.rng, { id: this.nextId++, kind: this.forcedBonusKind ?? pickBonusKind(this.rng), char, world: this.world, playDur });
+      this.answers.selected({ kind: 'bonus', id: this.bonus.id }); // a bonus can be answered without selecting it
     }
   }
 
@@ -242,6 +265,7 @@ export class Engine {
     this.scoreEvents.push({
       type: 'bonus', t: this.eventTime(), bonusId: b.id, kind: b.kind, char: b.char,
       base: b.points, streak, points, arcade: this.effectiveArcade(),
+      answer: this.answers.answer({ kind: 'bonus', id: b.id }, this.config.mode),
     });
     this.score += points;
     this.lastAward = { points, x: b.x, y: b.y, at: this.time };
@@ -302,6 +326,7 @@ export class Engine {
     }
     if (ch.toUpperCase() !== target.char) {
       target.hit = WRONG_FLASH_SECONDS;
+      this.answers.wrong({ kind: 'asteroid', id: target.id }, ch);
       this.recordStreakReset({ reason: 'wrong', asteroidId: target.id, typed: ch.toUpperCase() });
       this.lastWrong = { char: ch.toUpperCase(), at: this.time };
       // A few sparks off the rim: it was struck, but not destroyed.
@@ -334,6 +359,7 @@ export class Engine {
     this.scoreEvents.push({
       type: 'kill', t: this.eventTime(), asteroidId: a.id, char: a.char,
       base: ASTEROID_BASE_POINTS, streak, points, arcade: this.effectiveArcade(),
+      answer: this.answers.answer({ kind: 'asteroid', id: a.id }, this.config.mode),
     });
     this.streak = streak;
     this.score += points;
@@ -351,6 +377,7 @@ export class Engine {
   private setSelected(id: number | null): void {
     if (id === this.selectedId) return;
     this.selectedId = id;
+    if (id !== null) this.answers.selected({ kind: 'asteroid', id });
     this.events.selected?.(this.selected);
   }
 

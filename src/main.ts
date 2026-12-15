@@ -178,14 +178,14 @@ function startRound(demo: boolean): void {
     targeting: 'keyboard',
   };
   const cfg = runConfig(demo);
-  director = new Director(audio.createSink(), audio.createSink(), audio, log, cfg, audio.createSink());
+  director = new Director(audio.createSink(), audio.createSink(), audio, log, cfg, (target, at) => engine?.noteHeard(target, at), audio.createSink());
   const d = director;
-  engine = new Engine(cfg, WORLD, Math.random, {
+  engine = new Engine(cfg, WORLD, Math.random, audio, {
     selected: (a) => d.select(a),
     fired: () => audio?.sfx('pulse'),
     destroyed: () => audio?.sfx('explode'),
     wrong: () => audio?.sfx('wrong'),
-    bonusPlay: (b) => d.playBonus(b.char),
+    bonusPlay: (b) => d.playBonus(b),
     bonusCollected: () => { d.stopBonus(); audio?.sfx('explode'); },
     bonusGone: () => d.stopBonus(),
     shipLost: () => audio?.sfx('shipLost'),
@@ -366,7 +366,10 @@ function setReference(on: boolean): void {
 function answer(ch: string): void {
   if (!live() || !engine || !audio) return;
   if (referenceMode) {
-    if (director?.lookup(ch)) lastLookup = ch.toUpperCase();
+    if (director?.lookup(ch)) {
+      lastLookup = ch.toUpperCase();
+      engine.noteLookup(ch);
+    }
     return;
   }
   if (engine.claimBonus(ch)) return; // a heard bonus letter is not an asteroid attempt
@@ -420,7 +423,7 @@ window.addEventListener('keydown', (e) => {
       return;
     case ' ': // replay the selected asteroid
       e.preventDefault();
-      if (!e.repeat) director?.replay();
+      if (!e.repeat && director?.replay()) engine.noteReplay();
       return;
     case 'Tab': { // Tab selects farther, Shift+Tab selects nearer.
       e.preventDefault();
