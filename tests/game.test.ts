@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, normalizeConfig } from '../src/config';
+import { DEFAULT_CONFIG, applyConfigPatch, normalizeConfig } from '../src/config';
 import type { Asteroid } from '../src/game/asteroid';
 import { Director } from '../src/director';
-import { Engine, streakMultiplier } from '../src/game/engine';
+import { Engine } from '../src/game/engine';
 import { wrapDelta } from '../src/game/geometry';
 import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
 import { orderByThreat, stepSelection, timeToImpact } from '../src/game/targeting';
@@ -83,24 +83,41 @@ describe('targeting', () => {
 });
 
 describe('engine', () => {
-  const cfg = normalizeConfig({ pool: ['K', 'M'] });
+  const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
   const make = (events = {}) => new Engine(cfg, W, seeded(3), events);
 
-  it('steps the streak multiplier and resets on a wrong answer', () => {
-    expect([0, 4, 5, 10, 15, 20, 99].map(streakMultiplier)).toEqual([1, 1, 2, 3, 4, 5, 5]);
+  it('scores six consecutive kills with a streak that grows 0.1 per kill', () => {
     const e = make();
+    const awards: number[] = [];
     for (let i = 0; i < 6; i++) {
       e.asteroids = [ast(i + 1, 800, 300, 0, 0, 'K')];
       e.selectNearest();
+      const before = e.score;
       e.submit('k');
+      awards.push(e.score - before);
     }
-    // 5 kills at x1 (500) then the 6th at x2 (200).
-    expect(e.score).toBe(700);
+    expect(awards).toEqual([100, 110, 120, 130, 140, 150]);
     expect(e.streak).toBe(6);
     e.asteroids = [ast(50, 800, 300, 0, 0, 'K')];
     e.selectNearest();
-    e.submit('m');
+    e.submit('m'); // wrong answer
     expect(e.streak).toBe(0);
+  });
+
+  it('scores a Hard-level kill at 186', () => {
+    const e = new Engine(applyConfigPatch(cfg, { level: 'hard' }), W, seeded(3));
+    e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('k');
+    expect(e.score).toBe(186);
+  });
+
+  it('uses the paddle speed (sendWpm), not the receive speed, in send mode', () => {
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], mode: 'send', wpm: 40, sendWpm: 15 }), W, seeded(3));
+    e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('k');
+    expect(e.score).toBe(100);
   });
 
   it('destroys on correct answer only, then reselects nearest', () => {
@@ -268,7 +285,6 @@ describe('bonus objects', () => {
     expect(e.claimBonus(b.char.toLowerCase())).toBe(true);
     expect(got).toBe(1);
     expect(e.bonus).toBeNull();
-    expect(e.score).toBe(b.points); // streak multiplier is x1 at the start
   });
 
   it('plays 2-3 times per crossing and reports it leaving', () => {

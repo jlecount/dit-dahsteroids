@@ -1,4 +1,10 @@
-import type { Config } from '../config';
+import { arcadeValuesOf, type Config } from '../config';
+import {
+  CURRENT_SCORING_VERSION,
+  awardPoints,
+  getScoringVersion,
+  streakMultiplier as versionStreakMultiplier,
+} from '../../shared/scoring/scoring.js';
 import type { Rng } from '../rng';
 import { range } from '../rng';
 import { render as renderMorse } from '../cw/encoder';
@@ -19,13 +25,12 @@ import { orderByThreat, stepSelection } from './targeting';
 export const START_LIVES = 3;
 export const SAFE_SPAWN_DISTANCE = 220;
 export const RESPAWN_DELAY = 1.5;
-export const ASTEROID_POINTS = 100;
-export const STREAK_STEP = 5; // correct answers in a row per multiplier step
-export const MAX_MULTIPLIER = 5;
+/** Base points for one asteroid, before multipliers. */
+export const ASTEROID_BASE_POINTS = 100;
 
-/** Score multiplier for a streak: x1, +1 every STREAK_STEP kills, capped. */
+/** Streak multiplier under the current scoring version (the HUD shows it). */
 export function streakMultiplier(streak: number): number {
-  return Math.min(MAX_MULTIPLIER, 1 + Math.floor(streak / STREAK_STEP));
+  return versionStreakMultiplier(getScoringVersion(CURRENT_SCORING_VERSION), streak);
 }
 const HIT_FORGIVENESS = 0.85;
 /** Duration of the non-destructive impact flash on a wrong answer. */
@@ -66,6 +71,9 @@ export class Engine {
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
+  /** Scoring version this game is scored under (sub-project 2 sends it with the score). */
+  readonly scoringVersionId = CURRENT_SCORING_VERSION;
+  private readonly scoring = getScoringVersion(CURRENT_SCORING_VERSION);
   /** Correct answers in a row; reset by a wrong answer or a lost ship. */
   streak = 0;
   selectedId: number | null = null;
@@ -208,7 +216,7 @@ export class Engine {
     if (this.config.mode === 'receive' && b.played === 0) return false;
     if (this.selected?.char === c) return false;
     const def = BONUS_DEFS[b.kind];
-    const points = b.points * streakMultiplier(this.streak);
+    const points = this.award(b.points, Math.max(1, this.streak)); // a bonus does not change the streak
     this.score += points;
     this.lastAward = { points, x: b.x, y: b.y, at: this.time };
     if (this.ship) {
@@ -281,10 +289,23 @@ export class Engine {
     return 'correct';
   }
 
+  /** Points for one award under the current settings. The only caller of awardPoints. */
+  private award(base: number, streak: number): number {
+    const c = this.config;
+    return awardPoints(this.scoring, {
+      base,
+      streak,
+      charCount: c.pool.length,
+      wpm: c.mode === 'send' ? c.sendWpm : c.wpm,
+      arcade: arcadeValuesOf(c),
+    });
+  }
+
   private destroy(a: Asteroid): void {
     this.asteroids = this.asteroids.filter((x) => x.id !== a.id);
-    const points = ASTEROID_POINTS * streakMultiplier(this.streak);
-    this.streak++;
+    const streak = this.streak + 1; // the streak counts this kill
+    const points = this.award(ASTEROID_BASE_POINTS, streak);
+    this.streak = streak;
     this.score += points;
     this.lastAward = { points, x: a.x, y: a.y, at: this.time };
     this.explode(a.x, a.y, a.radius, 1);
