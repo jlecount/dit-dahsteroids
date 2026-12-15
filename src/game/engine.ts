@@ -1,4 +1,5 @@
 import { arcadeValuesOf, type Config } from '../config';
+import type { ArcadeValues } from '../../shared/scoring/scoring.js';
 import {
   CURRENT_SCORING_VERSION,
   awardPoints,
@@ -95,6 +96,8 @@ export class Engine {
   private pool: CharacterPool;
   private nextId = 1;
   private spawnTimer = 0.4;
+  /** Arcade values at the start of play; Progressive scales from these. */
+  private startArcade: ArcadeValues;
   private respawnTimer = 0;
   private bonusRange: readonly [number, number] = BONUS_INTERVAL;
   /** Dev: always spawn this kind instead of a weighted pick. */
@@ -108,6 +111,7 @@ export class Engine {
     private readonly events: EngineEvents = {},
   ) {
     this.config = config;
+    this.startArcade = arcadeValuesOf(config);
     this.world = world;
     this.pool = new CharacterPool(config.pool);
     this.ship = createShip(rng, world.width / 2, world.height / 2);
@@ -126,7 +130,13 @@ export class Engine {
 
   setConfig(config: Config): void {
     this.config = config;
+    this.startArcade = arcadeValuesOf(config);
     this.pool = new CharacterPool(config.pool);
+  }
+
+  /** Arcade values in effect right now: the configured ones, or the Progressive curve at this.time. */
+  effectiveArcade(): ArcadeValues {
+    return this.config.progressive ? this.scoring.progression(this.startArcade, this.time) : arcadeValuesOf(this.config);
   }
 
   get selected(): Asteroid | null {
@@ -172,7 +182,7 @@ export class Engine {
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.config.spawnInterval;
+      this.spawnTimer = this.effectiveArcade().spawnInterval;
       this.trySpawn();
     }
 
@@ -297,7 +307,7 @@ export class Engine {
       streak,
       charCount: c.pool.length,
       wpm: c.mode === 'send' ? c.sendWpm : c.wpm,
-      arcade: arcadeValuesOf(c),
+      arcade: this.effectiveArcade(),
     });
   }
 
@@ -365,11 +375,12 @@ export class Engine {
   }
 
   private trySpawn(): void {
-    if (this.asteroids.length >= this.config.maxAsteroids) return;
+    const arcade = this.effectiveArcade();
+    if (this.asteroids.length >= arcade.maxAsteroids) return;
     const a = spawnAsteroid(this.rng, {
       id: this.nextId,
       char: this.pool.pick(this.rng),
-      config: this.config,
+      config: { ...this.config, ...arcade },
       world: this.world,
       ship: this.ship,
       safeDistance: SAFE_SPAWN_DISTANCE,

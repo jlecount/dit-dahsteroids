@@ -87,6 +87,43 @@ describe('engine', () => {
   const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
   const make = (events = {}) => new Engine(cfg, W, seeded(3), events);
 
+  it('with Progressive off, difficulty does not change over time', () => {
+    const e = make();
+    e.time = 300; // five minutes of play
+    expect(e.effectiveArcade()).toEqual({ asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 });
+  });
+
+  it('with Progressive on, difficulty follows the curve: Medium at minute 5', () => {
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3));
+    expect(e.effectiveArcade()).toEqual({ asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 }); // minute 0
+    e.time = 299.9;
+    expect(e.effectiveArcade().asteroidSpeed).toBe(69.44); // still minute 4: 55 x 1.06^4
+    e.time = 300;
+    expect(e.effectiveArcade()).toEqual({ asteroidSpeed: 73.6, spawnInterval: 2.2, maxAsteroids: 7, asteroidSize: 0.86 });
+  });
+
+  it('with Progressive on, a kill at minute 5 scores 147', () => {
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, progressive: true }), W, seeded(3));
+    e.time = 300;
+    e.asteroids = [ast(1, 800, 300, 0, 0, 'K')];
+    e.selectNearest();
+    e.submit('k');
+    expect(e.score).toBe(147); // 100 x arcade multiplier 1.4663 (streak 1)
+  });
+
+  it('with Progressive on, the asteroid count rises past the starting max but never past 12', () => {
+    const e = new Engine(normalizeConfig({ pool: ['K', 'M'], progressive: true }), { width: 1280, height: 720 }, seeded(4));
+    e.time = 3600; // far past the limits: speed 150, interval 0.8, max 12, size 0.6
+    let peak = 0;
+    for (let i = 0; i < 400; i++) {
+      e.update(0.05);
+      if (e.ship) e.ship.invulnerable = 99; // keep the ship alive so the game does not end
+      peak = Math.max(peak, e.asteroids.length);
+    }
+    expect(peak).toBeGreaterThan(5); // Medium starts at 5
+    expect(peak).toBeLessThanOrEqual(12);
+  });
+
   it('scores six consecutive kills with a streak that grows 0.1 per kill', () => {
     const e = make();
     const awards: number[] = [];
