@@ -181,7 +181,7 @@ export function progressPanel(stats: CharStats[], onBack: () => void, onClear: (
     <h2>Progress</h2>
     ${
       stats.length
-        ? `<table class="stats"><tr><td>Char</td><td>Heard</td><td>Accuracy</td><td>Median</td><td>First try</td><td>Ref used</td><td>Trend</td></tr>${rows}</table>`
+        ? `<table class="stats"><tr><td>Char</td><td>Heard</td><td>Accuracy</td><td>Median</td><td>First try</td><td>Trend</td></tr>${rows}</table>`
         : '<p>No training history yet. Play a round and it will appear here.</p>'
     }
     <div class="row"><button id="back" type="button">Back</button><button id="clr" type="button">Clear history</button></div>`;
