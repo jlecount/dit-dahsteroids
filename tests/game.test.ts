@@ -302,7 +302,7 @@ describe('config', () => {
   it('rejects garbage and keeps a nonempty pool', () => {
     const c = normalizeConfig({ pool: ['~', '§'], wpm: 9999, mode: 'x' });
     expect(c.pool).toEqual(DEFAULT_CONFIG.pool);
-    expect(c.wpm).toBe(60);
+    expect(c.wpm).toBe(40);
     expect(c.mode).toBe('receive');
   });
 });

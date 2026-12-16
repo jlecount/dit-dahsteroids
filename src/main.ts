@@ -229,6 +229,8 @@ function startRound(demo: boolean): void {
     levelUp: (change) => {
       config = levelUpConfig(config, change.pool);
       saveConfig(config);
+      // The engine already holds the new pool when levelUp fires, so this setConfig does not hit the mid-level pool guard.
+      eng.setConfig(runConfig(false));
       d.setConfig(runConfig(false));
       startLevelIntro(d, eng, change.newChar);
     },
@@ -299,7 +301,8 @@ function applyConfig(): void {
   audio?.setVolume(config.volume);
   audio?.setSfx(config.sfx, config.sfxVolume);
   paddle.setOptions(paddleOptions());
-  engine?.setConfig(runConfig(state === 'demo'));
+  // A finished game keeps the settings it was played with; only a running game or the demo takes changes.
+  if (engine && !engine.gameOver) engine.setConfig(runConfig(state === 'demo'));
   director?.setConfig(runConfig(state === 'demo'));
 }
 
@@ -336,6 +339,7 @@ function openSettings(): void {
         const gameInProgress = engine !== null && !engine.gameOver && state !== 'demo';
         if (gameInProgress && changesGame(config, next)) {
           if (!confirm('You will have to abort your current game to change settings. Is this OK?')) return;
+          // Stored before quit(): quit() scores with engine.config.wpm, the running game's value, not the saved config.
           storeSettings(next, themeId, callsign);
           quit();
           return;

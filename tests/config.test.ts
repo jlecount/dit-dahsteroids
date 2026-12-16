@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, normalizeConfig, parseConfig, serializeConfig } from '../src/config';
+import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, normalizeConfig, parseConfig, serializeConfig, type Config } from '../src/config';
+import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 const EASY_VALUES = { asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 };
 const HARD_VALUES = { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 };
@@ -83,7 +84,54 @@ describe('config: applyConfigPatch', () => {
   });
 
   it('clamps like normalizeConfig', () => {
-    expect(applyConfigPatch(DEFAULT_CONFIG, { wpm: 9999 }).wpm).toBe(60);
+    expect(applyConfigPatch(DEFAULT_CONFIG, { wpm: 9999 }).wpm).toBe(40);
+  });
+});
+
+describe('config: normalizeConfig clamps to the settings slider ranges', () => {
+  // [key, slider min, slider max, a value inside the range]
+  const RANGES: ReadonlyArray<readonly [keyof Config, number, number, number]> = [
+    ['wpm', 5, 40, 20],
+    ['sidetone', 300, 1000, 650],
+    ['repeatGap', 0.3, 6, 2],
+    ['sendWpm', 5, 40, 12],
+    ['asteroidSpeed', 10, 200, 90],
+    ['spawnInterval', 0.5, 10, 4.5],
+    ['maxAsteroids', 1, 12, 7],
+    ['asteroidSize', 0.6, 1.6, 1.1],
+  ];
+
+  it.each(RANGES)('%s: values outside the slider range clamp to its ends', (key, lo, hi) => {
+    expect(normalizeConfig({ [key]: lo - 1000 })[key]).toBe(lo);
+    expect(normalizeConfig({ [key]: hi + 1000 })[key]).toBe(hi);
+  });
+
+  it.each(RANGES)('%s: values inside the slider range are kept', (key, _lo, _hi, inside) => {
+    expect(normalizeConfig({ [key]: inside })[key]).toBe(inside);
+  });
+
+  it('the defaults lie inside the slider ranges', () => {
+    for (const [key, lo, hi] of RANGES) {
+      expect(DEFAULT_CONFIG[key]).toBeGreaterThanOrEqual(lo);
+      expect(DEFAULT_CONFIG[key]).toBeLessThanOrEqual(hi);
+    }
+  });
+
+  it('the difficulty presets lie inside the arcade slider ranges', () => {
+    const presets = getScoringVersion(CURRENT_SCORING_VERSION).presets;
+    for (const preset of Object.values(presets)) {
+      for (const [key, lo, hi] of RANGES.filter(([k]) => k in preset)) {
+        expect(preset[key as keyof typeof preset]).toBeGreaterThanOrEqual(lo);
+        expect(preset[key as keyof typeof preset]).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+
+  it('each preset survives normalization unchanged', () => {
+    const presets = getScoringVersion(CURRENT_SCORING_VERSION).presets;
+    for (const preset of ['easy', 'medium', 'hard'] as const) {
+      expect(arcadeValuesOf(normalizeConfig({ difficulty: preset, ...presets[preset] }))).toEqual(presets[preset]);
+    }
   });
 });
 
@@ -129,5 +177,14 @@ describe('config: levelUpConfig', () => {
     expect(c.pool).toEqual(['K', 'M', 'R']);
     expect(c.kochLength).toBe(3);
     expect(c.wpm).toBe(30);
+  });
+
+  it('accepts a pool that is the Koch prefix of the new length, in any order', () => {
+    expect(() => levelUpConfig(DEFAULT_CONFIG, ['R', 'M', 'K'])).not.toThrow();
+  });
+
+  it('throws for a pool that is not a Koch prefix', () => {
+    expect(() => levelUpConfig(DEFAULT_CONFIG, ['K', 'M', 'S'])).toThrow();
+    expect(() => levelUpConfig(DEFAULT_CONFIG, ['K', 'M', 'Z'])).toThrow();
   });
 });

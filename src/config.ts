@@ -1,7 +1,7 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { isSupported } from './cw/alphabet';
-import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH } from './training/koch';
+import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH, isKochPool } from './training/koch';
 import { CharacterPool } from './training/character-pool';
 import type { ArcadeValues, Difficulty, PresetDifficulty } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
@@ -124,23 +124,23 @@ export function normalizeConfig(raw: unknown): Config {
     pool: pool.length > 0 ? pool : [...d.pool],
     kochLength: Math.round(clamp(r.kochLength, KOCH_MIN_LENGTH, KOCH_MAX_LENGTH, d.kochLength)),
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
-    wpm: clamp(r.wpm, 5, 60, d.wpm),
-    sidetone: clamp(r.sidetone, 300, 1200, d.sidetone),
+    wpm: clamp(r.wpm, 5, 40, d.wpm),
+    sidetone: clamp(r.sidetone, 300, 1000, d.sidetone),
     volume: clamp(r.volume, 0, 1, d.volume),
     sfx: typeof r.sfx === 'boolean' ? r.sfx : d.sfx,
     sfxVolume: clamp(r.sfxVolume, 0, 1, d.sfxVolume),
-    repeatGap: clamp(r.repeatGap, 0.2, 10, d.repeatGap),
+    repeatGap: clamp(r.repeatGap, 0.3, 6, d.repeatGap),
     maxRepeats: Math.round(clamp(r.maxRepeats, 0, 20, d.maxRepeats)),
     extraCharUnits: clamp(r.extraCharUnits, 0, 20, d.extraCharUnits),
     sendWpm: clamp(r.sendWpm, 5, 40, d.sendWpm),
     keyer: r.keyer === 'a' || r.keyer === 'single' ? r.keyer : 'b',
     paddleDevice: r.paddleDevice === 'keys' || r.paddleDevice === 'mouse' ? r.paddleDevice : 'both',
     paddleReverse: typeof r.paddleReverse === 'boolean' ? r.paddleReverse : d.paddleReverse,
-    asteroidSpeed: clamp(r.asteroidSpeed, 10, 250, d.asteroidSpeed),
+    asteroidSpeed: clamp(r.asteroidSpeed, 10, 200, d.asteroidSpeed),
     speedVariation: clamp(r.speedVariation, 0, 1, d.speedVariation),
-    spawnInterval: clamp(r.spawnInterval, 0.5, 20, d.spawnInterval),
-    maxAsteroids: Math.round(clamp(r.maxAsteroids, 1, 20, d.maxAsteroids)),
-    asteroidSize: clamp(r.asteroidSize, 0.5, 2, d.asteroidSize),
+    spawnInterval: clamp(r.spawnInterval, 0.5, 10, d.spawnInterval),
+    maxAsteroids: Math.round(clamp(r.maxAsteroids, 1, 12, d.maxAsteroids)),
+    asteroidSize: clamp(r.asteroidSize, 0.6, 1.6, d.asteroidSize),
   };
 
   return {
@@ -178,8 +178,11 @@ export function changesGame(current: Config, next: Config): boolean {
     || !sameArcade(arcadeValuesOf(current), arcadeValuesOf(next));
 }
 
-/** Settings after a Koch level change: the new pool and `kochLength: pool.length`. */
+/** Settings after a Koch level change: the new pool and `kochLength: pool.length`. Throws unless `pool` is a Koch pool. */
 export function levelUpConfig(config: Config, pool: readonly string[]): Config {
+  if (!isKochPool(pool, pool.length)) {
+    throw new Error(`Level pool is not a Koch pool: [${pool.join(', ')}]`);
+  }
   return { ...config, pool: [...pool], kochLength: pool.length };
 }
 
