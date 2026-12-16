@@ -8,6 +8,7 @@ import {
   ChunkQueueSender,
   MemoryChunkQueueStore,
   deleteLegacyScoreQueue,
+  postChunk,
   type PostChunk,
 } from '../src/training/chunkQueue';
 
@@ -208,6 +209,24 @@ describe('chunk request init', () => {
   it('measures the limit in UTF-8 bytes, not characters', () => {
     // 30 001 characters of 'é' are 60 002 bytes.
     expect(chunkRequestInit('é'.repeat(30_001)).keepalive).toBe(false);
+  });
+});
+
+describe('postChunk', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Chrome counts a keepalive request against its 64 KiB budget until the response body is read.
+  it('reads the response body before resolving, for every status', async () => {
+    for (const status of [201, 400, 500]) {
+      const response = new Response('{"ok":true}', { status });
+      vi.stubGlobal('fetch', vi.fn(async () => response));
+      const reply = await postChunk('{}');
+      expect(response.bodyUsed).toBe(true);
+      expect(reply.status).toBe(status);
+      expect(await reply.text()).toBe('{"ok":true}');
+    }
   });
 });
 

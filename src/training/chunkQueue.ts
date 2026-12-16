@@ -113,7 +113,15 @@ export function chunkRequestInit(body: string): RequestInit {
   };
 }
 
-export const postChunk: PostChunk = (body) => fetch('./api/games', chunkRequestInit(body));
+/**
+ * Posts one body and reads the response body before resolving. Chrome counts a keepalive request against its
+ * 64 KiB budget until its response body is read; unread bodies use up the budget and later keepalive posts fail.
+ */
+export const postChunk: PostChunk = async (body) => {
+  const response = await fetch('./api/games', chunkRequestInit(body));
+  const text = await response.text();
+  return { status: response.status, text: async () => text };
+};
 
 export const FLUSH_BATCH = 5;
 export const FLUSH_INTERVAL_MS = 60_000;
