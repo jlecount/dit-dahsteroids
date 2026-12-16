@@ -54,7 +54,9 @@ footer a { color:var(--mode); }
 button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-decoration:underline; }
 
 /* How To Play: one menu screen, one screen per section. */
-.howto { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:16px; background:rgba(0,0,0,.9); }
+.howto { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; overflow:auto; text-align:center; padding:16px; background:rgba(0,0,0,.9); }
+/* Empty auto-margin spacers centre the content vertically; they collapse to zero when the content is taller than the screen, so the top stays scrollable. */
+.howto::before, .howto::after { content:''; margin:auto; }
 #overlay .howto h1 { margin:0 0 14px; font-size:clamp(22px,4vw,40px); letter-spacing:.18em; color:var(--gold); text-shadow:0 0 14px var(--halo), 3px 3px 0 var(--accent); }
 .howto .story { margin:0 0 6px; max-width:520px; color:var(--dim); line-height:1.5; }
 .howto .story.last { margin-bottom:22px; color:var(--fg); }
