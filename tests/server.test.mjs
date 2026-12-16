@@ -3,10 +3,12 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { ABANDONED_AFTER_MS, MAX_BODY, cleanName, createApp, gameStatus } from '../server/app.mjs';
 import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
+import { GameChunker } from '../src/training/gameChunker.ts';
+import { chunkRequestBody } from '../src/training/chunkQueue.ts';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
 
 let server, base;
@@ -36,18 +38,24 @@ describe('server', () => {
   });
   it('rate limits per client address', async () => {
     const codes = [];
-    for (let i = 0; i < 7; i++) codes.push((await postGameAt(base, '3.3.3.3')).status);
+    for (let i = 0; i < 7; i++) codes.push((await postChunkAt(base, '3.3.3.3', firstChunk())).status);
     expect(codes.slice(0, 5).every((c) => c === 201)).toBe(true);
     expect(codes[6]).toBe(429);
-    expect((await postGameAt(base, '4.4.4.4')).status).toBe(201);
+    expect((await postChunkAt(base, '4.4.4.4', firstChunk())).status).toBe(201);
   });
 });
 
-const gameBody = (overrides = {}) => {
-  const playedAt = Date.now();
-  return { gameId: randomUUID(), playedAt, sentAt: playedAt + 1000, utcOffsetMinutes: -480, name: 'k1abc', record: sampleGameRecord(), ...overrides };
+const firstChunk = () => chunksFor(sampleGameRecord())[0];
+// Chunks for one game: chunk 0 opens each level with its first event, the tick sends events up to splitAt in
+// each level, and the final chunk closes the game with the rest.
+const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', finalName = name, reason = 'over', splitAt = 2 } = {}) => {
+  const chunker = new GameChunker({ gameId, playedAt: Date.now(), scoringVersion: 'v1', name });
+  const through = (count) => ({ ...record, levels: record.levels.map((level) => ({ ...level, events: level.events.slice(0, count) })) });
+  return [chunker.start(through(1)), chunker.tick(through(splitAt)), chunker.final(record, reason, finalName)];
 };
-const postGameAt = (baseUrl, ip, body = gameBody()) => fetch(`${baseUrl}/api/games`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } });
+const postChunkAt = (baseUrl, ip, chunk, sentAt = Date.now()) => fetch(`${baseUrl}/api/games`, {
+  method: 'POST', body: chunkRequestBody(chunk, sentAt), headers: { 'cf-connecting-ip': ip },
+});
 
 const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
 const startServer = async (dbPath) => {
@@ -67,8 +75,15 @@ describe('server: games', () => {
   });
   afterEach(() => stopServer(server));
 
-  const postGame = (overrides = {}) => postGameAt(base, `10.9.0.${++nextIp}`, gameBody(overrides));
-  const postRaw = (text) => fetch(`${base}/api/games`, { method: 'POST', body: text, headers: { 'cf-connecting-ip': `10.9.0.${++nextIp}` } });
+  const nextAddress = () => `10.9.0.${++nextIp}`;
+  const postChunk = (chunk, ip = nextAddress(), sentAt = Date.now()) => postChunkAt(base, ip, chunk, sentAt);
+  const postRaw = (text) => fetch(`${base}/api/games`, { method: 'POST', body: text, headers: { 'cf-connecting-ip': nextAddress() } });
+  // Posts every chunk of one game in order and resolves with their statuses.
+  const postGame = async ({ record = sampleGameRecord(), ip = nextAddress(), ...options } = {}) => {
+    const statuses = [];
+    for (const chunk of chunksFor(record, options)) statuses.push((await postChunk(chunk, ip)).status);
+    return statuses;
+  };
   const readGames = () => {
     const db = new DatabaseSync(dbPath);
     try {
@@ -77,18 +92,27 @@ describe('server: games', () => {
       db.close();
     }
   };
+  const readChunks = () => {
+    const db = new DatabaseSync(dbPath);
+    try {
+      return db.prepare('SELECT game_id, seq FROM game_chunks ORDER BY game_id, seq').all();
+    } finally {
+      db.close();
+    }
+  };
   const readBoard = async () => (await fetch(`${base}/api/scores`)).json();
 
-  it('stores a game with the score computed from the record', async () => {
+  it('stores a finished game with the score computed from the rebuilt record', async () => {
     const gameId = randomUUID();
-    const record = sampleGameRecord();
-    record.finalScore = 1;
-    expect((await postGame({ gameId, record })).status).toBe(201);
+    const ip = '10.9.5.1';
+    expect(await postGame({ gameId, ip })).toEqual([201, 201, 201]);
 
     const [row] = readGames();
     expect(row.game_id).toBe(gameId);
+    expect(row.state).toBe('finished');
+    expect(row.ip).toBe(ip);
     expect(row.score).toBe(scoreGameRecord(getScoringVersion('v1'), sampleGameRecord()));
-    expect(row.client_score).toBe(1);
+    expect(row.client_score).toBe(sampleGameRecord().finalScore);
     expect(row.name).toBe('K1ABC');
     expect(row.scoring_version).toBe('v1');
     expect(row.mode).toBe('receive');
@@ -97,21 +121,214 @@ describe('server: games', () => {
     expect(row.wpm).toBe(20);
     expect(row.hints).toBe(1);
     expect(row.duration_seconds).toBe(60);
-    expect(row.utc_offset_minutes).toBe(-480);
-    expect(JSON.parse(row.record)).toEqual(record);
+    expect(JSON.parse(row.record)).toEqual(sampleGameRecord());
+  });
+
+  it('creates a playing row from chunk 0 with the callsign', async () => {
+    expect((await postChunk(firstChunk())).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.state).toBe('playing');
+    expect(row.name).toBe('K1ABC');
+    expect(row.score).toBeNull();
+    expect(row.last_chunk_at).not.toBeNull();
   });
 
   it('stores one row when the same gameId is posted twice', async () => {
     const gameId = randomUUID();
-    expect((await postGame({ gameId })).status).toBe(201);
-    expect((await postGame({ gameId })).status).toBe(201);
+    expect(await postGame({ gameId })).toEqual([201, 201, 201]);
+    expect(await postGame({ gameId })).toEqual([201, 201, 201]);
     expect(readGames()).toHaveLength(1);
+    expect(readChunks()).toHaveLength(3);
+  });
+
+  it('drops a resent chunk', async () => {
+    const [start, tick] = chunksFor(sampleGameRecord());
+    const ip = nextAddress();
+    expect([(await postChunk(start, ip)).status, (await postChunk(tick, ip)).status]).toEqual([201, 201]);
+    expect([(await postChunk(start, ip)).status, (await postChunk(tick, ip)).status]).toEqual([201, 201]);
+
+    expect(readChunks().map((c) => c.seq)).toEqual([0, 1]);
+    expect(readGames()[0].state).toBe('playing');
+  });
+
+  it('drops a resent final chunk without changing the score', async () => {
+    const chunks = chunksFor(sampleGameRecord());
+    const ip = nextAddress();
+    for (const chunk of chunks) expect((await postChunk(chunk, ip)).status).toBe(201);
+    const [before] = readGames();
+
+    expect((await postChunk(chunks[2], ip)).status).toBe(201);
+    const [after] = readGames();
+    expect(after.state).toBe('finished');
+    expect(after.score).toBe(before.score);
+    expect(readChunks()).toHaveLength(3);
+  });
+
+  it('finishes when chunks arrive out of order', async () => {
+    const [start, tick, final] = chunksFor(sampleGameRecord(), { finalName: 'W1AW' });
+    const ip = nextAddress();
+    const statuses = [];
+    for (const chunk of [final, start, tick]) statuses.push((await postChunk(chunk, ip)).status);
+    expect(statuses).toEqual([201, 201, 201]);
+
+    const [row] = readGames();
+    expect(row.state).toBe('finished');
+    expect(row.name).toBe('W1AW');
+    expect(row.score).toBe(scoreGameRecord(getScoringVersion('v1'), sampleGameRecord()));
+  });
+
+  it('finishes when chunk 0 arrives last', async () => {
+    const [start, tick, final] = chunksFor(sampleGameRecord(), { finalName: 'W1AW' });
+    const ip = nextAddress();
+    for (const chunk of [tick, final, start]) expect((await postChunk(chunk, ip)).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.state).toBe('finished');
+    expect(row.name).toBe('W1AW');
+  });
+
+  it('finishes a game whose final chunk arrives late', async () => {
+    const [start, tick, final] = chunksFor(sampleGameRecord());
+    const ip = nextAddress();
+    expect([(await postChunk(start, ip)).status, (await postChunk(tick, ip)).status]).toEqual([201, 201]);
+    expect(readGames()[0].state).toBe('playing');
+
+    expect((await postChunk(final, ip)).status).toBe(201);
+    expect(readGames()[0].state).toBe('finished');
+  });
+
+  it('stores chunks for a game missing chunk 0 but never scores it', async () => {
+    const [, tick, final] = chunksFor(sampleGameRecord());
+    const ip = nextAddress();
+    expect((await postChunk(tick, ip)).status).toBe(201);
+    expect((await postChunk(final, ip)).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.state).toBe('playing');
+    expect(row.score).toBeNull();
+    expect(readChunks().map((c) => c.seq)).toEqual([1, 2]);
+  });
+
+  it('stores a quit game with its record and no score, off the board', async () => {
+    expect(await postGame({ reason: 'quit' })).toEqual([201, 201, 201]);
+
+    const [row] = readGames();
+    expect(row.state).toBe('quit');
+    expect(row.score).toBeNull();
+    expect(row.client_score).toBeNull();
+    expect(JSON.parse(row.record)).toEqual(sampleGameRecord());
+    expect(await readBoard()).toEqual([]);
+  });
+
+  it('stores a zero-score game but leaves it off the board', async () => {
+    const record = sampleGameRecord();
+    record.finalScore = 0;
+    for (const level of record.levels) {
+      level.events = [];
+      level.score = 0;
+    }
+    expect(await postGame({ record })).toEqual([201, 201, 201]);
+
+    const [row] = readGames();
+    expect(row.state).toBe('finished');
+    expect(row.score).toBe(0);
+    expect(await readBoard()).toEqual([]);
+  });
+
+  it('keeps the game playing when the rebuild fails', async () => {
+    const chunks = chunksFor(sampleGameRecord());
+    delete chunks[0].levels[1].start; // level 1 has events in later chunks but no start
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const ip = nextAddress();
+      for (const chunk of chunks) expect((await postChunk(chunk, ip)).status).toBe(201);
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('cannot rebuild game'));
+    } finally {
+      spy.mockRestore();
+    }
+
+    const [row] = readGames();
+    expect(row.state).toBe('playing');
+    expect(row.score).toBeNull();
+  });
+
+  it('keeps the game playing when the score is not finite', async () => {
+    const record = sampleGameRecord();
+    record.levels[0].settings.wpm = -1; // cwSpeed(-1) is NaN, so the level 1 awards are NaN
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await postGame({ record })).toEqual([201, 201, 201]);
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('non-finite score'));
+    } finally {
+      spy.mockRestore();
+    }
+
+    const [row] = readGames();
+    expect(row.state).toBe('playing');
+    expect(row.score).toBeNull();
+  });
+
+  it('rejects each invalid chunk field with 400 and stores nothing', async () => {
+    expect((await postRaw('[1]')).status).toBe(400);
+    // [label, index of the chunk in chunksFor() order, mutation of its request body]
+    const invalid = [
+      ['unknown body key', 1, (b) => { b.extra = 1; }],
+      ['empty gameId', 0, (b) => { b.gameId = ''; }],
+      ['gameId over 64 characters', 0, (b) => { b.gameId = 'x'.repeat(65); }],
+      ['non-numeric playedAt', 0, (b) => { b.playedAt = 'now'; }],
+      ['null sentAt', 0, (b) => { b.sentAt = null; }],
+      ['utcOffsetMinutes out of range', 0, (b) => { b.utcOffsetMinutes = 900; }],
+      ['fractional utcOffsetMinutes', 0, (b) => { b.utcOffsetMinutes = 1.5; }],
+      ['non-string name', 0, (b) => { b.name = 5; }],
+      ['negative seq', 0, (b) => { b.seq = -1; }],
+      ['fractional seq', 1, (b) => { b.seq = 1.5; }],
+      ['chunk 0 without scoringVersion', 0, (b) => { delete b.scoringVersion; }],
+      ['chunk 0 with unknown scoringVersion', 0, (b) => { b.scoringVersion = 'v9'; }],
+      ['level index -1', 0, (b) => { b.levels[0].index = -1; }],
+      ['start with empty pool', 0, (b) => { b.levels[0].start.settings.pool = []; }],
+      ['event with non-numeric base', 0, (b) => { b.levels[0].events[0].base = 'x'; }],
+      ['final reason lost', 2, (b) => { b.final.reason = 'lost'; }],
+      ['non-numeric final score', 2, (b) => { b.final.finalScore = 'x'; }],
+    ];
+    for (const [label, index, mutate] of invalid) {
+      const body = JSON.parse(chunkRequestBody(chunksFor(sampleGameRecord())[index], Date.now()));
+      mutate(body);
+      const res = await postRaw(JSON.stringify(body));
+      expect(res.status, label).toBe(400);
+      expect(typeof (await res.json()).error, label).toBe('string');
+    }
+    expect(readGames()).toHaveLength(0);
+    expect(readChunks()).toHaveLength(0);
+  });
+
+  it('stores NULL for a difficulty that is not a string and still accepts the game', async () => {
+    const record = sampleGameRecord();
+    record.levels[0].settings.difficulty = {};
+    expect(await postGame({ record })).toEqual([201, 201, 201]);
+
+    const [row] = readGames();
+    expect(row.difficulty).toBeNull();
+    expect(row.state).toBe('finished');
+  });
+
+  it('accepts out-of-range settings', async () => {
+    const record = sampleGameRecord();
+    record.levels[0].settings.wpm = 500;
+    expect(await postGame({ record })).toEqual([201, 201, 201]);
+    expect(readGames()[0].state).toBe('finished');
+  });
+
+  it('rejects a body over MAX_BODY (64 KiB) with 413', async () => {
+    expect(MAX_BODY).toBe(65536);
+    const res = await postRaw(JSON.stringify({ ...firstChunk(), name: 'x'.repeat(MAX_BODY) }));
+    expect(res.status).toBe(413);
   });
 
   it('corrects played_at for client clock skew', async () => {
     const playedAt = Date.now() - 86_400_000 - 5000;
     const sentAt = Date.now() - 86_400_000;
-    expect((await postGame({ playedAt, sentAt })).status).toBe(201);
+    expect((await postChunk({ ...firstChunk(), playedAt }, nextAddress(), sentAt)).status).toBe(201);
 
     const [row] = readGames();
     expect(Math.abs(row.played_at - (row.received_at - 5000))).toBeLessThanOrEqual(2000);
@@ -119,76 +336,7 @@ describe('server: games', () => {
   });
 
   it('accepts any playedAt, including the future', async () => {
-    expect((await postGame({ playedAt: Date.now() + 365 * 86_400_000 })).status).toBe(201);
-  });
-
-  it('rejects each invalid field with 400 and stores nothing', async () => {
-    const withRecord = (mutate) => {
-      const record = sampleGameRecord();
-      mutate(record);
-      return { record };
-    };
-    const invalid = [
-      ['non-object body', '[1]'],
-      ['unknown top-level key', { extra: 1 }],
-      ['empty gameId', { gameId: '' }],
-      ['gameId over 64 characters', { gameId: 'x'.repeat(65) }],
-      ['non-numeric playedAt', { playedAt: 'now' }],
-      ['null sentAt', { sentAt: null }],
-      ['utcOffsetMinutes out of range', { utcOffsetMinutes: 900 }],
-      ['fractional utcOffsetMinutes', { utcOffsetMinutes: 1.5 }],
-      ['non-string name', { name: 5 }],
-      ['unknown scoringVersion', withRecord((r) => { r.scoringVersion = 'v9'; })],
-      ['empty levels', withRecord((r) => { r.levels = []; })],
-      ['level without events', withRecord((r) => { delete r.levels[0].events; })],
-      ['level with empty pool', withRecord((r) => { r.levels[0].settings.pool = []; })],
-      ['kill event with non-numeric base', withRecord((r) => { r.levels[0].events[0].base = 'x'; })],
-      // Replaces the arcade object: the fixture shares one arcade object across events, so deleting a key would leak.
-      ['kill event without arcade.maxAsteroids', withRecord((r) => { r.levels[0].events[0].arcade = { asteroidSpeed: 55, spawnInterval: 3, asteroidSize: 1 }; })],
-    ];
-    for (const [label, change] of invalid) {
-      const res = typeof change === 'string' ? await postRaw(change) : await postGame(change);
-      expect(res.status, label).toBe(400);
-      expect(typeof (await res.json()).error, label).toBe('string');
-    }
-    expect(readGames()).toHaveLength(0);
-  });
-
-  it('stores NULL for summary columns that are not primitives and still accepts the game', async () => {
-    const gameId = randomUUID();
-    const record = sampleGameRecord();
-    record.finalScore = [];
-    record.durationSeconds = {};
-    record.levels[0].settings.difficulty = {};
-    expect((await postGame({ gameId, record })).status).toBe(201);
-
-    const [row] = readGames();
-    expect(row.client_score).toBeNull();
-    expect(row.duration_seconds).toBeNull();
-    expect(row.difficulty).toBeNull();
-    expect(JSON.parse(row.record)).toEqual(record);
-  });
-
-  it('rejects a record whose score is not finite with 400 and stores nothing', async () => {
-    const record = sampleGameRecord();
-    record.levels[0].settings.wpm = -1; // cwSpeed(-1) is NaN, so the level 1 awards are NaN
-    const res = await postGame({ record });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'bad record' });
-    expect(readGames()).toHaveLength(0);
-  });
-
-  it('accepts unknown keys inside the record and out-of-range settings', async () => {
-    const record = sampleGameRecord();
-    record.extra = 1;
-    record.levels[0].settings.wpm = 500;
-    expect((await postGame({ record })).status).toBe(201);
-  });
-
-  it('rejects a body over MAX_BODY (64 KiB) with 413', async () => {
-    expect(MAX_BODY).toBe(65536);
-    const res = await postRaw(JSON.stringify(gameBody({ name: 'x'.repeat(MAX_BODY) })));
-    expect(res.status).toBe(413);
+    expect((await postChunk({ ...firstChunk(), playedAt: Date.now() + 365 * 86_400_000 })).status).toBe(201);
   });
 
   it('ranks the board by server score, then earliest received', async () => {
@@ -200,11 +348,11 @@ describe('server: games', () => {
     const scoreB = scoreGameRecord(getScoringVersion('v1'), recordB);
     expect(scoreB).toBeGreaterThan(scoreA);
 
-    expect((await postGame({ gameId: 'game-a', record: recordA })).status).toBe(201);
+    await postGame({ gameId: 'game-a', record: recordA });
     await pause();
-    expect((await postGame({ gameId: 'game-b', record: recordB })).status).toBe(201);
+    await postGame({ gameId: 'game-b', record: recordB });
     await pause();
-    expect((await postGame({ gameId: 'game-c', record: recordA })).status).toBe(201);
+    await postGame({ gameId: 'game-c', record: recordA });
 
     const playedAt = Object.fromEntries(readGames().map((row) => [row.game_id, row.played_at]));
     expect(await readBoard()).toEqual([
@@ -215,7 +363,7 @@ describe('server: games', () => {
   });
 
   it('leaves other scoring versions off the board', async () => {
-    expect((await postGame({ gameId: 'current-game' })).status).toBe(201);
+    await postGame({ gameId: 'current-game' });
     const scoreV1 = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
 
     const db = new DatabaseSync(dbPath);
@@ -226,7 +374,7 @@ describe('server: games', () => {
   });
 
   it('leaves playing, quit and zero-score games off the board', async () => {
-    expect((await postGame({ gameId: 'counted-game' })).status).toBe(201);
+    await postGame({ gameId: 'counted-game' });
     const scoreCounted = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
 
     const db = new DatabaseSync(dbPath);
@@ -240,8 +388,8 @@ describe('server: games', () => {
   });
 
   it('reports the stored game count on /healthz', async () => {
-    expect((await postGame()).status).toBe(201);
-    expect((await postGame()).status).toBe(201);
+    await postGame();
+    await postGame();
     expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true, games: 2 });
   });
 
@@ -250,6 +398,7 @@ describe('server: games', () => {
     expect(res.status).toBe(404);
   });
 });
+
 
 describe('server: interim scores', () => {
   const createLegacyScoresTable = (dbPath) => {
@@ -376,25 +525,24 @@ describe('server: games table migration', () => {
   });
 });
 
+
 describe('client/server contract', () => {
-  // rewritten in the server chunk task
-  it.skip('stores every field the client sends', async () => {
+  it('stores every field the client sends', async () => {
     const dbPath = tempDbPath();
     const { server, base } = await startServer(dbPath);
     try {
-      const game = { gameId: randomUUID(), playedAt: Date.now(), utcOffsetMinutes: 0, name: 'k1 abc!', record: sampleGameRecord() };
-      const sentAt = Date.now();
-      const res = await fetch(`${base}/api/games`, { method: 'POST', body: JSON.stringify({ ...game, sentAt }), headers: { 'cf-connecting-ip': '10.9.2.1' } });
-      expect(res.status).toBe(201);
+      const chunks = chunksFor(sampleGameRecord(), { name: 'k1 abc!' });
+      for (const chunk of chunks) expect((await postChunkAt(base, '10.9.2.1', chunk)).status).toBe(201);
 
       const db = new DatabaseSync(dbPath);
       try {
         const [row] = db.prepare('SELECT * FROM games').all();
-        expect(row.game_id).toBe(game.gameId);
+        expect(row.game_id).toBe(chunks[0].gameId);
+        expect(row.state).toBe('finished');
         expect(row.name).toBe(cleanName('k1 abc!'));
-        expect(row.client_played_at).toBe(game.playedAt);
-        expect(row.utc_offset_minutes).toBe(game.utcOffsetMinutes);
-        expect(JSON.parse(row.record)).toEqual(JSON.parse(JSON.stringify(game.record)));
+        expect(row.client_played_at).toBe(chunks[0].playedAt);
+        expect(row.utc_offset_minutes).toBe(chunks[0].utcOffsetMinutes);
+        expect(JSON.parse(row.record)).toEqual(sampleGameRecord());
       } finally {
         db.close();
       }

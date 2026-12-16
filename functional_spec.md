@@ -575,13 +575,21 @@ Shared leaderboard persistence is a small self-hosted server (`server/`) that se
 
 The core game must not depend on the server's availability. On a static host, offline, or with the server down, the game uses local scores only.
 
-A finished game is sent to `POST /api/games` with its full game record. The server scores each record and stores it. The client keeps unsent games in a local queue (IndexedDB) and retries them every 60 seconds. A request the server rejects with a 4xx status other than 429 is dropped. A game is queued once: when its name is saved or skipped, or at game over when no name prompt is shown. Quitting a round in progress queues nothing.
+A running game is sent to `POST /api/games` as chunks: chunk 0 when it starts, a tick every 30 seconds while it runs, and a final chunk when it ends by game over or by quitting. The client keeps unsent chunks in a local queue (IndexedDB) and retries them every 60 seconds. A request the server rejects with a 4xx status other than 429 is dropped.
 
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
-The server accepts `POST /api/games` with the body fields `gameId`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `name` (optional) and `record`. It rejects unknown fields and records whose shape, levels or events cannot be scored, with 400. Request bodies are limited to 2 MB. Each client may send 10 requests per minute; further requests get 429.
+The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `name` (optional), `levels` and `final` (the final chunk only). It rejects unknown fields and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429.
 
-The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only. Every game is stored. A repeated `gameId` is ignored and still answered 201. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters.
+Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId` and `seq`) is ignored and still answered 201. A game is in one of three states:
+
+- `playing`: chunks are arriving. A playing game with no chunk for 10 minutes is shown as abandoned. The stored state stays `playing`.
+- `finished`: the final chunk has reason `over` and every chunk from 0 to the final chunk's `seq` is stored. The record is rebuilt from those chunks and scored by the server.
+- `quit`: the final chunk has reason `quit`. The record is rebuilt and stored with no score. Quit games are never on the board.
+
+A game whose chunk 0 never arrives is never scored. A game whose record cannot be rebuilt or scored stays `playing` and the server logs the reason.
+
+The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only, and is NULL for quit games. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The final chunk's callsign overrides chunk 0's.
 
 `GET /api/scores` returns the top 10 stored games of the current scoring version, ranked by server score, then earliest received. Each entry has `score`, `wpm`, `at` and, when named, `name`.
 

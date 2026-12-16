@@ -6,14 +6,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
+import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
 export const MAX_BODY = 64 * 1024;
 // A playing game with no chunk for longer than this is abandoned.
 export const ABANDONED_AFTER_MS = 600_000;
-// Every key a client may send in a POST /api/games body. Any other key is rejected.
-const GAME_POST_FIELDS = ['gameId', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'name', 'record'];
+// Every key a client may send in a POST /api/games body (one game chunk). Any other key is rejected.
+const GAME_POST_FIELDS = ['gameId', 'seq', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'scoringVersion', 'name', 'levels', 'final'];
 const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'];
 
 /**
@@ -37,8 +38,31 @@ const isKnownScoringVersion = (id) => {
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isFiniteNumber = (x) => typeof x === 'number' && Number.isFinite(x);
+const isNonNegativeInteger = (x) => Number.isInteger(x) && x >= 0;
 // Summary columns take only primitives the database can bind; the raw record JSON keeps every value.
 const finiteOrNull = (x) => (isFiniteNumber(x) ? x : null);
+
+/** Returns the first problem with a level's settings that the scoring cannot run on, or null. */
+function settingsProblem(settings) {
+  if (!isObject(settings)) return 'bad settings';
+  if (typeof settings.mode !== 'string') return 'bad settings.mode';
+  if (!Array.isArray(settings.pool) || settings.pool.length === 0) return 'bad settings.pool';
+  if (!isFiniteNumber(settings.wpm)) return 'bad settings.wpm';
+  if (!isFiniteNumber(settings.sendWpm)) return 'bad settings.sendWpm';
+  return null;
+}
+
+/** Returns the first problem with a score event that the scoring cannot run on, or null. */
+function eventProblem(event) {
+  if (!isObject(event)) return 'bad event';
+  if (event.type !== 'kill' && event.type !== 'bonus') return null;
+  if (!isFiniteNumber(event.base)) return 'bad event.base';
+  if (!isFiniteNumber(event.streak)) return 'bad event.streak';
+  if (!isObject(event.arcade) || !ARCADE_VALUE_FIELDS.every((k) => isFiniteNumber(event.arcade[k]))) return 'bad event.arcade';
+  return null;
+}
+
+const firstEventProblem = (events) => events.map(eventProblem).find((problem) => problem !== null) ?? null;
 
 /** Returns the first problem with a game record that the scoring cannot run on, or null. */
 function recordProblem(record) {
@@ -47,26 +71,15 @@ function recordProblem(record) {
   if (!Array.isArray(record.levels) || record.levels.length === 0) return 'bad record.levels';
   for (const level of record.levels) {
     if (!isObject(level)) return 'bad record.levels';
-    const settings = level.settings;
-    if (!isObject(settings)) return 'bad record.levels[].settings';
-    if (typeof settings.mode !== 'string') return 'bad record.levels[].settings.mode';
-    if (!Array.isArray(settings.pool) || settings.pool.length === 0) return 'bad record.levels[].settings.pool';
-    if (!isFiniteNumber(settings.wpm)) return 'bad record.levels[].settings.wpm';
-    if (!isFiniteNumber(settings.sendWpm)) return 'bad record.levels[].settings.sendWpm';
     if (!Array.isArray(level.events)) return 'bad record.levels[].events';
-    for (const event of level.events) {
-      if (!isObject(event)) return 'bad event';
-      if (event.type !== 'kill' && event.type !== 'bonus') continue;
-      if (!isFiniteNumber(event.base)) return 'bad event.base';
-      if (!isFiniteNumber(event.streak)) return 'bad event.streak';
-      if (!isObject(event.arcade) || !ARCADE_VALUE_FIELDS.every((k) => isFiniteNumber(event.arcade[k]))) return 'bad event.arcade';
-    }
+    const problem = settingsProblem(level.settings) ?? firstEventProblem(level.events);
+    if (problem !== null) return problem;
   }
   return null;
 }
 
-/** Returns the first problem with a POST /api/games body, or null. */
-function gameProblem(body) {
+/** Returns the first problem with a POST /api/games body (one game chunk), or null. */
+function chunkProblem(body) {
   if (!isObject(body)) return 'bad body';
   const unknownField = Object.keys(body).find((k) => !GAME_POST_FIELDS.includes(k));
   if (unknownField !== undefined) return `unknown field: ${unknownField}`;
@@ -75,7 +88,43 @@ function gameProblem(body) {
   if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
   if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
   if (body.name !== undefined && typeof body.name !== 'string') return 'bad name';
-  return recordProblem(body.record);
+  if (!isNonNegativeInteger(body.seq)) return 'bad seq';
+  // Chunk 0 carries the scoring version the game was played under; any other chunk may repeat it.
+  if ((body.seq === 0 || body.scoringVersion !== undefined) && !isKnownScoringVersion(body.scoringVersion)) return 'bad scoringVersion';
+  if (!Array.isArray(body.levels)) return 'bad levels';
+  for (const level of body.levels) {
+    if (!isObject(level)) return 'bad levels';
+    if (!isNonNegativeInteger(level.index)) return 'bad levels[].index';
+    if (level.start !== undefined) {
+      if (!isObject(level.start)) return 'bad start';
+      if (!isFiniteNumber(level.start.startSeconds)) return 'bad start.startSeconds';
+      if (!isFiniteNumber(level.start.startScore)) return 'bad start.startScore';
+      const problem = settingsProblem(level.start.settings);
+      if (problem !== null) return problem;
+    }
+    if (!Array.isArray(level.events)) return 'bad levels[].events';
+    const problem = firstEventProblem(level.events);
+    if (problem !== null) return problem;
+  }
+  if (body.final !== undefined) {
+    if (!isObject(body.final)) return 'bad final';
+    if (body.final.reason !== 'over' && body.final.reason !== 'quit') return 'bad final';
+    if (!isFiniteNumber(body.final.durationSeconds) || !isFiniteNumber(body.final.finalScore)) return 'bad final';
+  }
+  return null;
+}
+
+/** The summary columns of a games row, in the order finishGame binds them, taken from a rebuilt record. */
+function summaryOf(record) {
+  const firstSettings = record.levels[0].settings;
+  return [
+    firstSettings.mode,
+    typeof firstSettings.difficulty === 'string' ? firstSettings.difficulty : null,
+    typeof firstSettings.progressive === 'boolean' ? Number(firstSettings.progressive) : null,
+    firstSettings.mode === 'send' ? firstSettings.sendWpm : firstSettings.wpm,
+    record.levels.reduce((n, level) => n + level.events.filter((e) => e.type === 'kill' && e.hinted === true).length, 0),
+    finiteOrNull(record.durationSeconds),
+  ];
 }
 
 export const cleanName = (raw) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
@@ -160,11 +209,20 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     ) SELECT 'scores-' || id, name, scoring_version, score, score, wpm, hints, at, at, at, 'finished'
     FROM scores WHERE scoring_version IS NOT NULL`);
   }
-  // The first copy of a game wins: a repeated game_id is ignored.
-  const insertGame = db.prepare(`INSERT OR IGNORE INTO games (
-    game_id, name, scoring_version, score, client_score, mode, difficulty, progressive, wpm, hints,
-    duration_seconds, played_at, client_played_at, utc_offset_minutes, received_at, record, state
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'finished')`);
+  // A chunk whose (game_id, seq) is already stored is ignored, so a resent chunk changes nothing.
+  const insertChunk = db.prepare('INSERT OR IGNORE INTO game_chunks (game_id, seq, body, received_at) VALUES (?, ?, ?, ?)');
+  const insertPlayingGame = db.prepare(`INSERT OR IGNORE INTO games (
+    game_id, state, ip, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
+  ) VALUES (?, 'playing', ?, ?, ?, ?, ?, ?)`);
+  const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
+  const setScoringVersion = db.prepare('UPDATE games SET scoring_version = ? WHERE game_id = ?');
+  const setNameIfUnset = db.prepare('UPDATE games SET name = ? WHERE game_id = ? AND name IS NULL');
+  const setName = db.prepare('UPDATE games SET name = ? WHERE game_id = ?');
+  const gameRow = db.prepare('SELECT state, scoring_version FROM games WHERE game_id = ?');
+  const chunksOfGame = db.prepare('SELECT body FROM game_chunks WHERE game_id = ? ORDER BY seq');
+  const finishGame = db.prepare(`UPDATE games SET state = ?, score = ?, client_score = ?, mode = ?, difficulty = ?,
+    progressive = ?, wpm = ?, hints = ?, duration_seconds = ?, record = ? WHERE game_id = ?`);
+  const setReceivedAt = db.prepare('UPDATE games SET received_at = ? WHERE game_id = ?');
   const top = db.prepare(`SELECT name, score, wpm, played_at AS at FROM games
     WHERE scoring_version = ? AND state = 'finished' AND score > 0
     ORDER BY score DESC, received_at ASC LIMIT ?`);
@@ -207,46 +265,81 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     });
   }
 
+  /**
+   * Rebuilds and scores a playing game once its final chunk and every chunk before it are stored.
+   * A game that cannot be rebuilt or scored stays 'playing' and is logged. Runs inside the ingest transaction.
+   */
+  function settleGame(gameId, scoringVersion, now) {
+    const chunks = chunksOfGame.all(gameId).map((row) => JSON.parse(row.body));
+    const finalChunk = chunks.find((chunk) => chunk.final !== undefined);
+    if (finalChunk === undefined || scoringVersion === null) return;
+    if (chunks.filter((chunk) => chunk.seq <= finalChunk.seq).length !== finalChunk.seq + 1) return;
+
+    let record, problem;
+    try {
+      record = rebuildGameRecord(scoringVersion, chunks.slice(0, finalChunk.seq + 1));
+      problem = recordProblem(record);
+    } catch (e) {
+      problem = e.message;
+    }
+    if (problem !== null) {
+      console.error(`cannot rebuild game ${gameId}: ${problem}`);
+      return;
+    }
+
+    if (finalChunk.final.reason === 'quit') {
+      finishGame.run('quit', null, null, ...summaryOf(record), JSON.stringify(record), gameId);
+      return;
+    }
+    const score = scoreGameRecord(getScoringVersion(scoringVersion), record);
+    if (!Number.isFinite(score)) {
+      console.error(`non-finite score for game ${gameId}: ${score}`);
+      return;
+    }
+    finishGame.run('finished', score, finiteOrNull(record.finalScore), ...summaryOf(record), JSON.stringify(record), gameId);
+    setReceivedAt.run(now, gameId);
+    if (score !== record.finalScore) {
+      console.warn(`score mismatch for game ${gameId}: client ${record.finalScore} server ${score}`);
+    }
+  }
+
+  /** Stores one validated game chunk and settles its game, in one transaction. */
+  function ingestChunk(body, ip) {
+    const now = Date.now();
+    db.exec('BEGIN');
+    try {
+      const inserted = insertChunk.run(body.gameId, body.seq, JSON.stringify(body), now).changes;
+      if (inserted === 0) {
+        db.exec('COMMIT');
+        return;
+      }
+      // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
+      const playedAt = Math.round(body.playedAt + (now - body.sentAt));
+      insertPlayingGame.run(body.gameId, ip, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
+      touchGame.run(now, body.gameId);
+      const name = cleanName(body.name);
+      if (body.seq === 0) {
+        setScoringVersion.run(body.scoringVersion, body.gameId);
+        if (name) setNameIfUnset.run(name, body.gameId);
+      }
+      if (body.final !== undefined && name) setName.run(name, body.gameId);
+      const row = gameRow.get(body.gameId);
+      if (row.state === 'playing') settleGame(body.gameId, row.scoring_version, now);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
   async function api(req, res, path) {
     if (path === '/api/games' && req.method === 'POST') {
       if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
       let body;
       try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
-      const problem = gameProblem(body);
+      const problem = chunkProblem(body);
       if (problem !== null) return json(res, 400, { error: problem });
-      const { record } = body;
-      const score = scoreGameRecord(getScoringVersion(record.scoringVersion), record);
-      const firstSettings = record.levels[0].settings;
-      const wpm = firstSettings.mode === 'send' ? firstSettings.sendWpm : firstSettings.wpm;
-      const hints = record.levels.reduce((n, level) => n + level.events.filter((e) => e.type === 'kill' && e.hinted === true).length, 0);
-      if (!Number.isFinite(score)) {
-        console.error(`non-finite score for game ${body.gameId}: ${score}`);
-        return json(res, 400, { error: 'bad record' });
-      }
-      const receivedAt = Date.now();
-      // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
-      const playedAt = Math.round(body.playedAt + (receivedAt - body.sentAt));
-      const inserted = insertGame.run(
-        body.gameId,
-        cleanName(body.name) || null,
-        record.scoringVersion,
-        score,
-        finiteOrNull(record.finalScore),
-        firstSettings.mode,
-        typeof firstSettings.difficulty === 'string' ? firstSettings.difficulty : null,
-        typeof firstSettings.progressive === 'boolean' ? Number(firstSettings.progressive) : null,
-        wpm,
-        hints,
-        finiteOrNull(record.durationSeconds),
-        playedAt,
-        body.playedAt,
-        body.utcOffsetMinutes,
-        receivedAt,
-        JSON.stringify(record),
-      ).changes;
-      if (inserted === 1 && score !== record.finalScore) {
-        console.warn(`score mismatch for game ${body.gameId}: client ${record.finalScore} server ${score}`);
-      }
+      ingestChunk(body, clientIp(req));
       return json(res, 201, { ok: true });
     }
     if (path === '/api/scores' && req.method === 'GET') {
