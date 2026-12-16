@@ -56,6 +56,8 @@ export function settingsPanel(
       <select id="mode"><option value="receive" ${config.mode === 'receive' ? 'selected' : ''}>Receive (listen)</option><option value="send" ${config.mode === 'send' ? 'selected' : ''}>Send (see it, key it with a paddle)</option><option value="learning" ${config.mode === 'learning' ? 'selected' : ''}>Learning (see it and hear it)</option></select>
       <label for="playback">Playback</label>
       <select id="playback"><option value="continuous" ${config.playback === 'continuous' ? 'selected' : ''}>Continuous (repeats)</option><option value="once" ${config.playback === 'once' ? 'selected' : ''}>On selection only (Space replays)</option></select>
+      <label for="hints">Allow hints when the ~ key is pressed</label>
+      <select id="hints"><option value="off" ${config.hints ? '' : 'selected'}>Off</option><option value="on" ${config.hints ? 'selected' : ''}>On</option></select>
       <div id="characters-slot"></div>
       ${slider('wpm', 'CW speed (WPM)', 5, 40, 1, config.wpm)}
       ${slider('sidetone', 'Tone (Hz)', 300, 1000, 10, config.sidetone)}
@@ -115,6 +117,7 @@ export function settingsPanel(
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
       difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
+      hints: q<HTMLSelectElement>('hints').value === 'on',
     });
     onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });

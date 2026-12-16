@@ -153,7 +153,7 @@ function openProgress(): void {
 
 /** The demo above the setup panels runs a little busier than the real game so each change shows quickly. */
 const runConfig = (demo: boolean): Config => {
-  if (demo) return { ...config, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) };
+  if (demo) return { ...config, hints: false, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) };
   return config;
 };
 
@@ -218,7 +218,7 @@ function startRound(demo: boolean): void {
       d.setReferenceMode(false);
       saveSession();
       const callsign = loadCallsign();
-      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, ...(callsign ? { name: callsign } : {}) };
+      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, ...(callsign ? { name: callsign } : {}) };
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
       pendingScore = null;
@@ -377,7 +377,7 @@ function quit(): void {
   saveSession();
   if (engine) {
     const callsign = loadCallsign();
-    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, ...(callsign ? { name: callsign } : {}) };
+    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, ...(callsign ? { name: callsign } : {}) };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
   }
   showStart();
@@ -462,6 +462,11 @@ window.addEventListener('keydown', (e) => {
   if (state !== 'playing' || !engine || inForm) return;
   if (paddle.key(e, true)) {
     e.preventDefault();
+    return;
+  }
+  if (e.code === 'Backquote') { // the hint key never reaches answer(), whether or not hints are on
+    e.preventDefault();
+    if (!e.repeat) engine.hint();
     return;
   }
 

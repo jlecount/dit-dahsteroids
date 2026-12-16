@@ -228,7 +228,7 @@ export class Renderer {
       ctx.restore();
     }
 
-    if (showsCharacters(st.config.mode)) {
+    if (showsCharacters(st.config.mode) || a.hinted) {
       ctx.save();
       ctx.font = `bold ${Math.round(a.radius * 1.1)}px ui-monospace, Menlo, Consolas, monospace`;
       ctx.textAlign = 'center';
