@@ -121,13 +121,20 @@ export function gameRequestBody(game: QueuedGame, sentAt: number): string {
 /** Sends one request body to the server. Resolves with the response status and text; rejects on a network failure. */
 export type PostGame = (body: string) => Promise<{ status: number; text(): Promise<string> }>;
 
-export const postGame: PostGame = (body) =>
-  fetch('./api/games', {
+/** Browsers reject `keepalive` requests whose body exceeds 64 KiB; the margin below that covers headers. */
+export const KEEPALIVE_MAX_BYTES = 60_000;
+
+/** The fetch options for one request body. `keepalive` is set only when the browser accepts a body of this size. */
+export function gameRequestInit(body: string): RequestInit {
+  return {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,
-    keepalive: true,
-  });
+    keepalive: new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
+  };
+}
+
+export const postGame: PostGame = (body) => fetch('./api/games', gameRequestInit(body));
 
 export const FLUSH_BATCH = 5;
 export const FLUSH_INTERVAL_MS = 60_000;

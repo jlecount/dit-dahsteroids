@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sampleGameRecord } from './fixtures/gameRecord';
 import {
   FLUSH_BATCH,
+  KEEPALIVE_MAX_BYTES,
+  gameRequestInit,
   MemoryScoreQueueStore,
   ScoreQueueSender,
   gameRequestBody,
@@ -141,5 +143,20 @@ describe('score queue', () => {
     const game = queuedGame(sampleGameRecord(), 1, '');
     expect(game.name).toBeUndefined();
     expect(JSON.parse(gameRequestBody(game, 2))).not.toHaveProperty('name');
+  });
+});
+
+describe('game request init', () => {
+  it('sets keepalive for a body within the keepalive limit', () => {
+    expect(gameRequestInit('x'.repeat(KEEPALIVE_MAX_BYTES)).keepalive).toBe(true);
+  });
+
+  it('clears keepalive for a body over the keepalive limit', () => {
+    expect(gameRequestInit('x'.repeat(KEEPALIVE_MAX_BYTES + 1)).keepalive).toBe(false);
+  });
+
+  it('measures the limit in UTF-8 bytes, not characters', () => {
+    // 30 001 characters of 'é' are 60 002 bytes.
+    expect(gameRequestInit('é'.repeat(30_001)).keepalive).toBe(false);
   });
 });
