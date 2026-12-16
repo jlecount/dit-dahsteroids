@@ -153,7 +153,8 @@ export class CwAudio implements Clock {
   }
 
   createSink(): ToneSink {
-    const live = new Set<{ osc: OscillatorNode; gain: GainNode; end: number }>();
+    /** `envelope` carries the keying curves; `release` has no curves, so a cancel can always fade it. */
+    const live = new Set<{ osc: OscillatorNode; release: GainNode; end: number }>();
     const ctx = this.ctx;
     const out = this.master;
 
@@ -161,21 +162,23 @@ export class CwAudio implements Clock {
       tone(start, duration, frequency) {
         const ramp = Math.min(RAMP_SECONDS, duration / 2);
         const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        const envelope = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.value = frequency;
-        gain.gain.setValueAtTime(0, 0);
-        gain.gain.setValueCurveAtTime(RISE, start, ramp);
-        gain.gain.setValueAtTime(1, start + ramp);
-        gain.gain.setValueCurveAtTime(FALL, start + duration - ramp, ramp);
-        gain.gain.setValueAtTime(0, start + duration);
-        osc.connect(gain).connect(out);
-        const entry = { osc, gain, end: start + duration };
+        envelope.gain.setValueAtTime(0, 0);
+        envelope.gain.setValueCurveAtTime(RISE, start, ramp);
+        envelope.gain.setValueAtTime(1, start + ramp);
+        envelope.gain.setValueCurveAtTime(FALL, start + duration - ramp, ramp);
+        envelope.gain.setValueAtTime(0, start + duration);
+        const release = ctx.createGain();
+        osc.connect(envelope).connect(release).connect(out);
+        const entry = { osc, release, end: start + duration };
         live.add(entry);
         osc.onended = () => {
           live.delete(entry);
           osc.disconnect();
-          gain.disconnect();
+          envelope.disconnect();
+          release.disconnect();
         };
         osc.start(start);
         osc.stop(start + duration + 0.02);
@@ -183,9 +186,8 @@ export class CwAudio implements Clock {
       cancel() {
         const now = ctx.currentTime;
         for (const e of live) {
-          e.gain.gain.cancelScheduledValues(now);
-          // Short fade from wherever we are, then stop.
-          e.gain.gain.setTargetAtTime(0, now, 0.004);
+          // Short fade from wherever the envelope is, then stop.
+          e.release.gain.setTargetAtTime(0, now, 0.004);
           try {
             e.osc.stop(now + 0.03);
           } catch {
