@@ -815,6 +815,15 @@ describe('hints', () => {
     expect(off.asteroids[0]!.hinted).toBe(false);
   });
 
+  it('hint does nothing in modes that already show letters', () => {
+    for (const mode of ['learning', 'send'] as const) {
+      const e = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, hints: true, mode }), W, seeded(1), manualClock());
+      selectOnly(e, 1, 'K');
+      expect(e.hint()).toBe(false);
+      expect(e.asteroids[0]!.hinted).toBe(false);
+    }
+  });
+
   it('hint does nothing with no selection, after game over, or during a level intro', () => {
     const empty = new Engine(cfg, W, seeded(1), manualClock());
     empty.asteroids = [];

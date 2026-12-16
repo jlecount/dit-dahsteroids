@@ -1,4 +1,4 @@
-import { arcadeValuesOf, type Config } from '../config';
+import { arcadeValuesOf, showsCharacters, type Config } from '../config';
 import type { ArcadeValues } from '../../shared/scoring/scoring.js';
 import {
   CURRENT_SCORING_VERSION,
@@ -508,12 +508,12 @@ export class Engine {
 
   /**
    * Marks the selected asteroid hinted: its kill will score 0 and reset the streak.
-   * Returns false, changing nothing, when hints are off, the game is over or in a level intro,
-   * nothing is selected, or the asteroid is already hinted.
+   * Returns false, changing nothing, when hints are off, the mode already shows letters, the game is
+   * over or in a level intro, nothing is selected, or the asteroid is already hinted.
    */
   hint(): boolean {
     const target = this.selected;
-    if (!this.config.hints || this.gameOver || this.levelIntro !== null || !target || target.hinted) return false;
+    if (!this.config.hints || showsCharacters(this.config.mode) || this.gameOver || this.levelIntro !== null || !target || target.hinted) return false;
     target.hinted = true;
     return true;
   }
