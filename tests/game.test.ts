@@ -9,6 +9,8 @@ import { SPIN_STATES, createShip, thrust, updateShip } from '../src/game/ship';
 import { orderByThreat, stepSelection, timeToImpact } from '../src/game/targeting';
 import { seeded } from '../src/rng';
 import { TrainingLog } from '../src/training/log';
+import { GameChunker } from '../src/training/gameChunker';
+import { rebuildGameRecord } from '../shared/chunks/gameChunks';
 import type { LevelChange, ScoreEvent } from '../src/game/engine';
 import type { LevelRule } from '../src/game/level-rule';
 import { awardPoints, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
@@ -668,6 +670,25 @@ describe('levels', () => {
     expect(e.level).toBeGreaterThan(1);
     expect(scoreGameRecord(getScoringVersion('v1'), e.gameRecord())).toBe(e.score);
     expect(e.score).toBeGreaterThan(0);
+  });
+
+  it('chunks of a played game rebuild its record', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    const chunker = new GameChunker({ gameId: 'game-rebuild', playedAt: 0, scoringVersion: e.scoringVersionId });
+    const chunks = [chunker.start(e.gameRecord())];
+    kill(e, 1, 'K');
+    kill(e, 2, 'K');
+    chunks.push(chunker.tick(e.gameRecord()));
+    miss(e, 3, 'K', 'm');
+    s.ready = true;
+    kill(e, 4, 'K');
+    kill(e, 5, 'K');
+    kill(e, 6, 'K');
+    expect(e.level).toBeGreaterThan(1);
+    chunks.push(chunker.tick(e.gameRecord()));
+    chunks.push(chunker.final(e.gameRecord(), 'over'));
+    expect(rebuildGameRecord(e.scoringVersionId, chunks)).toEqual(e.gameRecord());
   });
 
   it('never changes level without a rule', () => {

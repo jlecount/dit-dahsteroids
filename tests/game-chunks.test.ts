@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rebuildGameRecord, type GameChunk } from '../shared/chunks/gameChunks';
+import { GameChunker } from '../src/training/gameChunker';
 import { sampleGameRecord } from './fixtures/gameRecord';
 
 const sample = sampleGameRecord();
@@ -64,5 +65,57 @@ describe('rebuildGameRecord', () => {
 
   it('throws without a final chunk', () => {
     expect(() => rebuildGameRecord(sample.scoringVersion, chunks.slice(0, 2))).toThrow(/final/);
+  });
+});
+
+describe('GameChunker', () => {
+  const game = { gameId: 'game-2', playedAt: 1_700_000_000_000, scoringVersion: sample.scoringVersion, name: 'K1ABC' };
+  const withLevels = (levels: typeof sample.levels) => ({ ...sample, levels });
+
+  it('chunk 0 carries the first level start, scoringVersion and name', () => {
+    const chunk = new GameChunker(game).start(sample);
+    expect(chunk.seq).toBe(0);
+    expect(chunk.scoringVersion).toBe(sample.scoringVersion);
+    expect(chunk.name).toBe('K1ABC');
+    expect(chunk.levels[0]!.start!.startScore).toBe(0);
+    expect('final' in chunk).toBe(false);
+  });
+
+  it('chunk 0 has no name key when none is given', () => {
+    const chunk = new GameChunker({ gameId: 'game-3', playedAt: 1, scoringVersion: sample.scoringVersion }).start(sample);
+    expect('name' in chunk).toBe(false);
+  });
+
+  it('a tick with nothing new has empty levels and the next seq', () => {
+    const chunker = new GameChunker(game);
+    chunker.start(sample);
+    expect(chunker.tick(sample)).toMatchObject({ seq: 1, levels: [] });
+  });
+
+  it('a tick carries only new events and new level starts', () => {
+    const snapshotA = withLevels([{ ...levelZero, events: [kill0] }]);
+    const snapshotB = withLevels([levelZero, { ...levelOne, events: [bonus] }]);
+    const chunker = new GameChunker(game);
+    chunker.start(snapshotA);
+    const tick = chunker.tick(snapshotB);
+    expect(tick.levels[0]).toEqual({ index: 0, events: [kill1, levelZero.events[2]] });
+    expect(tick.levels[1]!.start).toEqual({
+      settings: levelOne.settings,
+      startSeconds: levelOne.startSeconds,
+      startScore: levelZero.score,
+    });
+  });
+
+  it('final carries reason, duration, score and name', () => {
+    const chunk = new GameChunker(game).final(sample, 'over', 'W1AW');
+    expect(chunk.final).toEqual({ reason: 'over', durationSeconds: sample.durationSeconds, finalScore: sample.finalScore });
+    expect(chunk.name).toBe('W1AW');
+  });
+
+  it('methods throw after final', () => {
+    const chunker = new GameChunker(game);
+    chunker.final(sample, 'over');
+    expect(() => chunker.tick(sample)).toThrow();
+    expect(() => chunker.final(sample, 'quit')).toThrow();
   });
 });
