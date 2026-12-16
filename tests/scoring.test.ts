@@ -4,9 +4,14 @@ import {
   arcadeMultiplier,
   awardPoints,
   getScoringVersion,
+  scoreGameRecord,
   streakMultiplier,
   type ArcadeValues,
+  type ScorableEvent,
+  type ScorableLevel,
+  type ScorableRecord,
 } from '../shared/scoring/scoring.js';
+import { sampleGameRecord } from './fixtures/gameRecord';
 
 const v = getScoringVersion(CURRENT_SCORING_VERSION);
 const EASY: ArcadeValues = { asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 };
@@ -129,5 +134,55 @@ describe('scoring v1: progression', () => {
     expect(() => v.progression(MEDIUM, -1)).toThrow(/activeSeconds/);
     expect(() => v.progression(MEDIUM, Number.NaN)).toThrow(/activeSeconds/);
     expect(() => v.progression(MEDIUM, Number.POSITIVE_INFINITY)).toThrow(/activeSeconds/);
+  });
+});
+
+describe('scoreGameRecord', () => {
+  const ARCADE_MEDIUM: ArcadeValues = { asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 };
+  const level = (mode: string, wpm: number, sendWpm: number, pool: string[], events: ScorableEvent[]): ScorableLevel => ({
+    settings: { mode, pool, wpm, sendWpm },
+    events,
+  });
+
+  it('sums awardPoints over kill and bonus events', () => {
+    const record: ScorableRecord = {
+      levels: [
+        level('receive', 15, 15, ['K', 'M'], [
+          { type: 'kill', base: 100, streak: 1, arcade: ARCADE_MEDIUM },
+          { type: 'bonus', base: 500, streak: 2, arcade: ARCADE_MEDIUM },
+        ]),
+      ],
+    };
+    const want =
+      awardPoints(v, { base: 100, charCount: 2, wpm: 15, arcade: ARCADE_MEDIUM, streak: 1 }) +
+      awardPoints(v, { base: 500, charCount: 2, wpm: 15, arcade: ARCADE_MEDIUM, streak: 2 });
+    expect(scoreGameRecord(v, record)).toBe(want);
+  });
+
+  it('uses sendWpm in send mode and the level pool size', () => {
+    const record: ScorableRecord = {
+      levels: [level('send', 40, 10, ['K', 'M', 'R', 'S', 'U'], [{ type: 'kill', base: 100, streak: 3, arcade: ARCADE_MEDIUM }])],
+    };
+    expect(scoreGameRecord(v, record)).toBe(
+      awardPoints(v, { base: 100, streak: 3, arcade: ARCADE_MEDIUM, charCount: 5, wpm: 10 }),
+    );
+  });
+
+  it('scores streak_reset and unknown event types as 0', () => {
+    const record: ScorableRecord = {
+      levels: [level('receive', 15, 15, ['K'], [{ type: 'streak_reset' }, { type: 'something_new' }])],
+    };
+    expect(scoreGameRecord(v, record)).toBe(0);
+  });
+
+  it('scores a hinted kill as 0, as the engine does', () => {
+    const record: ScorableRecord = {
+      levels: [level('receive', 15, 15, ['K'], [{ type: 'kill', base: 100, streak: 1, hinted: true, arcade: ARCADE_MEDIUM }])],
+    };
+    expect(scoreGameRecord(v, record)).toBe(0);
+  });
+
+  it('matches the fixture finalScore', () => {
+    expect(scoreGameRecord(v, sampleGameRecord())).toBe(sampleGameRecord().finalScore);
   });
 });

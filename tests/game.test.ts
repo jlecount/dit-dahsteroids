@@ -11,7 +11,7 @@ import { seeded } from '../src/rng';
 import { TrainingLog } from '../src/training/log';
 import type { LevelChange, ScoreEvent } from '../src/game/engine';
 import type { LevelRule } from '../src/game/level-rule';
-import { awardPoints, getScoringVersion } from '../shared/scoring/scoring.js';
+import { awardPoints, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 
 const W = { width: 1000, height: 600 };
 const ast = (id: number, x: number, y: number, vx = 0, vy = 0, char = 'K'): Asteroid => ({
@@ -653,6 +653,21 @@ describe('levels', () => {
     expect(record.levels[1]!.settings.startArcade).toEqual(record.levels[0]!.settings.startArcade);
     expect(record.levels[0]!.score + record.levels[1]!.score).toBe(record.finalScore);
     expect(record.levels[0]!.events.length + record.levels[1]!.events.length).toBe(e.scoreEvents.length);
+  });
+
+  it('scoreGameRecord of the record equals the engine score', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    kill(e, 1, 'K');
+    kill(e, 2, 'K');
+    miss(e, 3, 'K', 'm');
+    s.ready = true;
+    kill(e, 4, 'K');
+    kill(e, 5, 'K');
+    kill(e, 6, 'K');
+    expect(e.level).toBeGreaterThan(1);
+    expect(scoreGameRecord(getScoringVersion('v1'), e.gameRecord())).toBe(e.score);
+    expect(e.score).toBeGreaterThan(0);
   });
 
   it('never changes level without a rule', () => {

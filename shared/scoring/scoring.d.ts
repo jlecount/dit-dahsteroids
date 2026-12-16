@@ -50,3 +50,26 @@ export declare function arcadeMultiplier(version: ScoringVersion, arcade: Arcade
 export declare function streakMultiplier(version: ScoringVersion, streak: number): number;
 /** Integer points for one award. */
 export declare function awardPoints(version: ScoringVersion, input: AwardInput): number;
+
+/** The fields of one game event that scoring reads. Kill and bonus events carry base, streak and arcade. */
+export interface ScorableEvent {
+  type: string;
+  base?: number;
+  streak?: number;
+  arcade?: ArcadeValues;
+  /** A hinted kill scores 0. */
+  hinted?: boolean;
+}
+
+/** One level of a game record: the settings it was played under and its events. */
+export interface ScorableLevel {
+  settings: { mode: string; pool: readonly string[]; wpm: number; sendWpm: number };
+  events: readonly ScorableEvent[];
+}
+
+export interface ScorableRecord {
+  levels: readonly ScorableLevel[];
+}
+
+/** Sum of awardPoints over every kill and bonus event. Other event types score nothing. */
+export declare function scoreGameRecord(version: ScoringVersion, record: ScorableRecord): number;

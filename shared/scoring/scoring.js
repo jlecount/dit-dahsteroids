@@ -71,3 +71,25 @@ export function awardPoints(version, input) {
       m.streak(input.streak),
   );
 }
+
+/**
+ * Sum of awardPoints over every kill and bonus event in a game record. Other event types score nothing.
+ * A hinted kill scores 0, as in the engine. Throws when a kill or bonus event lacks its award inputs.
+ */
+export function scoreGameRecord(version, record) {
+  let total = 0;
+  for (const level of record.levels) {
+    const { settings } = level;
+    const wpm = settings.mode === 'send' ? settings.sendWpm : settings.wpm;
+    const charCount = settings.pool.length;
+    for (const event of level.events) {
+      if (event.type !== 'kill' && event.type !== 'bonus') continue;
+      if (event.type === 'kill' && event.hinted) continue;
+      if (event.base === undefined || event.streak === undefined || event.arcade === undefined) {
+        throw new Error(`${event.type} event is missing base, streak or arcade`);
+      }
+      total += awardPoints(version, { base: event.base, charCount, wpm, arcade: event.arcade, streak: event.streak });
+    }
+  }
+  return total;
+}
