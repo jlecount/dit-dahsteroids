@@ -18,20 +18,18 @@ const LEVEL_INTRO_GAP = 1;
 const LEVEL_INTRO_DELAY = 0.6;
 
 /**
- * Decides what is audible. Only the selected asteroid transmits; changing the
- * target cancels the old playback; reference playback pre-empts the target's
- * and the target resumes afterwards.
+ * Decides what is audible. Only the selected asteroid transmits on the target
+ * transmitter; changing the target cancels the old playback; the level intro
+ * plays on its own transmitter and pre-empts the target.
  */
 export class Director {
   private readonly target: Transmitter;
-  private readonly reference: Transmitter;
+  private readonly intro: Transmitter;
   private readonly bonus: Transmitter | null;
   private selected: Asteroid | null = null;
-  private referenceMode = false;
-  private referencePlaying = false;
   /** True from `playLevelIntro` until its last play ends or `stopAll` cancels it. */
   private levelIntroPlaying = false;
-  /** A bonus letter waiting for the target/reference to finish sounding. */
+  /** A bonus letter waiting for the target/intro to finish sounding. */
   private bonusPending: { id: number; char: string } | null = null;
   private bonusPlaying = false;
   /** Whether the target should be restarted when the bonus letter ends. */
@@ -39,8 +37,8 @@ export class Director {
 
   constructor(
     targetSink: ToneSink,
-    referenceSink: ToneSink,
-    private readonly clock: Clock,
+    introSink: ToneSink,
+    clock: Clock,
     private readonly log: TrainingLog,
     private config: Config,
     /** A presentation of an asteroid's or bonus's Morse started sounding at `at` (audio clock). */
@@ -48,7 +46,7 @@ export class Director {
     bonusSink?: ToneSink,
   ) {
     this.target = new Transmitter(targetSink, clock);
-    this.reference = new Transmitter(referenceSink, clock);
+    this.intro = new Transmitter(introSink, clock);
     this.bonus = bonusSink ? new Transmitter(bonusSink, clock) : null;
   }
 
@@ -56,49 +54,15 @@ export class Director {
     this.config = config;
   }
 
-  get inReferenceMode(): boolean {
-    return this.referenceMode;
-  }
-
   select(a: Asteroid | null): void {
     this.selected = a;
     this.log.selectTarget(a?.id ?? null, a?.char ?? '');
     this.target.cancel();
-    if (a && !this.referencePlaying) this.playTarget(SELECT_DELAY);
-  }
-
-  setReferenceMode(on: boolean): void {
-    this.referenceMode = on;
-    if (!on && !this.levelIntroPlaying) {
-      this.reference.cancel();
-      this.referencePlaying = false;
-      this.playTarget(RESUME_DELAY);
-    }
-  }
-
-  /** Play a character on request; returns false if it isn't playable. */
-  lookup(ch: string): boolean {
-    if (!isSupported(ch) || this.levelIntroPlaying) return false;
-    this.target.cancel();
-    this.dropBonus();
-    this.referencePlaying = true;
-    this.log.recordReference(this.clock.now(), ch.toUpperCase());
-    this.reference.start(ch.toUpperCase(), {
-      wpm: this.config.wpm,
-      frequency: this.config.sidetone,
-      extraCharUnits: this.config.extraCharUnits,
-      repeatGap: 1,
-      maxPresentations: 1,
-      onComplete: () => {
-        this.referencePlaying = false;
-        this.playTarget(RESUME_DELAY);
-      },
-    });
-    return true;
+    if (a) this.playTarget(SELECT_DELAY);
   }
 
   /**
-   * Play `char` LEVEL_INTRO_PLAYS times on the reference transmitter, in every
+   * Play `char` LEVEL_INTRO_PLAYS times on the intro transmitter, in every
    * mode. `onDone` runs once, after the last play ends. `stopAll`, or a newer
    * intro, cancels this intro without calling `onDone`.
    */
@@ -106,7 +70,7 @@ export class Director {
     if (!isSupported(char)) throw new Error(`Cannot play level intro for "${char}"`);
     this.stopAll();
     this.levelIntroPlaying = true;
-    this.reference.start(char.toUpperCase(), {
+    this.intro.start(char.toUpperCase(), {
       wpm: this.config.wpm,
       frequency: this.config.sidetone,
       extraCharUnits: this.config.extraCharUnits,
@@ -123,22 +87,21 @@ export class Director {
 
   stopAll(): void {
     this.target.cancel();
-    this.reference.cancel();
+    this.intro.cancel();
     this.dropBonus();
-    this.referencePlaying = false;
     this.levelIntroPlaying = false;
   }
 
   update(): void {
     this.target.update();
-    this.reference.update();
+    this.intro.update();
     this.bonus?.update();
     this.tryStartBonus();
   }
 
   /**
    * Sound a bonus object's letter once (receive mode only). It never overlaps
-   * the target or a reference lookup: if one is sounding, the bonus waits for
+   * the target or the level intro: if one is sounding, the bonus waits for
    * it to end, and the target is held back until the bonus letter finishes.
    */
   playBonus(bonus: { id: number; char: string }): void {
@@ -152,7 +115,7 @@ export class Director {
   stopBonus(): void {
     const wasPlaying = this.bonusPlaying;
     this.dropBonus();
-    if (wasPlaying && this.resumeTarget && !this.referencePlaying) this.playTarget(RESUME_DELAY);
+    if (wasPlaying && this.resumeTarget) this.playTarget(RESUME_DELAY);
   }
 
   private dropBonus(): void {
@@ -164,7 +127,7 @@ export class Director {
   private tryStartBonus(): void {
     const pending = this.bonusPending;
     if (pending === null || !this.bonus) return;
-    if (this.target.sounding || this.referencePlaying || this.levelIntroPlaying) return;
+    if (this.target.sounding || this.levelIntroPlaying) return;
     this.bonusPending = null;
     this.bonusPlaying = true;
     this.resumeTarget = this.target.active;
@@ -179,14 +142,14 @@ export class Director {
       onStart: (s) => this.onHeard({ kind: 'bonus', id: pending.id }, s.start),
       onComplete: () => {
         this.bonusPlaying = false;
-        if (this.resumeTarget && !this.referencePlaying) this.playTarget(RESUME_DELAY);
+        if (this.resumeTarget) this.playTarget(RESUME_DELAY);
       },
     });
   }
 
   /** Play the selected asteroid's character again from the start. */
   replay(): boolean {
-    if (this.referencePlaying || this.levelIntroPlaying || !this.selected || this.config.mode === 'send') return false;
+    if (this.levelIntroPlaying || !this.selected || this.config.mode === 'send') return false;
     this.target.cancel();
     this.playTarget(SELECT_DELAY);
     return true;

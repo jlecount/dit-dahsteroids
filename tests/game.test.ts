@@ -308,15 +308,13 @@ describe('config', () => {
 });
 
 describe('training log', () => {
-  it('records latency from transmission end, flags early, counts reference use', () => {
+  it('records latency from transmission end and flags early answers', () => {
     const log = new TrainingLog();
     log.selectTarget(5, 'K');
     log.presentationEnded(5, 10);
-    log.recordReference(11, 'M');
     const a = log.recordAttempt(12.5, 'k', false)!;
     expect(a.correct).toBe(true);
     expect(a.latency).toBeCloseTo(2.5);
-    expect(a.referenceUses).toBe(1);
     expect(a.heard).toBe(1);
     log.selectTarget(6, 'M');
     log.presentationEnded(6, 20);
@@ -467,7 +465,6 @@ describe('answer facts', () => {
     e.noteHeard({ kind: 'asteroid', id: 1 }, 10.2);
     clock.t = 11;
     e.noteReplay();
-    e.noteLookup('k');
     clock.t = 11.5;
     e.submit('m'); // wrong
     clock.t = 12;
@@ -476,7 +473,7 @@ describe('answer facts', () => {
       type: 'kill',
       answer: {
         firstSelectedAt: 10, firstHeardAt: 10.2, answeredAt: 12, answerSeconds: 1.8, answerFrom: 'first_heard',
-        presentationsHeard: 1, replays: 1, lookups: [{ char: 'K', at: 11 }], wrongAttempts: [{ char: 'M', at: 11.5 }],
+        presentationsHeard: 1, replays: 1, wrongAttempts: [{ char: 'M', at: 11.5 }],
       },
     });
   });
@@ -950,66 +947,66 @@ describe('Director level intro', () => {
   const setup = (mode: 'receive' | 'send' = 'receive') => {
     const clock = manualClock();
     const targetTones: Span[] = [];
-    const referenceTones: Span[] = [];
+    const introTones: Span[] = [];
     const recorder = (into: Span[]) => ({
       tone: (s: number, d: number) => void into.push({ s, e: s + d }),
       cancel: () => {},
     });
-    const d = new Director(recorder(targetTones), recorder(referenceTones), clock, new TrainingLog(),
+    const d = new Director(recorder(targetTones), recorder(introTones), clock, new TrainingLog(),
       { ...DEFAULT_CONFIG, mode, playback: 'once' as const }, () => {});
     const run = (until: number) => { while (clock.t < until - 1e-9) { clock.t += 0.05; d.update(); } };
-    return { d, clock, targetTones, referenceTones, run };
+    return { d, clock, targetTones, introTones, run };
   };
 
   it('plays the new character 3 times, then reports done', () => {
-    const { d, referenceTones, run } = setup();
+    const { d, introTones, run } = setup();
     let done = 0;
     d.playLevelIntro('R', () => done++);
     run(15);
-    expect(referenceTones).toHaveLength(9); // 'R' is .-. : 3 tones per play
+    expect(introTones).toHaveLength(9); // 'R' is .-. : 3 tones per play
     expect(done).toBe(1);
   });
 
   it('plays in Send mode too', () => {
-    const { d, referenceTones, run } = setup('send');
+    const { d, introTones, run } = setup('send');
     let done = 0;
     d.playLevelIntro('R', () => done++);
     run(15);
-    expect(referenceTones).toHaveLength(9);
+    expect(introTones).toHaveLength(9);
     expect(done).toBe(1);
   });
 
   it('starts after a 0.6 s delay and leaves a 1 s gap between plays', () => {
-    const { d, referenceTones, run } = setup();
+    const { d, introTones, run } = setup();
     d.playLevelIntro('R', () => {});
     run(15);
-    expect(referenceTones[0]!.s).toBeCloseTo(0.6);
-    const playEnd = referenceTones[2]!.e;
-    expect(referenceTones[3]!.s - playEnd).toBeCloseTo(1);
-    expect(referenceTones[6]!.s - referenceTones[5]!.e).toBeCloseTo(1);
+    expect(introTones[0]!.s).toBeCloseTo(0.6);
+    const playEnd = introTones[2]!.e;
+    expect(introTones[3]!.s - playEnd).toBeCloseTo(1);
+    expect(introTones[6]!.s - introTones[5]!.e).toBeCloseTo(1);
   });
 
   it('reports done only after the last play has ended', () => {
-    const { d, clock, referenceTones, run } = setup();
+    const { d, clock, introTones, run } = setup();
     let doneAt: number | null = null;
     d.playLevelIntro('R', () => { doneAt = clock.t; });
     run(15);
-    const lastToneEnd = referenceTones[8]!.e;
+    const lastToneEnd = introTones[8]!.e;
     expect(doneAt).not.toBeNull();
     expect(doneAt!).toBeGreaterThanOrEqual(lastToneEnd);
     expect(doneAt!).toBeLessThan(lastToneEnd + 0.1);
   });
 
   it('stopAll cancels the intro without reporting done', () => {
-    const { d, referenceTones, run } = setup();
+    const { d, introTones, run } = setup();
     let done = 0;
     d.playLevelIntro('R', () => done++);
     run(1);
-    const toneCountAtStop = referenceTones.length;
+    const toneCountAtStop = introTones.length;
     d.stopAll();
     run(15);
     expect(done).toBe(0);
-    expect(referenceTones).toHaveLength(toneCountAtStop);
+    expect(introTones).toHaveLength(toneCountAtStop);
   });
 
   it('a new intro replaces a running one, and only the new one reports done', () => {
@@ -1025,32 +1022,18 @@ describe('Director level intro', () => {
   });
 
   it('does not start the target while the intro plays', () => {
-    const { d, targetTones, referenceTones, run } = setup();
+    const { d, targetTones, introTones, run } = setup();
     d.playLevelIntro('R', () => {});
     d.select(ast(900, 0, 0, 0, 0, 'E'));
     run(15);
     expect(targetTones).toEqual([]);
-    expect(referenceTones).toHaveLength(9);
+    expect(introTones).toHaveLength(9);
   });
 
-  it('leaving reference mode during the intro neither cuts it off nor starts the target', () => {
-    const { d, targetTones, referenceTones, run } = setup();
-    let done = 0;
-    d.playLevelIntro('R', () => done++);
-    d.setReferenceMode(true);
-    d.setReferenceMode(false);
-    d.select(ast(900, 0, 0, 0, 0, 'E'));
-    run(15);
-    expect(targetTones).toEqual([]);
-    expect(referenceTones).toHaveLength(9);
-    expect(done).toBe(1);
-  });
-
-  it('lookup and replay are refused while the intro plays', () => {
+  it('replay is refused while the intro plays', () => {
     const { d } = setup();
     d.select(ast(900, 0, 0, 0, 0, 'E'));
     d.playLevelIntro('R', () => {});
-    expect(d.lookup('K')).toBe(false);
     expect(d.replay()).toBe(false);
   });
 

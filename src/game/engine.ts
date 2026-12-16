@@ -254,11 +254,6 @@ export class Engine {
     if (this.selectedId !== null) this.answers.replayed({ kind: 'asteroid', id: this.selectedId });
   }
 
-  /** The player looked a character up in the reference chart. */
-  noteLookup(char: string): void {
-    if (this.selectedId !== null) this.answers.lookedUp({ kind: 'asteroid', id: this.selectedId }, char);
-  }
-
   /** A snapshot of this game for rescoring. Later play does not change a record already taken. */
   gameRecord(): GameRecord {
     const levels = this.levelStarts.map((start, i): LevelRecord => {

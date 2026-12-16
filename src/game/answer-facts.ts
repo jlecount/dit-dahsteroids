@@ -35,8 +35,6 @@ export interface AnswerFacts {
   presentationsHeard: number;
   /** Replay presses while this object was selected. */
   replays: number;
-  /** Reference-chart lookups while this object was selected. */
-  lookups: TimedChar[];
   /** Wrong keys typed at this object. */
   wrongAttempts: TimedChar[];
 }
@@ -65,10 +63,6 @@ export class AnswerFactsTracker {
 
   replayed(target: AnswerTarget): void {
     this.factsFor(target).replays++;
-  }
-
-  lookedUp(target: AnswerTarget, char: string): void {
-    this.factsFor(target).lookups.push({ char: char.toUpperCase(), at: this.now() });
   }
 
   wrong(target: AnswerTarget, typed: string): void {
@@ -103,7 +97,7 @@ export class AnswerFactsTracker {
     const key = keyOf(target);
     let f = this.open.get(key);
     if (!f) {
-      f = { firstSelectedAt: null, firstHeardAt: null, presentationsHeard: 0, replays: 0, lookups: [], wrongAttempts: [] };
+      f = { firstSelectedAt: null, firstHeardAt: null, presentationsHeard: 0, replays: 0, wrongAttempts: [] };
       this.open.set(key, f);
     }
     return f;

@@ -110,7 +110,6 @@ Asteroids must continue moving during:
 - Morse playback.
 - Morse keying.
 - Incorrect responses.
-- Reference lookups.
 - Target destruction animations.
 - Bonus object interactions.
 
@@ -257,7 +256,6 @@ This avoids requiring fine motor coordination from both hands simultaneously, pa
 | Down arrow | Reverse thrust impulse |
 | Alphanumeric keyboard | Submit character response in receive mode |
 | Physical Morse key | Submit CW response in send mode |
-| Tab | Toggle Morse reference mode on/off |
 
 Nearer and farther should preferably be determined by estimated time to impact with the ship rather than physical distance alone.
 
@@ -412,7 +410,6 @@ Increasing visual difficulty should increase attentional demands without changin
 - Slow asteroid movement.
 - Low asteroid density.
 - Unlimited repetitions.
-- Reference assistance available.
 
 **Intermediate**
 
@@ -431,68 +428,6 @@ Increasing visual difficulty should increase attentional demands without changin
 - Punctuation, prosigns, callsigns, and words as bonus material.
 
 These are illustrative presets rather than mandatory training progressions.
-
----
-
-### 8. Integrated Morse Reference
-
-The game must include an easily accessible, bidirectional Morse reference mechanism.
-
-The reference exists to allow beginners to participate before mastering the entire configured character pool.
-
-Its use should be less efficient than knowing the answer, but should not incur an artificial scoring penalty.
-
-#### 8.1 Letter-to-sound lookup
-
-The player activates the reference shortcut and types a character.
-
-The game plays the corresponding Morse sound at the configured character speed.
-
-Example:
-
-```
-Reference shortcut → A → audible CW for A
-```
-
-The player can compare the reference sound with the selected asteroid's transmission or imitate the reference using a physical Morse key.
-
-#### 8.2 Sound-to-letter lookup
-
-The player activates the reference shortcut and sends a Morse character using a supported keying interface.
-
-The game decodes the transmission and displays the corresponding character.
-
-Example:
-
-```
-Reference shortcut → keyed Morse → displayed character
-```
-
-This allows a player to imitate an unfamiliar sound and discover its corresponding letter.
-
-#### 8.3 Reference behavior
-
-- Reference assistance is available in every gameplay mode.
-- Asteroids continue moving normally.
-- The selected target remains selected.
-- Reference playback takes precedence over target playback.
-- Reference interactions do not count as gameplay responses.
-- Using the reference does not automatically destroy a target.
-- No points are deducted.
-- Reference use is recorded in training statistics.
-- Visual dit/dah notation should not be displayed by default.
-
-The reference shortcut is **Tab**, and it toggles. Pressing Tab enters reference mode, where any number of lookups can be made. Pressing Tab again returns to normal play. While reference mode is on, typed characters are lookups, not answers, and the HUD shows clearly that reference mode is active.
-
-Tab does not conflict with character responses or punctuation. The game must call `preventDefault()` on Tab so the browser does not move keyboard focus.
-
-#### 8.4 Training rationale
-
-The natural cost of using assistance is time.
-
-Players who recognize characters automatically will destroy more asteroids, achieve higher scores, and survive longer.
-
-Players should therefore naturally reduce their reliance on assistance as proficiency develops.
 
 ---
 
@@ -588,7 +523,6 @@ A provisional scoring model:
 - Regular asteroid: 100 points.
 - Bonus object: 100–1,300 base points by kind (see 9.1), multiplied by the streak multiplier.
 - Incorrect response: no points.
-- Reference lookup: no points or explicit deduction.
 - Missed bonus object: no deduction.
 
 Recognition speed is naturally rewarded through the ability to destroy more asteroids before losing all ships.
@@ -626,8 +560,6 @@ Standardized competitive presets should be provided to avoid fragmenting the lea
 
 Custom configurations should still support local personal bests.
 
-Reference assistance remains available during competitive gameplay.
-
 #### 11.2 Persistence
 
 Shared leaderboard persistence is a small self-hosted server (`server/`) that serves the built game and stores scores in SQLite. It is delivered as a Docker image with a docker-compose file; the database lives on a mounted volume.
@@ -648,7 +580,6 @@ interface HighScore {
   accuracy: number;
   medianResponseMs: number | null;
   survivalMs: number;
-  referenceLookupCount: number;
   createdAt: number;
 }
 ```
@@ -679,7 +610,6 @@ Record:
 - Submitted response.
 - Correctness.
 - Number of transmissions heard.
-- Whether reference assistance was used.
 - Concurrent asteroid count.
 - Configured visual difficulty.
 - Targeting mode.
@@ -712,7 +642,6 @@ Maintain independent statistics for each character and gameplay mode:
 - Median response latency.
 - Response latency distribution.
 - First-presentation recognition rate.
-- Reference usage rate.
 - Recent performance trends.
 
 #### 12.4 Experimental conditions
@@ -773,7 +702,6 @@ Pending audio must be cancellable when:
 - Target selection changes.
 - A target is destroyed.
 - The ship is destroyed.
-- Reference playback begins.
 - The game ends.
 
 A cancelled transmission should not be recorded as a complete presentation.
@@ -851,7 +779,6 @@ Display:
 - CW speed.
 - Selected target indicator.
 - Bonus object availability.
-- Reference mode indicator when active.
 
 Detailed training statistics should generally be presented after gameplay rather than continuously competing for attention during play.
 
@@ -885,7 +812,7 @@ The application should be deployable as a static website.
 - Keep training instrumentation independent of scoring.
 - Keep remote persistence independent of the core game.
 - Use elapsed-time-based movement rather than frame-dependent movement.
-- Use explicit state transitions for gameplay and reference interactions.
+- Use explicit state transitions for gameplay interactions.
 - Make the CW subsystem reusable by future training games.
 
 #### 16.3 Suggested project structure
@@ -908,7 +835,6 @@ src/
     decoder.ts
     audio.ts
     keyer.ts
-    reference.ts
 
   input/
     keyboard.ts
@@ -950,7 +876,6 @@ Include automated tests for:
 - Target ordering.
 - Target selection stability.
 - Correct and incorrect responses.
-- Reference command isolation.
 - Audio cancellation state.
 - Scoring.
 - Statistics collection.
@@ -994,7 +919,6 @@ Implement:
 - Configurable repetition.
 - Audio cancellation.
 - Receive-mode responses.
-- Letter-to-sound reference lookup.
 - Recognition latency instrumentation.
 
 At the end of this phase, the central training hypothesis should be testable.
@@ -1008,7 +932,6 @@ Implement:
 - Paddle input.
 - Morse decoding.
 - Send mode.
-- Sound-to-letter reference lookup.
 - Separate sending statistics.
 
 #### Phase 4 — Training and progression
@@ -1062,7 +985,6 @@ The initial playable CW prototype is considered successful when:
 - Incorrect responses leave the asteroid intact.
 - Asteroids continue moving during all CW interactions.
 - CW speed and asteroid movement speed can be adjusted independently.
-- The player can access letter-to-sound reference assistance without stopping gameplay.
 - Recognition latency and correctness are recorded.
 - The game can run entirely client-side.
 - The game is sufficiently enjoyable to encourage repeated voluntary practice.
@@ -1106,8 +1028,7 @@ Prioritize:
 4. Reliable Morse audio.
 5. Independently adjustable attentional load.
 6. Character pool configuration.
-7. Reference assistance.
-8. Training instrumentation.
+7. Training instrumentation.
 
 Preserve the simplicity of the gameplay throughout development.
 

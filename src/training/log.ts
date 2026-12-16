@@ -13,15 +13,8 @@ export interface Attempt {
   early: boolean;
   /** Complete presentations heard before this response. */
   heard: number;
-  /** Reference lookups made since this target was selected. */
-  referenceUses: number;
   /** The target was hinted when the response was made. */
   hinted: boolean;
-}
-
-export interface ReferenceUse {
-  time: number;
-  char: string;
 }
 
 interface TargetState {
@@ -29,17 +22,15 @@ interface TargetState {
   char: string;
   lastEnd: number | null;
   heard: number;
-  referenceUses: number;
 }
 
 /** Records what the player did; contains no gameplay logic. */
 export class TrainingLog {
   readonly attempts: Attempt[] = [];
-  readonly references: ReferenceUse[] = [];
   private target: TargetState | null = null;
 
   selectTarget(asteroidId: number | null, char = ''): void {
-    this.target = asteroidId === null ? null : { asteroidId, char, lastEnd: null, heard: 0, referenceUses: 0 };
+    this.target = asteroidId === null ? null : { asteroidId, char, lastEnd: null, heard: 0 };
   }
 
   presentationEnded(asteroidId: number, end: number): void {
@@ -47,11 +38,6 @@ export class TrainingLog {
     if (!t || t.asteroidId !== asteroidId) return;
     t.lastEnd = end;
     t.heard++;
-  }
-
-  recordReference(time: number, char: string): void {
-    this.references.push({ time, char });
-    if (this.target) this.target.referenceUses++;
   }
 
   recordAttempt(time: number, typed: string, hinted: boolean): Attempt | null {
@@ -67,14 +53,13 @@ export class TrainingLog {
       latency,
       early: latency !== null && latency < 0,
       heard: t.heard,
-      referenceUses: t.referenceUses,
       hinted,
     };
     this.attempts.push(a);
     return a;
   }
 
-  summary(): { attempts: number; correct: number; accuracy: number; medianLatency: number | null; referenceUses: number } {
+  summary(): { attempts: number; correct: number; accuracy: number; medianLatency: number | null } {
     const correct = this.attempts.filter((a) => a.correct);
     const lat = correct.map((a) => a.latency).filter((l): l is number => l !== null).sort((x, y) => x - y);
     const mid = Math.floor(lat.length / 2);
@@ -84,7 +69,6 @@ export class TrainingLog {
       correct: correct.length,
       accuracy: this.attempts.length ? correct.length / this.attempts.length : 0,
       medianLatency: median,
-      referenceUses: this.references.length,
     };
   }
 }

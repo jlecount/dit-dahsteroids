@@ -27,7 +27,7 @@ export function splashPanel(scores: HighScore[], onSettings: () => void, onProgr
     <h2 class="hs">HIGH SCORES</h2>
     <table class="hiscores">${rows}</table>
     <p class="blink">HIT ANY KEY TO START</p>
-    <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>F2</kbd> reference · <kbd>Esc</kbd> pause</p>
+    <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>Esc</kbd> pause</p>
     <div class="links"><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button></div>`;
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
@@ -138,7 +138,6 @@ export function gameOverPanel(score: number, rank: number, askName: boolean, onN
       <tr><td>Responses</td><td>${s.attempts}</td></tr>
       <tr><td>Correct</td><td>${s.correct} (${pct(s.accuracy)})</td></tr>
       <tr><td>Median latency</td><td>${s.medianLatency === null ? '—' : s.medianLatency.toFixed(2) + ' s after the tone ended'}</td></tr>
-      <tr><td>Reference lookups</td><td>${s.referenceUses}</td></tr>
     </table>
     <div class="row"><button id="again" type="button">Play again</button><button id="cfg" type="button">Settings</button><button id="prog" type="button">Progress</button><button id="title" type="button">Title</button></div>`;
   el.querySelector('#title')!.addEventListener('click', onTitle);
@@ -173,7 +172,7 @@ export function progressPanel(stats: CharStats[], onBack: () => void, onClear: (
   const rows = stats
     .map(
       (c) =>
-        `<tr><td>${esc(c.char)}</td><td>${c.presentations}</td><td>${pct(c.accuracy)}</td><td>${c.medianLatency === null ? '—' : c.medianLatency.toFixed(2) + ' s'}</td><td>${pct(c.firstHearingRate)}</td><td>${pct(c.referenceRate)}</td><td>${trend(c.trend)}</td></tr>`,
+        `<tr><td>${esc(c.char)}</td><td>${c.presentations}</td><td>${pct(c.accuracy)}</td><td>${c.medianLatency === null ? '—' : c.medianLatency.toFixed(2) + ' s'}</td><td>${pct(c.firstHearingRate)}</td><td>${trend(c.trend)}</td></tr>`,
     )
     .join('');
   const el = document.createElement('div');

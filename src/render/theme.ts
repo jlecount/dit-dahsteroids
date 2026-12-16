@@ -16,7 +16,6 @@ export interface Theme {
   gold: string;
   mode: string;
   wpm: string;
-  ref: { color: string; tint: string; panel: string; text: string };
   shield: string;
   danger: string;
   boomA: string[];
@@ -33,7 +32,6 @@ export const THEMES: Theme[] = [
     asteroids: ['#ff4fa3', '#ff8a3c', '#ff7ad9', '#ffb184', '#ff6b8a'],
     select: { halo: '#f4ff3a', outline: '#ffffff' },
     gold: '#f4ff3a', mode: '#7dffc4', wpm: '#ff8a3c',
-    ref: { color: '#3d7bff', tint: 'rgba(40,90,255,.18)', panel: 'rgba(6,20,90,.95)', text: '#dfe8ff' },
     shield: '#3cf0ff', danger: '#ff2d2d',
     boomA: ['#ffffff', '#f4ff3a', '#ff8a3c', '#ff4fa3'], boomB: ['#ffffff', '#7dffc4', '#3cf0ff', '#ff4fa3'],
   },
@@ -46,7 +44,6 @@ export const THEMES: Theme[] = [
     asteroids: ['#ff9a1f', '#ffc247', '#ff7a45', '#e6a86a', '#ffb48a'],
     select: { halo: '#fff3c8', outline: '#ffffff' },
     gold: '#ffd34d', mode: '#ffb866', wpm: '#ff9a1f',
-    ref: { color: '#39ff5a', tint: 'rgba(40,255,90,.12)', panel: 'rgba(2,26,8,.95)', text: '#c8ffc0' },
     shield: '#35e8ff', danger: '#ff2b2b',
     boomA: ['#ffffff', '#fff0a0', '#ff9a1f', '#c2410c'], boomB: ['#ffffff', '#ffe9b0', '#ff5a1f', '#7a1d0a'],
   },
@@ -59,7 +56,6 @@ export const THEMES: Theme[] = [
     asteroids: ['#2dd4bf', '#38bdf8', '#7ee8b5', '#60a5fa', '#a5f3fc'],
     select: { halo: '#fff7a8', outline: '#ffffff' },
     gold: '#f6f2b0', mode: '#8fe9ff', wpm: '#7ee8b5',
-    ref: { color: '#ffa51f', tint: 'rgba(255,150,20,.13)', panel: 'rgba(40,20,0,.95)', text: '#ffe2b0' },
     shield: '#b79bff', danger: '#ff3550',
     boomA: ['#ffffff', '#bff6ff', '#38bdf8', '#0b3d91'], boomB: ['#ffffff', '#d6ffe9', '#2dd4bf', '#064e3b'],
   },
@@ -72,7 +68,6 @@ export const THEMES: Theme[] = [
     asteroids: ['#ff7ab8', '#8ff0ff', '#ffb36b', '#b9c6ff', '#9dffcf'],
     select: { halo: '#ffe600', outline: '#ffffff' },
     gold: '#ffe600', mode: '#8ff0ff', wpm: '#ffb36b',
-    ref: { color: '#ffffff', tint: 'rgba(0,0,0,.5)', panel: 'rgba(0,0,0,.95)', text: '#ffffff' },
     shield: '#00ff9d', danger: '#ff3b14',
     boomA: ['#ffffff', '#ffe600', '#ff7ab8', '#2b4dff'], boomB: ['#ffffff', '#8ff0ff', '#00ff9d', '#2b4dff'],
   },
@@ -85,7 +80,6 @@ export const THEMES: Theme[] = [
     asteroids: ['#2b3fb8', '#0b7a75', '#8a2b7a', '#5e6b12', '#4a5a78'],
     select: { halo: '#ff7a00', outline: '#000000' },
     gold: '#7a2e00', mode: '#14409c', wpm: '#7a2e00',
-    ref: { color: '#1f3fff', tint: 'rgba(31,63,255,.16)', panel: 'rgba(12,24,110,.96)', text: '#ffffff' },
     shield: '#00964f', danger: '#d4001f',
     boomA: ['#ffe600', '#ff7a00', '#d4001f', '#5a0a1a'], boomB: ['#ffe600', '#ff2e93', '#8a2b7a', '#2b3fb8'],
   },
@@ -102,7 +96,6 @@ export function applyThemeVars(t: Theme, root: HTMLElement = document.documentEl
   const v: Record<string, string> = {
     bg: t.bg, fg: t.fg, dim: t.dim, edge: t.edge, panel: t.panel, gold: t.gold, mode: t.mode,
     wpm: t.wpm, danger: t.danger, shield: t.shield, accent: t.asteroids[0]!, halo: t.select.halo,
-    'ref-color': t.ref.color, 'ref-panel': t.ref.panel, 'ref-text': t.ref.text, 'ref-tint': t.ref.tint,
   };
   for (const [k, val] of Object.entries(v)) root.style.setProperty(`--${k}`, val);
 }

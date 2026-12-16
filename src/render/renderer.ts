@@ -26,8 +26,6 @@ function ramp(stops: string[], t: number): string {
 
 export interface RenderState {
   config: Config;
-  referenceMode: boolean;
-  lastLookup: string;
   /** Wall-clock seconds, for blinking. */
   clock: number;
   /** Seconds since last forward/reverse thrust, and its direction. */
@@ -87,7 +85,6 @@ export class Renderer {
       ctx.fillRect(0, 0, W, H);
     }
     if (engine.levelIntro) this.drawLevelIntro(engine.levelIntro.newChar, W, H);
-    if (st.referenceMode) this.drawReferenceFrame(W, H, st);
   }
 
   /** Centred banner naming the character added by the level change. Shown in every mode. */
@@ -536,33 +533,4 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawReferenceFrame(W: number, H: number, st: RenderState): void {
-    const { ctx, theme: t } = this;
-    ctx.save();
-    ctx.fillStyle = t.ref.tint;
-    ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = t.ref.color;
-    ctx.lineWidth = 6;
-    ctx.setLineDash([18, 10]);
-    ctx.strokeRect(3, 3, W - 6, H - 6);
-    ctx.setLineDash([]);
-    const bw = 520;
-    const bh = 54;
-    const x = (W - bw) / 2;
-    const y = H - bh - 18;
-    ctx.fillStyle = t.ref.panel;
-    ctx.fillRect(x, y, bw, bh);
-    ctx.strokeStyle = t.ref.color;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, bw, bh);
-    ctx.fillStyle = t.ref.text;
-    ctx.font = 'bold 18px ui-monospace, Menlo, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const lookup = st.lastLookup ? `   last: ${st.lastLookup}` : '';
-    ctx.fillText(`REFERENCE MODE — type a character to hear it${lookup}`, W / 2, y + bh / 2 - 8);
-    ctx.font = '13px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText('F2 to return to play', W / 2, y + bh / 2 + 14);
-    ctx.restore();
-  }
 }

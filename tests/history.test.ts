@@ -7,7 +7,7 @@ const meta: SessionMeta = {
   id: 's1', startedAt: 1_000_000, mode: 'receive', playback: 'once', wpm: 25, sidetone: 600, pool: ['K', 'M'], targeting: 'keyboard',
 };
 const att = (expected: string, correct: boolean, over: Partial<Attempt> = {}): Attempt => ({
-  time: 5, asteroidId: 1, expected, typed: correct ? expected : 'X', correct, latency: 1, early: false, heard: 1, referenceUses: 0, hinted: false, ...over,
+  time: 5, asteroidId: 1, expected, typed: correct ? expected : 'X', correct, latency: 1, early: false, heard: 1, hinted: false, ...over,
 });
 
 describe('history', () => {
@@ -51,6 +51,14 @@ describe('history', () => {
     const [k] = charStats(legacy);
     expect(k!.presentations).toBe(1);
     expect(k!.correct).toBe(1);
+  });
+
+  it('loads stored attempts that still carry the retired referenceUses field and ignores it', () => {
+    const stored = { ...toStored(meta, [att('K', true, { time: 1, latency: 1 })])[0]!, referenceUses: 2 } as StoredAttempt;
+    const [k] = charStats([stored]);
+    expect(k!.presentations).toBe(1);
+    expect(k!.correct).toBe(1);
+    expect(k!.firstHearingRate).toBe(1);
   });
 
   it('gives a trend only with enough history', () => {

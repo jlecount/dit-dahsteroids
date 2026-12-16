@@ -57,12 +57,10 @@ let botAt = 0;
 let replayTimer: ReturnType<typeof setTimeout> | null = null;
 /** Playing for real, or in the setup demo: the player's input drives the game. */
 const live = () => state === 'playing' || state === 'demo';
-let referenceMode = false;
 let splashActive = false;
 let lastRank = -1;
 /** A placed score waiting for the player to give a name (no callsign saved yet). */
 let pendingScore: HighScore | null = null;
-let lastLookup = '';
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
 let last = performance.now();
@@ -92,7 +90,6 @@ function updateHud(): void {
   const arcade = arcadeMultiplier(getScoringVersion(CURRENT_SCORING_VERSION), engine ? engine.effectiveArcade() : arcadeValuesOf(c));
   $('difficulty').textContent = c.difficulty.toUpperCase() + (c.progressive ? ' +PROGRESSIVE' : '') + ` · ×${arcade.toFixed(2)}`;
   $('wpm').textContent = String(c.wpm);
-  $('refflag').hidden = !referenceMode;
 }
 
 /** Persist the current round once; safe to call repeatedly. */
@@ -214,8 +211,6 @@ function startRound(demo: boolean): void {
       if (demo) return; // the demo tops its lives up and never ends
       d.stopAll();
       state = 'over';
-      referenceMode = false;
-      d.setReferenceMode(false);
       saveSession();
       const callsign = loadCallsign();
       const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, ...(callsign ? { name: callsign } : {}) };
@@ -242,8 +237,6 @@ function startRound(demo: boolean): void {
   const bonusSoon = new URLSearchParams(location.search).get('bonus');
   if (bonusSoon !== null) engine.setBonusInterval(2, 4); // dev: bring the bonus on quickly
   if (bonusSoon && bonusSoon in BONUS_DEFS) engine.setBonusKind(bonusSoon as BonusKind); // dev: /?bonus=duck forces a kind
-  referenceMode = false;
-  lastLookup = '';
   botFor = -1;
   if (demo) engine.setBonusInterval(1e6, 1e6);
   state = demo ? 'demo' : 'playing';
@@ -405,22 +398,10 @@ function resume(): void {
   });
 }
 
-function setReference(on: boolean): void {
-  referenceMode = on;
-  director?.setReferenceMode(on);
-}
-
 /** Route an answer from the keyboard or the paddle: a heard bonus letter first, otherwise the selected asteroid. */
 function answer(ch: string): void {
   if (!live() || !engine || !audio) return;
-  if (engine.levelIntro) return; // answers and reference lookups wait for the level intro to end
-  if (referenceMode) {
-    if (director?.lookup(ch)) {
-      lastLookup = ch.toUpperCase();
-      engine.noteLookup(ch);
-    }
-    return;
-  }
+  if (engine.levelIntro) return; // answers wait for the level intro to end
   if (engine.claimBonus(ch)) return; // a heard bonus letter is not an asteroid attempt
   // Log first: a correct answer re-selects, which retargets the log.
   log.recordAttempt(audio.now(), ch, engine.selected?.hinted === true);
@@ -471,10 +452,6 @@ window.addEventListener('keydown', (e) => {
   }
 
   switch (e.key) {
-    case 'F2':
-      e.preventDefault();
-      if (!e.repeat) setReference(!referenceMode);
-      return;
     case ' ': // replay the selected asteroid
       e.preventDefault();
       if (!e.repeat && director?.replay()) engine.noteReplay();
@@ -496,7 +473,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!typeable(e) || e.repeat || !audio) return;
   e.preventDefault();
-  if (activeConfig().mode === 'send' && !referenceMode) return; // send mode is answered with the paddle
+  if (activeConfig().mode === 'send') return; // send mode is answered with the paddle
   answer(e.key);
 });
 
@@ -543,7 +520,7 @@ function frame(now: number): void {
   }
   if (engine) {
     renderer.draw(engine, {
-      config: engine.config, referenceMode, lastLookup, clock: wall,
+      config: engine.config, clock: wall,
       thrustAge: wall - thrustAt, thrustDir, paused: state === 'paused',
     });
     updateHud();

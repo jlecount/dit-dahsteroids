@@ -28,9 +28,8 @@ export interface CharStats {
   incorrect: number;
   accuracy: number;
   medianLatency: number | null;
-  /** Share of attempts answered correctly with no replay and no reference lookup. */
+  /** Share of attempts answered correctly with at most one complete presentation heard beforehand. */
   firstHearingRate: number;
-  referenceRate: number;
   /** Accuracy over the most recent attempts minus accuracy over the rest; null if too few. */
   trend: number | null;
 }
@@ -73,8 +72,7 @@ export function charStats(attempts: StoredAttempt[]): CharStats[] {
       incorrect: list.length - correct.length,
       accuracy: acc(list),
       medianLatency: median(lat),
-      firstHearingRate: list.filter((a) => a.correct && a.heard <= 1 && a.referenceUses === 0).length / list.length,
-      referenceRate: list.filter((a) => a.referenceUses > 0).length / list.length,
+      firstHearingRate: list.filter((a) => a.correct && a.heard <= 1).length / list.length,
       trend: older.length >= RECENT ? acc(recent) - acc(older) : null,
     });
   }

@@ -12,13 +12,12 @@ describe('AnswerFactsTracker', () => {
     facts.heard(rock, 1.2);
     facts.heard(rock, 2.5); // a repeat: counted, but first heard stays 1.2
     clock.t = 2.8; facts.replayed(rock);
-    clock.t = 3; facts.lookedUp(rock, 'k');
     clock.t = 3.5; facts.wrong(rock, 'm');
     clock.t = 4;
     expect(facts.answer(rock, 'receive')).toEqual({
       firstSelectedAt: 1, firstHeardAt: 1.2, answeredAt: 4, answerSeconds: 2.8, answerFrom: 'first_heard',
       presentationsHeard: 2, replays: 1,
-      lookups: [{ char: 'K', at: 3 }], wrongAttempts: [{ char: 'M', at: 3.5 }],
+      wrongAttempts: [{ char: 'M', at: 3.5 }],
     });
   });
 
@@ -28,7 +27,6 @@ describe('AnswerFactsTracker', () => {
     clock.t = 1; facts.selected(rock);
     clock.t = 2; facts.selected(rock);
     facts.heard(rock, 2.2);
-    clock.t = 3;
     expect(facts.answer(rock, 'receive').firstSelectedAt).toBe(1);
   });
 
@@ -62,7 +60,7 @@ describe('AnswerFactsTracker', () => {
     clock.t = 7;
     expect(new AnswerFactsTracker(clock).answer({ kind: 'asteroid', id: 99 }, 'receive')).toEqual({
       firstSelectedAt: null, firstHeardAt: null, answeredAt: 7, answerSeconds: null, answerFrom: null,
-      presentationsHeard: 0, replays: 0, lookups: [], wrongAttempts: [],
+      presentationsHeard: 0, replays: 0, wrongAttempts: [],
     });
   });
 
