@@ -295,6 +295,15 @@ This mode is useful for:
 
 Automatic targeting should not be the default competitive mode because it may substantially reduce visual attentional demands.
 
+#### 5.4 Menu and screen keys
+
+| Control | Action |
+|---|---|
+| F3 | Open Progress from the title screen or the game-over screen |
+| ↑ / ↓, Enter | How To Play menu: choose and open a section |
+| ← / → | Progress: switch between BY DAY, BY CHARACTER and MOST MISSED |
+| Esc | Back one level: section to How To Play menu, menu to title. Closes Progress |
+
 ---
 
 ### 6. Character Pool
@@ -667,6 +676,38 @@ Player settings may be stored in LocalStorage.
 
 Future versions should support exporting training data in JSON or CSV format.
 
+#### 11.6 Progress screen
+
+The Progress screen shows figures computed from stored training history. It has three views: BY DAY, BY CHARACTER and MOST MISSED. BY DAY is shown first. ← and → switch views, and a click on a view name selects it. Esc closes the screen. Clear history is in Settings, not on this screen.
+
+Hinted attempts are excluded from every view. Days are local calendar days.
+
+**BY DAY** has one row per day with answers, newest first. Columns:
+
+- Date.
+- Answers.
+- Accuracy: a 12-cell bar and the percentage.
+- Median: median response time of correct answers, in seconds. `—` when no correct answer has a response time.
+
+**BY CHARACTER** has one row per character with an answer on any of the last 14 days on which answers were given. Rows are ordered by the first day played, then by character. Columns:
+
+- Character.
+- Since: first day the character was answered.
+- Accuracy sparkline: one block per day for the last 14 days on which answers were given, oldest first. A block runs from ▁ at 50% accuracy to █ at 100%. `·` marks a day with no answers for that character.
+- Now: accuracy on the last day with an answer.
+- Change: percentage points from the first to the last day in the sparkline with an answer. `—` when there are fewer than two such days.
+
+Since is not limited to the sparkline window.
+
+**MOST MISSED** lists characters with at least 5 answers and at least one miss, ordered by miss rate, then by miss count. At most 10 rows are shown. Columns:
+
+- Character.
+- Missed: misses and answers.
+- Miss rate: a bar of one cell per 1/24 of miss rate, at most 12 cells, and the percentage.
+- Typed instead: up to three incorrect responses, with counts.
+
+With no stored answers, every view shows an empty-state message. With no qualifying characters, MOST MISSED shows a message stating the 5-answer minimum.
+
 ---
 
 ### 12. Audio Requirements
@@ -781,6 +822,12 @@ Display:
 - Bonus object availability.
 
 Detailed training statistics should generally be presented after gameplay rather than continuously competing for attention during play.
+
+#### 14.2 How to play
+
+The How To Play screen opens from a "How to play" link on the title screen. Its menu shows the intro lines and the titles of seven sections. A section is opened by clicking it, or by ↑ / ↓ and Enter, and then shows that section alone.
+
+Esc goes back one level: section to menu, menu to title. While the screen is open, keys do not start a game.
 
 ---
 
