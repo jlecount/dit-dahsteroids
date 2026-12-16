@@ -423,7 +423,7 @@ window.addEventListener('keydown', (e) => {
   if (splashActive) {
     // Any real key starts; modifiers alone, Esc, and keys on the splash's own links don't.
     const modifier = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Escape', 'Tab'].includes(e.key);
-    if (modifier || e.repeat || target instanceof HTMLButtonElement) return;
+    if (modifier || e.repeat || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) return;
     e.preventDefault();
     if (isOnboarded()) newGame();
     else startOnboarding();

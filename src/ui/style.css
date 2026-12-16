@@ -51,7 +51,7 @@ footer a { color:var(--mode); }
 .splash .help { font-size:12px; color:var(--dim); margin:4px 0 12px; }
 .splash kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); }
 .splash .links { display:flex; gap:22px; }
-button.link { background:none; color:var(--mode); padding:2px 4px; text-decoration:underline; }
+button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-decoration:underline; }
 
 /* First-run setup: demo on top, one setting at a time below. */
 #stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
