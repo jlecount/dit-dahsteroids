@@ -1,6 +1,6 @@
 import type { Attempt } from './log';
 
-/** Conditions a session was played under (spec §12.4: tag data for later comparison). */
+/** Conditions a session was played under (spec §11.4: tag data for later comparison). */
 export interface SessionMeta {
   id: string;
   /** Wall-clock start, ms since epoch. */
@@ -49,7 +49,7 @@ function median(xs: number[]): number | null {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
-/** Per-character proficiency (spec §12.3). Attempts are keyed by the expected character. */
+/** Per-character proficiency (spec §11.3). Attempts are keyed by the expected character. */
 export function charStats(attempts: StoredAttempt[]): CharStats[] {
   const by = new Map<string, StoredAttempt[]>();
   // Hinted attempts are not tallied. Stored records from before the hinted field count as not hinted.

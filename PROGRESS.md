@@ -7,7 +7,7 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 
 ## Done
 
-### Phase 1 — Core gameplay (spec §17)
+### Phase 1 — Core gameplay (spec §16)
 - [x] Canvas rendering, five selectable themes (default Poison Candy)
 - [x] Moving asteroids; ship with inertia drift, random spin, forward/reverse thrust
 - [x] Collisions, lives, respawn, game over, particle explosions, basic scoring
@@ -23,10 +23,10 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Settings reachable from the pause panel; HUD shows playback mode
 
 - [x] Training history persisted in IndexedDB (sessions + attempts), saved at game over, on new game, and on page hide
-- [x] Per-character proficiency across sessions (§12.3) with Progress panel and Clear history
+- [x] Per-character proficiency across sessions (§11.3) with Progress panel and Clear history
 
 ### Feedback and polish
-- [x] Sound effects (explosion, wrong-answer strike, ship loss), separate on/off and volume — §13
+- [x] Sound effects (explosion, wrong-answer strike, ship loss), separate on/off and volume — §12
 - [x] Answer pulse: bolt (with zap sound) fires from the ship at the selected asteroid on each answer
 - [x] Bigger explosions: flash, double shockwave, denser sparks, tumbling rock chunks, stronger screen shake
 - [x] Wrong answer: asteroid flashes, shakes, shockwave ring, sparks, screen shake
@@ -51,9 +51,9 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Score event log with raw facts and answer facts per kill and bonus; in-memory game record (`Engine.gameRecord()`), not yet sent
 - [x] Client no longer posts new-scale scores to `/api/scores`; old-scale local high scores removed at startup
 
-## Controls (differs from spec §5.1 / §8.3)
+## Controls (differs from spec §5.1)
 Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
-Space replay · F2 reference mode · Esc pause (then Settings).
+Space replay · Esc pause (then Settings).
 
 ## To do
 
@@ -63,8 +63,8 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [ ] Personal records (sub-project 4)
 
 ### Phase 2 leftovers
-- [ ] Experimental-conditions tagging — §12.4 (sessions record mode/wpm/pool/targeting; no visual-load or mouse/auto conditions yet)
-- [ ] Training data export (JSON/CSV) — §12.5
+- [ ] Experimental-conditions tagging — §11.4 (sessions record mode/wpm/pool/targeting; no visual-load or mouse/auto conditions yet)
+- [ ] Training data export (JSON/CSV) — §11.5
 - [ ] Per-mode split of proficiency stats; response-latency distribution view
 - [ ] More §7 options: trajectory variation, punctuation/prosigns/sequences in pool, fuller settings panel
 
@@ -72,17 +72,16 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - [x] Paddle input, Morse decoding: iambic A/B keyer (`src/input/keyer.ts`, pure, unit-tested), keyboard-style paddles via `src/input/paddle.ts` (Left/Right Ctrl as keyboard-style adapters send, or `[` / `]`; Lakey mouse adapters via left = dit, right = dah buttons), live sidetone. Not yet verified with real hardware.
 - [ ] Straight key input
 - [x] Send mode (§4.2): letters shown, answered with the paddle; typing is disabled in this mode. Paddle answers also work in other modes. Settings: paddle speed, Iambic A/B, reversed levers.
-- [ ] Sound-to-letter reference lookup (§8.2)
 - [ ] Separate sending statistics
 
 ### Phase 4 — Training and progression
 - [ ] Adaptive and progressive character distribution (§6.3)
-- [x] Bonus objects (§9): own sidetone, may overlap target audio. 15 kinds: 6 rare silly visitors (kitten, cow in UFO, crow, duck, toaster, disco ball; 10% total, 600–1,300 pts) and 9 common retro pick-ups (90% total, 100–450 pts, pixel or smooth via `?sprites=pixel|smooth|mix`). Points rolled per visit in steps of 50, times the streak multiplier. Playtested and accepted as good for now: sprite sizes, rewards, and both pixel and smooth sets (both kept).
+- [x] Bonus objects (§8): own sidetone, may overlap target audio. 15 kinds: 6 rare silly visitors (kitten, cow in UFO, crow, duck, toaster, disco ball; 10% total, 600–1,300 pts) and 9 common retro pick-ups (90% total, 100–450 pts, pixel or smooth via `?sprites=pixel|smooth|mix`). Points rolled per visit in steps of 50, times the streak multiplier. Playtested and accepted as good for now: sprite sizes, rewards, and both pixel and smooth sets (both kept).
 - [ ] Multi-character sequences, difficulty presets
 - [ ] Mouse targeting (§5.2), automatic targeting (§5.3)
 
 ### Phase 5 — Community
-- [ ] Leaderboard, callsign entry, standard competitive configs, personal bests (§11)
+- [ ] Leaderboard, callsign entry, standard competitive configs, personal bests (§10)
 
 ### Phase 6 — Refinement
 - [ ] Repeat Back mode (§4.3), word/callsign/prosign drills, data export, PWA
@@ -94,7 +93,7 @@ Space replay · F2 reference mode · Esc pause (then Settings).
 - Keep F2 as the reference key, or swap with Space.
 - Playtest tuning: spin rates, impulse, invulnerability, safe spawn distance, spawn rate and speed.
 - 25 Hz bonus tone audibility; hosting for dit-dah.net.
-- Update the spec's controls sections (§5.1, §8.3) to match the build.
+- Update the spec's controls section (§5.1) to match the build.
 - A colorblind theme.
 - Scoring Call 1: scoring-affecting settings are locked for a scored game; changes from the pause menu apply from the next game. While locked, the game also plays with the locked values.
 - Scoring Call 2: a bonus collected at streak 0 uses ×1.0; otherwise it uses the current streak value.

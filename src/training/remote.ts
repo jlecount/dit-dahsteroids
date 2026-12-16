@@ -1,7 +1,7 @@
 import { parseHighScores, type HighScore } from './highscores';
 
 /**
- * Optional shared leaderboard (spec §11.2), served by server/ next to the game. Every call fails
+ * Optional shared leaderboard (spec §10.2), served by server/ next to the game. Every call fails
  * quietly: on a static host, offline, or with the server down the game uses local scores only.
  */
 const URL_ = './api/scores';

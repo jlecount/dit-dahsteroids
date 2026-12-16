@@ -431,7 +431,7 @@ These are illustrative presets rather than mandatory training progressions.
 
 ---
 
-### 9. Bonus Objects
+### 8. Bonus Objects
 
 Occasional bonus objects travel horizontally or diagonally across the playing field, similar to the UFO in classic Space Invaders.
 
@@ -450,7 +450,7 @@ Examples:
 - Disco balls.
 - Confused whales.
 
-#### 9.0 Bonus roster (v1)
+#### 8.0 Bonus roster (v1)
 
 Fifteen kinds, chosen by weighted roll for each visit (one every 60–240 s, mean 150 s).
 
@@ -462,7 +462,7 @@ Each kind has its own crossing time (kitten and cow 4–6 s, other silly visitor
 
 Development switches (read at startup only, not saved): `?bonus` makes a random bonus appear every 2–4 s; `?bonus=<kind>` forces one kind (unknown kinds are ignored); `?sprites=pixel|smooth|mix` picks the retro style (`mix` alternates by bonus id).
 
-#### 9.1 Bonus gameplay
+#### 8.1 Bonus gameplay
 
 Bonus objects are never targeted and have no targeting controls. They advertise their character on their own for as long as they are on screen:
 
@@ -479,7 +479,7 @@ Missing or ignoring a bonus object incurs no penalty.
 
 Regular asteroids continue moving during bonus interactions.
 
-#### 9.2 Bonus CW material
+#### 8.2 Bonus CW material
 
 Bonus objects introduce material beyond the player's normal practice difficulty.
 
@@ -499,7 +499,7 @@ Bonus material may be difficult because of sequence length, character obscurity,
 
 Bonus objects should not introduce additional control complexity.
 
-#### 9.3 Adaptive progression
+#### 8.3 Adaptive progression
 
 Future implementations may promote previously difficult bonus material into the regular asteroid population after the player demonstrates proficiency.
 
@@ -507,7 +507,7 @@ The bonus system should encourage curiosity and positive engagement with unfamil
 
 ---
 
-### 10. Scoring
+### 9. Scoring
 
 The scoring system should reward:
 
@@ -533,7 +533,7 @@ The player should always understand why points were awarded.
 
 ---
 
-### 11. Leaderboards
+### 10. Leaderboards
 
 Dit-Dahsteroids should eventually provide an old-school arcade-style high-score leaderboard.
 
@@ -541,7 +541,7 @@ Players identify themselves using their amateur radio callsign or an optional ni
 
 The visual presentation should evoke classic arcade high-score screens.
 
-#### 11.1 Leaderboard categories
+#### 10.1 Leaderboard categories
 
 Scores should only be directly compared between equivalent game configurations.
 
@@ -560,7 +560,7 @@ Standardized competitive presets should be provided to avoid fragmenting the lea
 
 Custom configurations should still support local personal bests.
 
-#### 11.2 Persistence
+#### 10.2 Persistence
 
 Shared leaderboard persistence is a small self-hosted server (`server/`) that serves the built game and stores scores in SQLite. It is delivered as a Docker image with a docker-compose file; the database lives on a mounted volume.
 
@@ -590,13 +590,13 @@ Client-generated scores cannot be considered tamper-proof. Sophisticated anti-ch
 
 ---
 
-### 12. Training Instrumentation
+### 11. Training Instrumentation
 
 Training instrumentation is a central feature of the project, not merely a gameplay enhancement.
 
 The game should collect data that may help evaluate whether automatic CW recognition improves over time.
 
-#### 12.1 Per-attempt data
+#### 11.1 Per-attempt data
 
 Record:
 
@@ -617,7 +617,7 @@ Record:
 
 Use monotonic timestamps for latency measurements.
 
-#### 12.2 Recognition latency
+#### 11.2 Recognition latency
 
 For receive mode, the primary recognition latency metric is:
 
@@ -631,7 +631,7 @@ For repeated transmissions, record sufficient information to distinguish first-p
 
 Send mode (and any future keyed modes) should maintain separate metrics because physical keying introduces additional response duration.
 
-#### 12.3 Per-character proficiency
+#### 11.3 Per-character proficiency
 
 Maintain independent statistics for each character and gameplay mode:
 
@@ -644,7 +644,7 @@ Maintain independent statistics for each character and gameplay mode:
 - First-presentation recognition rate.
 - Recent performance trends.
 
-#### 12.4 Experimental conditions
+#### 11.4 Experimental conditions
 
 The architecture should support comparisons between:
 
@@ -659,7 +659,7 @@ The objective is to investigate how concurrent attentional demands affect CW rec
 
 Reduced latency alone should not be treated as definitive proof of instant character recognition.
 
-#### 12.5 Local persistence
+#### 11.5 Local persistence
 
 Use IndexedDB or an equivalent browser-native persistence mechanism for training history.
 
@@ -669,7 +669,7 @@ Future versions should support exporting training data in JSON or CSV format.
 
 ---
 
-### 13. Audio Requirements
+### 12. Audio Requirements
 
 Use the Web Audio API for Morse generation.
 
@@ -710,7 +710,7 @@ Explosion and bonus sound effects must not obscure Morse audio. Sound effects sh
 
 ---
 
-### 14. Physical Morse Key Support
+### 13. Physical Morse Key Support
 
 Support physical Morse keys through compatible USB adapters, including Lakey and VBand-compatible devices.
 
@@ -750,7 +750,7 @@ Do not assume that WebHID is required. Some adapters may expose ordinary keyboar
 
 ---
 
-### 15. Visual Design
+### 14. Visual Design
 
 The game should embrace a retro arcade aesthetic.
 
@@ -769,7 +769,7 @@ The visual design should be engaging without obscuring essential gameplay inform
 
 The game should avoid unnecessary visual clutter, menus, inventory systems, power-up management, or complex spacecraft controls.
 
-#### 15.1 Heads-up display
+#### 14.1 Heads-up display
 
 Display:
 
@@ -784,9 +784,9 @@ Detailed training statistics should generally be presented after gameplay rather
 
 ---
 
-### 16. Technical Architecture
+### 15. Technical Architecture
 
-#### 16.1 Preferred technology stack
+#### 15.1 Preferred technology stack
 
 - TypeScript.
 - Vite.
@@ -804,7 +804,7 @@ A conventional game engine is not necessary for the initial implementation.
 
 The application should be deployable as a static website.
 
-#### 16.2 Architectural principles
+#### 15.2 Architectural principles
 
 - Separate game simulation from rendering.
 - Separate Morse encoding, decoding, and audio from gameplay.
@@ -815,7 +815,7 @@ The application should be deployable as a static website.
 - Use explicit state transitions for gameplay interactions.
 - Make the CW subsystem reusable by future training games.
 
-#### 16.3 Suggested project structure
+#### 15.3 Suggested project structure
 
 ```text
 src/
@@ -866,7 +866,7 @@ src/
 
 This structure is illustrative. Prefer a simpler structure where appropriate rather than creating empty abstractions for future functionality.
 
-#### 16.4 Testing
+#### 15.4 Testing
 
 Include automated tests for:
 
@@ -885,7 +885,7 @@ Where practical, inject clocks and random-number generators to support determini
 
 ---
 
-### 17. Implementation Roadmap
+### 16. Implementation Roadmap
 
 #### Phase 1 — Core gameplay prototype
 
@@ -973,7 +973,7 @@ Potential enhancements:
 
 ---
 
-### 18. MVP Acceptance Criteria
+### 17. MVP Acceptance Criteria
 
 The initial playable CW prototype is considered successful when:
 
@@ -991,7 +991,7 @@ The initial playable CW prototype is considered successful when:
 
 ---
 
-### 19. Open Design Decisions
+### 18. Open Design Decisions
 
 The following details are intentionally provisional:
 
@@ -1014,7 +1014,7 @@ These should be resolved through prototyping and playtesting rather than prematu
 
 ---
 
-### 20. Instructions for the Implementing Agent
+### 19. Instructions for the Implementing Agent
 
 Begin with the smallest playable implementation that demonstrates the core interaction.
 
