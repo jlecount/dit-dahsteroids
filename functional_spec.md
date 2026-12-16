@@ -579,25 +579,13 @@ A finished game is sent to `POST /api/games` with its full game record. The serv
 
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
-A leaderboard entry may contain:
+The server accepts `POST /api/games` with the body fields `gameId`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `name` (optional) and `record`. It rejects unknown fields and records whose shape, levels or events cannot be scored, with 400. Request bodies are limited to 2 MB. Each client may send 10 requests per minute; further requests get 429.
 
-```typescript
-interface HighScore {
-  id: string;
-  callsign: string;
-  score: number;
-  configurationId: string;
-  rulesVersion: string;
-  accuracy: number;
-  medianResponseMs: number | null;
-  survivalMs: number;
-  createdAt: number;
-}
-```
+The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only. Every game is stored. A repeated `gameId` is ignored and still answered 201. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters.
 
-The server validates every submission (integer score and WPM ranges, callsign sanitised as on the client, small body limit), timestamps entries itself, applies a per-client rate limit, and keeps only the top scores.
+`GET /api/scores` returns the top 10 stored games of the current scoring version, ranked by server score, then earliest received. Each entry has `score`, `wpm`, `at` and, when named, `name`.
 
-Client-generated scores cannot be considered tamper-proof. Sophisticated anti-cheat mechanisms are outside the initial project scope.
+Client-generated game records cannot be considered tamper-proof. Sophisticated anti-cheat mechanisms are outside the initial project scope.
 
 ---
 
