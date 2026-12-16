@@ -5,6 +5,8 @@ export interface HighScore {
   wpm: number;
   /** Callsign or other identifier; absent for anonymous scores. */
   name?: string;
+  /** Hints used in the round; a non-negative integer. Absent in scores stored before hints existed. */
+  hints?: number;
 }
 
 export const MAX_NAME_LENGTH = 12;
@@ -25,6 +27,11 @@ export function addHighScore(table: HighScore[], entry: HighScore): { table: Hig
   return { table: sorted.slice(0, MAX_HIGH_SCORES), rank: rank < MAX_HIGH_SCORES ? rank : -1 };
 }
 
+/** Keeps a hint count only when it is a non-negative integer. */
+function hintsOrUndefined(raw: number | undefined): number | undefined {
+  return raw !== undefined && Number.isInteger(raw) && raw >= 0 ? raw : undefined;
+}
+
 export function parseHighScores(raw: string | null): HighScore[] {
   if (!raw) return [];
   try {
@@ -33,7 +40,17 @@ export function parseHighScores(raw: string | null): HighScore[] {
     return v
       .filter((e): e is HighScore =>
         !!e && typeof e.score === 'number' && typeof e.at === 'number' && typeof e.wpm === 'number' && e.score > 0)
-      .map((e) => (typeof e.name === 'string' && cleanName(e.name) ? { ...e, name: cleanName(e.name) } : { score: e.score, at: e.at, wpm: e.wpm }))
+      .map((e) => {
+        const name = typeof e.name === 'string' ? cleanName(e.name) : '';
+        const hints = hintsOrUndefined(e.hints);
+        return {
+          score: e.score,
+          at: e.at,
+          wpm: e.wpm,
+          ...(name ? { name } : {}),
+          ...(hints !== undefined ? { hints } : {}),
+        };
+      })
       .sort((a, b) => b.score - a.score || a.at - b.at)
       .slice(0, MAX_HIGH_SCORES);
   } catch {

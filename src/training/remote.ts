@@ -12,7 +12,12 @@ export function submitScore(entry: HighScore): void {
   void fetch(URL_, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ score: entry.score, wpm: entry.wpm, ...(entry.name ? { name: entry.name } : {}) }),
+    body: JSON.stringify({
+      score: entry.score,
+      wpm: entry.wpm,
+      ...(entry.name ? { name: entry.name } : {}),
+      ...(entry.hints !== undefined ? { hints: entry.hints } : {}),
+    }),
     keepalive: true,
   }).catch(() => {});
 }

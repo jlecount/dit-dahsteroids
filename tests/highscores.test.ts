@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HIGH_SCORES, addHighScore, cleanName, parseHighScores, type HighScore } from '../src/training/highscores';
+import { submitScore } from '../src/training/remote';
 
 const hs = (score: number, at = 1): HighScore => ({ score, at, wpm: 20 });
 
@@ -44,5 +45,42 @@ describe('callsigns', () => {
     const t = parseHighScores('[{"score":5,"at":1,"wpm":20,"name":"k1abc"},{"score":4,"at":1,"wpm":20,"name":"!!"}]');
     expect(t[0]!.name).toBe('K1ABC');
     expect(t[1]!.name).toBeUndefined();
+  });
+});
+
+describe('hint counts', () => {
+  it('parseHighScores keeps a valid hint count and drops a bad one', () => {
+    const t = parseHighScores(
+      '[{"score":10,"at":1,"wpm":20,"hints":2},{"score":9,"at":2,"wpm":20,"hints":-1},' +
+        '{"score":8,"at":3,"wpm":20,"hints":1.5},{"score":7,"at":4,"wpm":20,"name":"k1abc","hints":0}]',
+    );
+    expect(t.map((e) => e.hints)).toEqual([2, undefined, undefined, 0]);
+    expect(t[3]!.name).toBe('K1ABC');
+  });
+});
+
+describe('submitScore', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const stubFetch = () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response()));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('sends hints when present', () => {
+    const fetchMock = stubFetch();
+    submitScore({ score: 5, at: 1, wpm: 20, hints: 3 });
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(JSON.parse(init.body as string)).toEqual({ score: 5, wpm: 20, hints: 3 });
+  });
+
+  it('omits the hints key when absent', () => {
+    const fetchMock = stubFetch();
+    submitScore({ score: 5, at: 1, wpm: 20 });
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(JSON.parse(init.body as string)).not.toHaveProperty('hints');
   });
 });
