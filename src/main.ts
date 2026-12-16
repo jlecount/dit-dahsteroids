@@ -13,6 +13,7 @@ import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
+import { howToPlayPanel } from './ui/howToPlay';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard, submitScore } from './training/remote';
@@ -112,18 +113,23 @@ function flushPendingScore(): void {
   pendingScore = null;
 }
 
+function openHowToPlay(): void {
+  const screen = howToPlayPanel(showStart);
+  show(screen.element, screen.back);
+}
+
 function showStart(): void {
   flushPendingScore();
   state = 'menu';
   engine = null;
   renderer.clear();
   updateHud();
-  show(splashPanel(loadHighScores(), openSettings, openProgress));
+  show(splashPanel(loadHighScores(), openHowToPlay, openSettings, openProgress));
   splashActive = true;
   // Swap in the shared table if a server provides one and the player is still on the title screen.
   void fetchLeaderboard().then((shared) => {
     if (shared && shared.length > 0 && state === 'menu' && splashActive) {
-      show(splashPanel(shared, openSettings, openProgress));
+      show(splashPanel(shared, openHowToPlay, openSettings, openProgress));
       splashActive = true; // show() clears it; the title screen is still up
     }
   });

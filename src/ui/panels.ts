@@ -13,7 +13,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
 /** Arcade-style title screen: scores, a blinking prompt, and links. Any key (handled in main) starts. */
-export function splashPanel(scores: HighScore[], onSettings: () => void, onProgress: () => void): HTMLElement {
+export function splashPanel(scores: HighScore[], onHowToPlay: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'splash';
   const rows = Array.from({ length: MAX_HIGH_SCORES }, (_, i) => {
@@ -28,7 +28,8 @@ export function splashPanel(scores: HighScore[], onSettings: () => void, onProgr
     <table class="hiscores">${rows}</table>
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>Esc</kbd> pause</p>
-    <div class="links"><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+  el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
   return el;

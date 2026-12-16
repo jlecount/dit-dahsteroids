@@ -53,6 +53,36 @@ footer a { color:var(--mode); }
 .splash .links { display:flex; gap:22px; }
 button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-decoration:underline; }
 
+/* How To Play: one menu screen, one screen per section. */
+.howto { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:16px; background:rgba(0,0,0,.9); }
+.howto h1 { margin:0 0 14px; font-size:clamp(22px,4vw,40px); letter-spacing:.18em; color:var(--gold); text-shadow:0 0 14px var(--halo), 3px 3px 0 var(--accent); }
+.howto .story { margin:0 0 6px; max-width:520px; color:var(--dim); line-height:1.5; }
+.howto .story.last { margin-bottom:22px; color:var(--fg); }
+.howto .menu { list-style:none; margin:0 0 22px; padding:0; }
+.howto .menu button { border:0; width:260px; padding:6px 0; font-size:18px; letter-spacing:.25em; color:var(--mode); }
+.howto .menu button::before { content:'\25B6'; visibility:hidden; color:var(--gold); margin-right:12px; }
+.howto .menu button:hover, .howto .menu button:focus { color:var(--gold); outline:none; }
+.howto .menu button:hover::before, .howto .menu button:focus::before { visibility:visible; }
+.howto .page { min-width:min(440px, 100%); max-width:520px; text-align:left; }
+.howto .page h2 { margin:0 0 4px; text-align:center; font-size:clamp(20px,3vw,30px); letter-spacing:.25em; color:var(--accent); }
+.howto .page .where { margin:0 0 18px; text-align:center; color:var(--dim); }
+.howto dl { display:grid; grid-template-columns:max-content 1fr; gap:10px 22px; margin:0 0 22px; font-size:16px; }
+.howto dt { color:var(--mode); letter-spacing:.08em; }
+.howto dd { margin:0; }
+.howto dt kbd { color:var(--gold); }
+.howto p { margin:6px 0; font-size:16px; }
+.howto .pts { color:var(--gold); font-weight:bold; }
+.howto ul { margin:6px 0 14px; padding-left:22px; font-size:16px; }
+.howto li::marker { content:'» '; color:var(--wpm); }
+.howto .note { color:var(--dim); }
+.howto .hint { color:var(--dim); font-size:12px; text-align:center; }
+.howto .hint b { color:var(--fg); font-weight:normal; animation:blink 1s steps(1) infinite; }
+.howto .page.wide { max-width:720px; }
+@media (prefers-reduced-motion: reduce) { .splash .blink, .howto .hint b { animation:none; } }
+#overlay > .howto { pointer-events:auto; }
+.howto kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); font:inherit; }
+.howto .menu button { background:none; font-weight:normal; }
+
 /* First-run setup: demo on top, one setting at a time below. */
 #stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
 #stage.split canvas { max-height:52%; flex:0 1 auto; }
