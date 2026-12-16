@@ -7,6 +7,7 @@ import {
   chunkRequestInit,
   ChunkQueueSender,
   MemoryChunkQueueStore,
+  deleteLegacyScoreQueue,
   type PostChunk,
 } from '../src/training/chunkQueue';
 
@@ -207,5 +208,34 @@ describe('chunk request init', () => {
   it('measures the limit in UTF-8 bytes, not characters', () => {
     // 30 001 characters of 'é' are 60 002 bytes.
     expect(chunkRequestInit('é'.repeat(30_001)).keepalive).toBe(false);
+  });
+});
+
+describe('legacy score queue deletion', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('deletes the database the previous client queued whole games in', () => {
+    const request: { onerror: null | (() => void); error: unknown } = { onerror: null, error: null };
+    const deleteDatabase = vi.fn(() => request);
+    vi.stubGlobal('indexedDB', { deleteDatabase });
+    deleteLegacyScoreQueue();
+    expect(deleteDatabase).toHaveBeenCalledWith('dit-dahsteroids-score-queue');
+  });
+
+  it('logs a failed delete and does not throw', () => {
+    const request: { onerror: null | (() => void); error: unknown } = { onerror: null, error: new Error('blocked') };
+    vi.stubGlobal('indexedDB', { deleteDatabase: () => request });
+    const logSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    deleteLegacyScoreQueue();
+    request.onerror?.();
+    expect(logSpy).toHaveBeenCalledWith('chunk queue: could not delete the legacy score queue', request.error);
+    logSpy.mockRestore();
+  });
+
+  it('does nothing when IndexedDB is unavailable', () => {
+    vi.stubGlobal('indexedDB', undefined);
+    expect(() => deleteLegacyScoreQueue()).not.toThrow();
   });
 });

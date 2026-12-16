@@ -2,11 +2,14 @@
 
 ## 0.3.0
 
-- Finished games are sent to the server with their full game record, and the server scores them.
-- Games that could not be delivered stay on the device and are retried every 60 seconds.
+- Games are sent to the server in chunks every 30 seconds while playing, and the server scores a game when its last chunk arrives.
+- Chunks that could not be delivered stay on the device and are retried every 60 seconds.
+- Games that are quit or never finish are kept as abandoned and never shown on the board.
+- Games queued by the previous version are discarded.
 - Quitting a round in progress no longer posts a score.
 - Changing Playback during a game asks to end the game, like other game settings.
-- `POST /api/scores` is removed; `POST /api/games` replaces it, and `/healthz` reports `games` instead of `scores`.
+- `POST /api/scores` is removed; `POST /api/games` replaces it and takes one game chunk per request, and `/healthz` reports `games` instead of `scores`.
+- Rate limit raised to 60 requests per minute per address; request bodies are limited to 64 KB.
 
 ## 0.2.0
 

@@ -48,9 +48,9 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 ### Scoring engine (sub-project 1 of 4)
 - [x] Versioned scoring module `shared/scoring/scoring.js` (types in `scoring.d.ts`): v1 multipliers, streak, presets and Progressive curve; importable from `src/` and `server/`
 - [x] Difficulty Easy / Medium / Hard / Custom and Progressive toggle; scoring settings locked for the duration of a game
-- [x] Score event log with raw facts and answer facts per kill and bonus; game record (`Engine.gameRecord()`), sent through the client score queue
+- [x] Score event log with raw facts and answer facts per kill and bonus; game record (`Engine.gameRecord()`), sent as game chunks
 - [x] Old-scale local high scores removed at startup
-- [x] Finished game records go through the client score queue to `POST /api/games`, where the server scores them. `POST /api/scores` is removed.
+- [x] Games stream to `POST /api/games` in chunks (at start, every 30 s, and at the end); the server scores a game when its last chunk arrives. `POST /api/scores` is removed.
 
 ## Controls (differs from spec §5.1)
 Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
@@ -59,7 +59,7 @@ Space replay · Esc pause (then Settings).
 ## To do
 
 ### Scoring and leaderboards (sub-projects 2–4)
-- [ ] Persistence and rescoring (sub-project 2): send the game record at game over with a local outbox; server schema and event log storage; rescoring script; larger body limit; server backs up and wipes the old leaderboard; delete `submitScore` in `src/training/remote.ts`
+- [ ] Persistence and rescoring (sub-project 2): rescoring script; server backs up and wipes the old leaderboard
 - [ ] Leaderboard UI (sub-project 3): 16 boards, browse controls, hover panel
 - [ ] Personal records (sub-project 4)
 

@@ -18,8 +18,9 @@ import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard } from './training/remote';
-import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, postChunk } from './training/chunkQueue';
-import { GameChunker } from './training/gameChunker';
+import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
+import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
+import type { GameChunk } from '../shared/chunks/gameChunks';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -69,8 +70,12 @@ let lastRank = -1;
 let pendingScore: HighScore | null = null;
 /** Start time of the running round, in epoch milliseconds. Set in startRound for real games only. */
 let roundStartedAt = 0;
-/** The game that ended and has not been queued yet. queueFinishedGame clears it, so each game is queued once. */
-let finishedGame: { record: GameRecord; playedAt: number } | null = null;
+/** The running real game's chunker. Null in the menu, the demo, and after the game's last chunk is queued. */
+let chunker: GameChunker | null = null;
+/** Timer that queues a tick chunk every CHUNK_INTERVAL_MS while a chunker is running. */
+let chunkTimer: ReturnType<typeof setInterval> | null = null;
+/** The game that ended and has not had its final chunk queued. queueFinishedGame clears it, so each game is finished once. */
+let finishedGame: { record: GameRecord; chunker: GameChunker } | null = null;
 const chunkQueue = new IdbChunkQueueStore();
 const chunkSender = new ChunkQueueSender(chunkQueue, postChunk);
 let thrustAt = -10;
@@ -117,27 +122,44 @@ function saveSession(): void {
   void history.saveSession(session, toStored(session, log.attempts)).catch(() => {});
 }
 
-/** Sends queued games to the server. A failure is logged and the games stay queued for the next pass. */
-function flushScores(): void {
+/** Posts queued chunks to the server. A failure is logged and the chunks stay queued for the next pass. */
+function flushChunks(): void {
   chunkSender.flush().catch((err: unknown) => console.error('chunk queue: flush failed', err));
 }
 
-/** Queues the finished game once, with the given callsign if any. Later calls for the same game do nothing. */
+/** Stores one chunk in the queue, then posts the queue. A failed store is logged. */
+function queueChunk(chunk: GameChunk): void {
+  chunkQueue.add(chunk).then(flushChunks, (err: unknown) => console.error('chunk queue: could not store chunk', err));
+}
+
+/** Starts the running game's chunk stream: chunk 0 now, then a tick every CHUNK_INTERVAL_MS until endChunks. */
+function startChunks(eng: Engine): void {
+  const game = new GameChunker({
+    gameId: crypto.randomUUID(),
+    playedAt: roundStartedAt,
+    scoringVersion: eng.scoringVersionId,
+    name: loadCallsign() || undefined,
+  });
+  chunker = game;
+  queueChunk(game.start(eng.gameRecord()));
+  chunkTimer = setInterval(() => {
+    if (chunker && engine) queueChunk(chunker.tick(engine.gameRecord()));
+  }, CHUNK_INTERVAL_MS);
+}
+
+/** Stops the running game's periodic chunks and forgets its chunker. */
+function endChunks(): void {
+  if (chunkTimer !== null) clearInterval(chunkTimer);
+  chunkTimer = null;
+  chunker = null;
+}
+
+/** Queues the finished game's final chunk once, with the given callsign if any. Later calls for the same game do nothing. */
 function queueFinishedGame(name?: string): void {
   const game = finishedGame;
   finishedGame = null;
-  if (!game || game.record.finalScore <= 0) return;
-  const chunker = new GameChunker({
-    gameId: crypto.randomUUID(),
-    playedAt: game.playedAt,
-    scoringVersion: CURRENT_SCORING_VERSION,
-  });
-  const startChunk = chunker.start(game.record);
-  const finalChunk = chunker.final(game.record, 'over', name);
-  chunkQueue
-    .add(startChunk)
-    .then(() => chunkQueue.add(finalChunk))
-    .then(flushScores, (err: unknown) => console.error('chunk queue: could not store finished game', err));
+  if (!game) return;
+  queueChunk(game.chunker.final(game.record, 'over', name));
 }
 
 /** Leaving the game-over screen without naming a score: bank it anonymously. */
@@ -220,6 +242,10 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 
 function startRound(demo: boolean): void {
   if (!demo) flushPendingScore();
+  if (chunker) {
+    queueChunk(chunker.final(engine!.gameRecord(), 'quit'));
+    endChunks();
+  }
   if (!demo) roundStartedAt = Date.now();
   if (!audio) {
     audio = new CwAudio();
@@ -266,7 +292,8 @@ function startRound(demo: boolean): void {
       saveSession();
       const callsign = loadCallsign();
       const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, ...(callsign ? { name: callsign } : {}) };
-      finishedGame = { record: engine!.gameRecord(), playedAt: roundStartedAt };
+      finishedGame = { record: engine!.gameRecord(), chunker: chunker! };
+      endChunks();
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
       pendingScore = null;
@@ -284,6 +311,7 @@ function startRound(demo: boolean): void {
     },
   }, levelRule ? { levelRule } : {});
   engine = eng;
+  if (!demo) startChunks(eng);
   paddle.setOptions(paddleOptions());
   const attack = new URLSearchParams(location.search).get('attack');
   if (attack && (ATTACK_STYLES as readonly string[]).includes(attack)) engine.attackStyle = attack as AttackStyle;
@@ -428,6 +456,10 @@ function quit(): void {
     const callsign = loadCallsign();
     const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, ...(callsign ? { name: callsign } : {}) };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
+  }
+  if (chunker && engine) {
+    queueChunk(chunker.final(engine.gameRecord(), 'quit'));
+    endChunks();
   }
   finishedGame = null;
   showStart();
@@ -598,8 +630,10 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
 }, introStartPage(location.search, PAGES));
 addEventListener('pagehide', () => {
   saveSession();
+  if (chunker && engine && !engine.gameOver) queueChunk(chunker.tick(engine.gameRecord()));
   flushPendingScore();
 });
 requestAnimationFrame(frame);
-flushScores();
-setInterval(flushScores, FLUSH_INTERVAL_MS);
+deleteLegacyScoreQueue();
+flushChunks();
+setInterval(flushChunks, FLUSH_INTERVAL_MS);

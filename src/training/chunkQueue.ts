@@ -165,3 +165,13 @@ export class ChunkQueueSender {
     }
   }
 }
+
+/** Database the previous client queued whole games in. Nothing writes to it now. */
+const LEGACY_SCORE_QUEUE_DB_NAME = 'dit-dahsteroids-score-queue';
+
+/** Deletes the database the previous client queued whole games in. A failed delete is logged, never thrown. */
+export function deleteLegacyScoreQueue(): void {
+  if (typeof indexedDB === 'undefined') return;
+  const req = indexedDB.deleteDatabase(LEGACY_SCORE_QUEUE_DB_NAME);
+  req.onerror = () => console.error('chunk queue: could not delete the legacy score queue', req.error);
+}
