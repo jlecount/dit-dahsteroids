@@ -26,6 +26,8 @@ const isKnownScoringVersion = (id) => {
 
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isFiniteNumber = (x) => typeof x === 'number' && Number.isFinite(x);
+// Summary columns take only primitives the database can bind; the raw record JSON keeps every value.
+const finiteOrNull = (x) => (isFiniteNumber(x) ? x : null);
 
 /** Returns the first problem with a game record that the scoring cannot run on, or null. */
 function recordProblem(record) {
@@ -178,6 +180,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const firstSettings = record.levels[0].settings;
       const wpm = firstSettings.mode === 'send' ? firstSettings.sendWpm : firstSettings.wpm;
       const hints = record.levels.reduce((n, level) => n + level.events.filter((e) => e.type === 'kill' && e.hinted === true).length, 0);
+      if (!Number.isFinite(score)) {
+        console.error(`non-finite score for game ${body.gameId}: ${score}`);
+        return json(res, 400, { error: 'bad record' });
+      }
       const receivedAt = Date.now();
       // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
       const playedAt = Math.round(body.playedAt + (receivedAt - body.sentAt));
@@ -186,13 +192,13 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
         cleanName(body.name) || null,
         record.scoringVersion,
         score,
-        record.finalScore ?? null,
+        finiteOrNull(record.finalScore),
         firstSettings.mode,
-        firstSettings.difficulty ?? null,
+        typeof firstSettings.difficulty === 'string' ? firstSettings.difficulty : null,
         typeof firstSettings.progressive === 'boolean' ? Number(firstSettings.progressive) : null,
         wpm,
         hints,
-        record.durationSeconds ?? null,
+        finiteOrNull(record.durationSeconds),
         playedAt,
         body.playedAt,
         body.utcOffsetMinutes,

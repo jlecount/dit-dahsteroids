@@ -345,6 +345,30 @@ describe('server: games', () => {
     expect(readGames()).toHaveLength(0);
   });
 
+  it('stores NULL for summary columns that are not primitives and still accepts the game', async () => {
+    const gameId = randomUUID();
+    const record = sampleGameRecord();
+    record.finalScore = [];
+    record.durationSeconds = {};
+    record.levels[0].settings.difficulty = {};
+    expect((await postGame({ gameId, record })).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.client_score).toBeNull();
+    expect(row.duration_seconds).toBeNull();
+    expect(row.difficulty).toBeNull();
+    expect(JSON.parse(row.record)).toEqual(record);
+  });
+
+  it('rejects a record whose score is not finite with 400 and stores nothing', async () => {
+    const record = sampleGameRecord();
+    record.levels[0].settings.wpm = -1; // cwSpeed(-1) is NaN, so the level 1 awards are NaN
+    const res = await postGame({ record });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'bad record' });
+    expect(readGames()).toHaveLength(0);
+  });
+
   it('accepts unknown keys inside the record and out-of-range settings', async () => {
     const record = sampleGameRecord();
     record.extra = 1;
