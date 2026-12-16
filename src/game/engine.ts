@@ -77,7 +77,7 @@ export interface LevelRecord {
   events: ScoreEvent[];
 }
 
-/** Everything needed to rescore one finished game under any scoring version. The client score queue sends it to `POST /api/games`. */
+/** Everything needed to rescore one finished game under any scoring version. The client sends it to `POST /api/games` as chunks (see gameChunker.ts). */
 export interface GameRecord {
   scoringVersion: string;
   /** Active play time in seconds, rounded to milliseconds. */

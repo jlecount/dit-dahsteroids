@@ -2,7 +2,7 @@ import type { GameRecord } from '../game/engine';
 import type { ChunkFinal, ChunkLevel, ChunkLevelStart, GameChunk } from '../../shared/chunks/gameChunks';
 
 /**
- * Splits a running game into chunks for the score queue.
+ * Splits a running game into chunks for the chunk queue.
  * Responsibility: turn successive snapshots of one game's record into ordered chunks, each holding only what the
  * previous chunk did not send. Scheduling, storage and transport belong to other modules.
  */

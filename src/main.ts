@@ -461,7 +461,6 @@ function quit(): void {
     queueChunk(chunker.final(engine.gameRecord(), 'quit'));
     endChunks();
   }
-  finishedGame = null;
   showStart();
 }
 
