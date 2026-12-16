@@ -28,7 +28,7 @@ export function splashPanel(scores: HighScore[], onSettings: () => void, onProgr
     <table class="hiscores">${rows}</table>
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>Esc</kbd> pause</p>
-    <div class="links"><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button><a class="link" href="mailto:73@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
   return el;
