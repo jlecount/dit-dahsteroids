@@ -51,6 +51,7 @@ export class GameChunker {
 
   private emit(record: GameRecord, header: Partial<Pick<GameChunk, 'scoringVersion' | 'name' | 'final'>>): GameChunk {
     if (this.finished) throw new Error(`Game ${this.game.gameId} has already been finished; no more chunks can be made`);
+    this.assertRecordGrowsFromSent(record);
     const chunk: GameChunk = {
       gameId: this.game.gameId,
       seq: this.nextSeq,
@@ -61,6 +62,19 @@ export class GameChunker {
     };
     this.nextSeq += 1;
     return chunk;
+  }
+
+  /** Throws when the record has fewer levels or fewer events in a level than were already sent. Runs before any state change. */
+  private assertRecordGrowsFromSent(record: GameRecord): void {
+    if (record.levels.length < this.sentEventCounts.length) {
+      throw new Error(`Game record has ${record.levels.length} levels, but ${this.sentEventCounts.length} were already sent`);
+    }
+    this.sentEventCounts.forEach((sentCount, index) => {
+      const eventCount = record.levels[index]!.events.length;
+      if (eventCount < sentCount) {
+        throw new Error(`Game record level ${index} has ${eventCount} events, but ${sentCount} were already sent`);
+      }
+    });
   }
 
   /** Level parts not yet sent: a level's start on its first appearance, and its events added since the last chunk. */

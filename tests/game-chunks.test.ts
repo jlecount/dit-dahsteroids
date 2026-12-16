@@ -106,6 +106,20 @@ describe('GameChunker', () => {
     });
   });
 
+  it('throws when the record has fewer levels than were already sent', () => {
+    const chunker = new GameChunker(game);
+    chunker.start(sample);
+    expect(() => chunker.tick(withLevels([levelZero]))).toThrow(/levels/);
+    expect(chunker.tick(sample)).toMatchObject({ seq: 1, levels: [] });
+  });
+
+  it('throws when a level has fewer events than were already sent', () => {
+    const chunker = new GameChunker(game);
+    chunker.start(withLevels([{ ...levelZero, events: [kill0, kill1] }]));
+    expect(() => chunker.tick(withLevels([{ ...levelZero, events: [kill0] }]))).toThrow(/level 0/);
+    expect(chunker.tick(withLevels([{ ...levelZero, events: [kill0, kill1] }]))).toMatchObject({ seq: 1, levels: [] });
+  });
+
   it('final carries reason, duration, score and name', () => {
     const chunk = new GameChunker(game).final(sample, 'over', 'W1AW');
     expect(chunk.final).toEqual({ reason: 'over', durationSeconds: sample.durationSeconds, finalScore: sample.finalScore });
