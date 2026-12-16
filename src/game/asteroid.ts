@@ -18,6 +18,8 @@ export interface Asteroid {
   shape: Vec[];
   /** Seconds left of the wrong-answer impact flash (0 = none). */
   hit: number;
+  /** Set by Engine.hint(). A hinted asteroid scores 0 when destroyed. */
+  hinted: boolean;
 }
 
 export const BASE_RADII = [26, 38, 52];
@@ -82,6 +84,7 @@ export function spawnAsteroid(rng: Rng, p: SpawnParams): Asteroid | null {
       spin: range(rng, -0.8, 0.8),
       shape: makeShape(rng, radius),
       hit: 0,
+      hinted: false,
     };
   }
   return null;

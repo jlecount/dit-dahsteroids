@@ -15,7 +15,7 @@ import { awardPoints, getScoringVersion } from '../shared/scoring/scoring.js';
 
 const W = { width: 1000, height: 600 };
 const ast = (id: number, x: number, y: number, vx = 0, vy = 0, char = 'K'): Asteroid => ({
-  id, char, x, y, vx, vy, radius: 30, angle: 0, spin: 0, hit: 0, shape: [{ x: 30, y: 0 }, { x: 0, y: 30 }, { x: -30, y: 0 }],
+  id, char, x, y, vx, vy, radius: 30, angle: 0, spin: 0, hit: 0, hinted: false, shape: [{ x: 30, y: 0 }, { x: 0, y: 30 }, { x: -30, y: 0 }],
 });
 
 /** A clock the test sets by hand (stands in for the audio clock). */
@@ -766,6 +766,120 @@ describe('levels', () => {
       const e = new Engine(cfg, W, seeded(3), manualClock());
       expect(() => e.beginLevel()).toThrow('No level intro to end');
     });
+  });
+});
+
+describe('hints', () => {
+  const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15, hints: true });
+  /** A rule that records what it was shown and adds 'R' once `ready` is set. */
+  const stubRule = () => {
+    const s = { ready: false, seen: [] as { k: number }[] };
+    const rule: LevelRule = {
+      nextPool: (pool, t) => {
+        s.seen.push({ k: t.answers('K') });
+        return s.ready ? [...pool, 'R'] : null;
+      },
+    };
+    return { s, rule };
+  };
+  const selectOnly = (e: Engine, id: number, ch: string) => {
+    e.asteroids = [ast(id, 800, 300, 0, 0, ch)];
+    e.selectNearest();
+  };
+  const kill = (e: Engine, id: number, ch: string) => {
+    selectOnly(e, id, ch);
+    e.submit(ch);
+  };
+
+  it('hint marks the selected asteroid only when hints are on', () => {
+    const e = new Engine(cfg, W, seeded(1), manualClock());
+    selectOnly(e, 1, 'K');
+    expect(e.hint()).toBe(true);
+    expect(e.asteroids[0]!.hinted).toBe(true);
+    expect(e.hint()).toBe(false);
+
+    const off = new Engine(normalizeConfig({ pool: ['K', 'M'], wpm: 15, hints: false }), W, seeded(1), manualClock());
+    selectOnly(off, 1, 'K');
+    expect(off.hint()).toBe(false);
+    expect(off.asteroids[0]!.hinted).toBe(false);
+  });
+
+  it('hint does nothing with no selection, after game over, or during a level intro', () => {
+    const empty = new Engine(cfg, W, seeded(1), manualClock());
+    empty.asteroids = [];
+    expect(empty.hint()).toBe(false);
+
+    const over = new Engine(cfg, W, seeded(1), manualClock());
+    selectOnly(over, 1, 'K');
+    over.gameOver = true;
+    expect(over.hint()).toBe(false);
+    expect(over.asteroids[0]!.hinted).toBe(false);
+
+    const { s, rule } = stubRule();
+    s.ready = true;
+    const e = new Engine(cfg, W, seeded(1), manualClock(), {}, { levelRule: rule });
+    kill(e, 1, 'K');
+    expect(e.levelIntro).not.toBeNull();
+    // Selection is set by hand so that only the intro guard can refuse the hint.
+    e.asteroids = [ast(2, 800, 300, 0, 0, 'K')];
+    e.selectedId = 2;
+    expect(e.hint()).toBe(false);
+    expect(e.asteroids[0]!.hinted).toBe(false);
+  });
+
+  it('a hinted kill scores 0, resets the streak, and counts one hint', () => {
+    const e = new Engine(cfg, W, seeded(1), manualClock());
+    e.streak = 4;
+    selectOnly(e, 1, 'K');
+    e.hint();
+    const scoreBefore = e.score;
+    expect(e.submit('k')).toBe('correct');
+    expect(e.score).toBe(scoreBefore);
+    expect(e.streak).toBe(0);
+    expect(e.hintCount).toBe(1);
+    const [kill, reset] = e.scoreEvents.slice(-2);
+    expect(kill).toMatchObject({ type: 'kill', hinted: true, points: 0, streak: 5, base: 100 });
+    expect(reset).toEqual({ type: 'streak_reset', t: 0, reason: 'hinted', asteroidId: 1 });
+  });
+
+  it('a hinted kill at streak 0 still logs the reset', () => {
+    const e = new Engine(cfg, W, seeded(1), manualClock());
+    selectOnly(e, 1, 'K');
+    e.hint();
+    e.submit('k');
+    expect(e.scoreEvents.map((ev) => ev.type)).toEqual(['kill', 'streak_reset']);
+  });
+
+  it('an ordinary kill is logged with hinted: false', () => {
+    const e = new Engine(cfg, W, seeded(1), manualClock());
+    kill(e, 1, 'K');
+    expect(e.scoreEvents[0]).toMatchObject({ type: 'kill', hinted: false, points: 100 });
+    expect(e.hintCount).toBe(0);
+  });
+
+  it('hinted answers are not tallied, right or wrong', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(1), manualClock(), {}, { levelRule: rule });
+    e.streak = 2;
+    selectOnly(e, 1, 'K');
+    e.hint();
+    expect(e.submit('m')).toBe('wrong');
+    expect(e.asteroids[0]!.hit).toBeGreaterThan(0);
+    expect(e.scoreEvents.at(-1)).toMatchObject({ type: 'streak_reset', reason: 'wrong' });
+    expect(e.submit('k')).toBe('correct');
+    expect(s.seen).toEqual([]);
+
+    kill(e, 2, 'K');
+    expect(s.seen.at(-1)!.k).toBe(1);
+  });
+
+  it('an asteroid hinted before hints are turned off still scores 0', () => {
+    const e = new Engine(cfg, W, seeded(1), manualClock());
+    selectOnly(e, 1, 'K');
+    e.hint();
+    e.setConfig({ ...cfg, hints: false });
+    e.submit('k');
+    expect(e.scoreEvents[0]).toMatchObject({ type: 'kill', points: 0, hinted: true });
   });
 });
 

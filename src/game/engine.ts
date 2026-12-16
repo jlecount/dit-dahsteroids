@@ -46,11 +46,14 @@ export const WRONG_FLASH_SECONDS = 0.6;
 export type SubmitResult = 'correct' | 'wrong' | 'none';
 
 /** Why the streak went back to 0, with the facts of a wrong answer. */
-export type StreakReset = { reason: 'wrong'; asteroidId: number; typed: string } | { reason: 'ship_lost' };
+export type StreakReset =
+  | { reason: 'wrong'; asteroidId: number; typed: string }
+  | { reason: 'ship_lost' }
+  | { reason: 'hinted'; asteroidId: number };
 
 /** One score- or streak-changing event, in game order. Sub-project 2 sends these to the server for replay. */
 export type ScoreEvent =
-  | { type: 'kill'; t: number; asteroidId: number; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
+  | { type: 'kill'; t: number; asteroidId: number; char: string; base: number; streak: number; points: number; hinted: boolean; arcade: ArcadeValues; answer: AnswerFacts }
   | { type: 'bonus'; t: number; bonusId: number; kind: BonusKind; char: string; base: number; streak: number; points: number; arcade: ArcadeValues; answer: AnswerFacts }
   | ({ type: 'streak_reset'; t: number } & StreakReset);
 
@@ -149,6 +152,8 @@ export class Engine {
   streak = 0;
   /** Every score- or streak-changing event so far, in game order. */
   scoreEvents: ScoreEvent[] = [];
+  /** Hinted asteroids destroyed this game. */
+  hintCount = 0;
   selectedId: number | null = null;
   gameOver = false;
   /** Seconds of game time elapsed. */
@@ -345,6 +350,7 @@ export class Engine {
    * counts: a wrong first answer is recorded as wrong, a correct one only if no wrong answer came before.
    */
   private tallyAnswer(a: Asteroid, correct: boolean): void {
+    if (a.hinted) return;
     if (this.wrongAsteroidIds.has(a.id)) return;
     if (!correct) this.wrongAsteroidIds.add(a.id);
     this.tally.record(a.char, correct);
@@ -500,6 +506,18 @@ export class Engine {
     this.setSelected(this.ordered()[0]?.id ?? null);
   }
 
+  /**
+   * Marks the selected asteroid hinted: its kill will score 0 and reset the streak.
+   * Returns false, changing nothing, when hints are off, the game is over or in a level intro,
+   * nothing is selected, or the asteroid is already hinted.
+   */
+  hint(): boolean {
+    const target = this.selected;
+    if (!this.config.hints || this.gameOver || this.levelIntro !== null || !target || target.hinted) return false;
+    target.hinted = true;
+    return true;
+  }
+
   /** Answer for the selected asteroid. Wrong answers only flash the asteroid. */
   submit(ch: string): SubmitResult {
     const target = this.selected;
@@ -524,7 +542,7 @@ export class Engine {
     }
     this.tallyAnswer(target, true);
     this.destroy(target);
-    this.offerLevelChange();
+    if (!target.hinted) this.offerLevelChange();
     return 'correct';
   }
 
@@ -542,14 +560,20 @@ export class Engine {
 
   private destroy(a: Asteroid): void {
     this.asteroids = this.asteroids.filter((x) => x.id !== a.id);
-    const streak = this.streak + 1; // the streak counts this kill
-    const points = this.award(ASTEROID_BASE_POINTS, streak);
+    const streak = this.streak + 1; // the streak the kill would have had
+    const points = a.hinted ? 0 : this.award(ASTEROID_BASE_POINTS, streak);
     this.scoreEvents.push({
       type: 'kill', t: this.eventTime(), asteroidId: a.id, char: a.char,
-      base: ASTEROID_BASE_POINTS, streak, points, arcade: this.effectiveArcade(),
+      base: ASTEROID_BASE_POINTS, streak, points, hinted: a.hinted, arcade: this.effectiveArcade(),
       answer: this.answers.answer({ kind: 'asteroid', id: a.id }, this.config.mode),
     });
-    this.streak = streak;
+    if (a.hinted) {
+      this.scoreEvents.push({ type: 'streak_reset', t: this.eventTime(), reason: 'hinted', asteroidId: a.id });
+      this.streak = 0;
+      this.hintCount++;
+    } else {
+      this.streak = streak;
+    }
     this.score += points;
     this.lastAward = { points, x: a.x, y: a.y, at: this.time };
     this.explode(a.x, a.y, a.radius, 1);
