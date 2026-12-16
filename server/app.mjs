@@ -9,12 +9,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
-const KEEP_ROWS = 500;
 export const MAX_BODY = 2 * 1024 * 1024;
-const MAX_SCORE = 10_000_000;
-// Every key a client may send in a POST /api/scores body. Any other key is rejected, so a field the
-// client sends must be listed here and stored.
-const SCORE_POST_FIELDS = ['scoringVersion', 'score', 'wpm', 'name', 'hints'];
 // Every key a client may send in a POST /api/games body. Any other key is rejected.
 const GAME_POST_FIELDS = ['gameId', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'name', 'record'];
 const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'];
@@ -81,19 +76,11 @@ const SECURITY = {
   'X-Frame-Options': 'DENY',
 };
 
-/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number, keepRows?: number }} opts */
-export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 10, keepRows = KEEP_ROWS }) {
+/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number }} opts */
+export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 10 }) {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
-  db.exec(`CREATE TABLE IF NOT EXISTS scores (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT,
-    score INTEGER NOT NULL,
-    wpm INTEGER NOT NULL,
-    at INTEGER NOT NULL
-  );
-  CREATE INDEX IF NOT EXISTS scores_rank ON scores (score DESC, at ASC);
-  CREATE TABLE IF NOT EXISTS games (
+  db.exec(`CREATE TABLE IF NOT EXISTS games (
     game_id TEXT PRIMARY KEY,
     name TEXT,
     scoring_version TEXT NOT NULL,
@@ -112,23 +99,21 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     record TEXT
   );
   CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC);`);
-  // Databases created before hints existed gain the column here; new databases take the same path.
-  if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'hints')) {
-    db.exec('ALTER TABLE scores ADD COLUMN hints INTEGER');
+  // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
+  // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
+  const scoresColumns = db.prepare('PRAGMA table_info(scores)').all().map((c) => c.name);
+  if (scoresColumns.includes('scoring_version')) {
+    db.exec(`INSERT OR IGNORE INTO games (
+      game_id, name, scoring_version, score, client_score, wpm, hints, played_at, client_played_at, received_at
+    ) SELECT 'scores-' || id, name, scoring_version, score, score, wpm, hints, at, at, at
+    FROM scores WHERE scoring_version IS NOT NULL`);
   }
-  // Rows stored before scoring versions existed keep NULL: they are on the old flat scale and stay off the board.
-  if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'scoring_version')) {
-    db.exec('ALTER TABLE scores ADD COLUMN scoring_version TEXT');
-  }
-  const insert = db.prepare('INSERT INTO scores (name, score, wpm, at, hints, scoring_version) VALUES (?, ?, ?, ?, ?, ?)');
   // The first copy of a game wins: a repeated game_id is ignored.
   const insertGame = db.prepare(`INSERT OR IGNORE INTO games (
     game_id, name, scoring_version, score, client_score, mode, difficulty, progressive, wpm, hints,
     duration_seconds, played_at, client_played_at, utc_offset_minutes, received_at, record
   ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const top = db.prepare('SELECT name, score, wpm, at FROM scores WHERE scoring_version = ? ORDER BY score DESC, at ASC LIMIT ?');
-  // Keeps the best rows of one scoring version; rows of other versions, and old-scale rows, are untouched.
-  const prune = db.prepare('DELETE FROM scores WHERE scoring_version = ?1 AND id NOT IN (SELECT id FROM scores WHERE scoring_version = ?1 ORDER BY score DESC, at ASC LIMIT ?2)');
+  const top = db.prepare('SELECT name, score, wpm, played_at AS at FROM games WHERE scoring_version = ? ORDER BY score DESC, received_at ASC LIMIT ?');
 
   const hits = new Map(); // ip -> timestamps of recent POSTs
   function limited(ip, now) {
@@ -213,24 +198,6 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     if (path === '/api/scores' && req.method === 'GET') {
       return json(res, 200, top.all(CURRENT_SCORING_VERSION, TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
     }
-    if (path === '/api/scores' && req.method === 'POST') {
-      if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
-      let v;
-      try { v = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
-      const unknownField = v !== null && typeof v === 'object' ? Object.keys(v).find((k) => !SCORE_POST_FIELDS.includes(k)) : undefined;
-      if (unknownField !== undefined) return json(res, 400, { error: `unknown field: ${unknownField}` });
-      if (!isKnownScoringVersion(v?.scoringVersion)) return json(res, 400, { error: 'bad scoringVersion' });
-      const score = v?.score, wpm = v?.wpm;
-      if (!Number.isInteger(score) || score < 1 || score > MAX_SCORE) return json(res, 400, { error: 'bad score' });
-      if (!Number.isInteger(wpm) || wpm < 5 || wpm > 60) return json(res, 400, { error: 'bad wpm' });
-      const hints = v?.hints;
-      if (!(hints === undefined || (Number.isSafeInteger(hints) && hints >= 0 && hints <= MAX_SCORE))) return json(res, 400, { error: 'bad hints' });
-      const name = cleanName(v?.name);
-      // Server time, not client time: a client can't backdate itself above an earlier tie.
-      insert.run(name || null, score, wpm, Date.now(), hints ?? null, v.scoringVersion);
-      prune.run(v.scoringVersion, keepRows);
-      return json(res, 201, { ok: true });
-    }
     return json(res, 404, { error: 'not found' });
   }
 
@@ -255,7 +222,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
 
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
-    const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, scores: db.prepare('SELECT COUNT(*) n FROM scores').get().n }))
+    const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, games: db.prepare('SELECT COUNT(*) n FROM games').get().n }))
       : path.startsWith('/api/') ? api(req, res, path) : serveStatic(req, res, path);
     run.catch(() => { if (!res.headersSent) send(res, 500, 'server error'); else res.end(); });
   });

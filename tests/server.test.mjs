@@ -7,7 +7,6 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from
 import { MAX_BODY, cleanName, createApp } from '../server/app.mjs';
 import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
-import { submitScore } from '../src/training/remote.ts';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
 
 let server, base;
@@ -23,8 +22,6 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise((r) => server.close(r)));
 
-const post = (body, ip = '1.1.1.1') => fetch(`${base}/api/scores`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify({ scoringVersion: 'v1', ...body }), headers: { 'cf-connecting-ip': ip } });
-
 describe('server', () => {
   it('cleans names exactly like the client', () => {
     expect(MAX_NAME_LENGTH).toBe(12);
@@ -36,19 +33,6 @@ describe('server', () => {
     expect((await fetch(`${base}/nope`)).status).toBe(404);
     const raw = await fetch(`${base}/..%2Fsecret.txt`);
     expect(raw.status).not.toBe(200);
-  });
-  it('stores, validates and ranks scores', async () => {
-    expect((await post({ score: 50, wpm: 15, name: 'k1abc' }, '2.2.2.2')).status).toBe(201);
-    expect((await post({ score: 90, wpm: 15 }, '2.2.2.2')).status).toBe(201);
-    expect((await post({ score: -1, wpm: 15 }, '5.5.5.5')).status).toBe(400);
-    expect((await post({ score: 1.5, wpm: 15 }, '5.5.5.5')).status).toBe(400);
-    expect((await post({ score: 10, wpm: 999 }, '5.5.5.5')).status).toBe(400);
-    expect((await post('{nope', '6.6.6.6')).status).toBe(400);
-    expect((await post(JSON.stringify({ score: 5, wpm: 15, pad: 'x'.repeat(MAX_BODY) }), '6.6.6.6')).status).toBe(413);
-    const rows = await (await fetch(`${base}/api/scores`)).json();
-    expect(rows.map((r) => r.score)).toEqual([90, 50]);
-    expect(rows[0].name).toBeUndefined();
-    expect(rows[1].name).toBe('K1ABC');
   });
   it('rate limits per client address', async () => {
     const codes = [];
@@ -72,184 +56,8 @@ const startServer = async (dbPath) => {
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };
 const stopServer = (server) => new Promise((r) => server.close(r));
-
-describe('server: hints', () => {
-  it('rejects a score POST with an unknown field and stores nothing', async () => {
-    const dbPath = tempDbPath();
-    const { server, base } = await startServer(dbPath);
-    try {
-      const res = await fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify({ scoringVersion: 'v1', score: 5, wpm: 15, foo: 1 }), headers: { 'cf-connecting-ip': '10.0.1.1' } });
-      expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: 'unknown field: foo' });
-    } finally {
-      await stopServer(server);
-    }
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('SELECT COUNT(*) AS n FROM scores').get().n).toBe(0);
-    check.close();
-  });
-
-  it('adds the hints column to an existing database once', async () => {
-    const dbPath = tempDbPath();
-    const legacy = new DatabaseSync(dbPath);
-    legacy.exec('CREATE TABLE scores (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score INTEGER NOT NULL, wpm INTEGER NOT NULL, at INTEGER NOT NULL)');
-    legacy.exec("INSERT INTO scores (name, score, wpm, at) VALUES ('OLD', 7, 15, 1)");
-    legacy.close();
-
-    for (let open = 0; open < 2; open++) await stopServer((await startServer(dbPath)).server);
-
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('PRAGMA table_info(scores)').all().filter((c) => c.name === 'hints')).toHaveLength(1);
-    expect(check.prepare('SELECT name, score, hints FROM scores').all()).toEqual([{ name: 'OLD', score: 7, hints: null }]);
-    check.close();
-  });
-
-  it('rejects a hint count above the score limit', async () => {
-    const dbPath = tempDbPath();
-    const { server, base } = await startServer(dbPath);
-    const post = (body, ip) => fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify({ scoringVersion: 'v1', ...body }), headers: { 'cf-connecting-ip': ip } });
-    try {
-      const huge = await post({ score: 7, wpm: 15, hints: 1e308 }, '10.0.1.1');
-      expect(huge.status).toBe(400);
-      expect(await huge.json()).toEqual({ error: 'bad hints' });
-      expect((await post({ score: 7, wpm: 15, hints: 10_000_001 }, '10.0.1.2')).status).toBe(400);
-      expect((await post({ score: 7, wpm: 15, hints: 10_000_000 }, '10.0.1.3')).status).toBe(201);
-    } finally {
-      await stopServer(server);
-    }
-  });
-
-  it('stores hints, stores NULL without it, and rejects a bad value', async () => {
-    const dbPath = tempDbPath();
-    const { server, base } = await startServer(dbPath);
-    const post = (body, ip) => fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify({ scoringVersion: 'v1', ...body }), headers: { 'cf-connecting-ip': ip } });
-    try {
-      expect((await post({ score: 5, wpm: 15, hints: 2 }, '10.0.0.1')).status).toBe(201);
-      expect((await post({ score: 6, wpm: 15 }, '10.0.0.2')).status).toBe(201);
-      expect((await post({ score: 7, wpm: 15, hints: -1 }, '10.0.0.3')).status).toBe(400);
-      expect((await post({ score: 7, wpm: 15, hints: 1.5 }, '10.0.0.4')).status).toBe(400);
-      expect((await post({ score: 7, wpm: 15, hints: '2' }, '10.0.0.5')).status).toBe(400);
-    } finally {
-      await stopServer(server);
-    }
-
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('SELECT score, hints FROM scores ORDER BY id').all()).toEqual([
-      { score: 5, hints: 2 },
-      { score: 6, hints: null },
-    ]);
-    check.close();
-  });
-});
-
-// Scores on the old flat scale (rows stored before scoring versions existed) have no scoring_version.
-// The board shows only scores from the current scoring version, so the two scales never rank together.
-describe('server: scoring version', () => {
-  const rawPost = (base, body, ip) => fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } });
-
-  it('rejects a score without a scoring version or with an unknown one', async () => {
-    const { server, base } = await startServer(tempDbPath());
-    try {
-      const missing = await rawPost(base, { score: 5, wpm: 15 }, '10.0.3.1');
-      expect(missing.status).toBe(400);
-      expect(await missing.json()).toEqual({ error: 'bad scoringVersion' });
-      expect((await rawPost(base, { scoringVersion: 'v999', score: 5, wpm: 15 }, '10.0.3.2')).status).toBe(400);
-      expect((await rawPost(base, { scoringVersion: 1, score: 5, wpm: 15 }, '10.0.3.3')).status).toBe(400);
-    } finally {
-      await stopServer(server);
-    }
-  });
-
-  it('prunes only rows of the posted scoring version', async () => {
-    const dbPath = tempDbPath();
-    const legacy = new DatabaseSync(dbPath);
-    legacy.exec('CREATE TABLE scores (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score INTEGER NOT NULL, wpm INTEGER NOT NULL, at INTEGER NOT NULL)');
-    legacy.exec("INSERT INTO scores (name, score, wpm, at) VALUES ('OLD', 1, 15, 1)");
-    legacy.close();
-
-    const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, keepRows: 1 });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${server.address().port}`;
-    try {
-      expect((await rawPost(base, { scoringVersion: 'v1', score: 50, wpm: 15 }, '10.0.5.1')).status).toBe(201);
-      expect((await rawPost(base, { scoringVersion: 'v1', score: 60, wpm: 15 }, '10.0.5.2')).status).toBe(201);
-    } finally {
-      await stopServer(server);
-    }
-
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('SELECT score, scoring_version FROM scores ORDER BY id').all()).toEqual([
-      { score: 1, scoring_version: null },
-      { score: 60, scoring_version: 'v1' },
-    ]);
-    check.close();
-  });
-
-  it('keeps old-scale rows in the database but leaves them off the board', async () => {
-    const dbPath = tempDbPath();
-    const legacy = new DatabaseSync(dbPath);
-    legacy.exec('CREATE TABLE scores (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score INTEGER NOT NULL, wpm INTEGER NOT NULL, at INTEGER NOT NULL)');
-    legacy.exec("INSERT INTO scores (name, score, wpm, at) VALUES ('OLD', 9000, 15, 1)");
-    legacy.close();
-
-    for (let open = 0; open < 2; open++) await stopServer((await startServer(dbPath)).server);
-    const { server, base } = await startServer(dbPath);
-    try {
-      expect((await rawPost(base, { scoringVersion: 'v1', score: 50, wpm: 15, name: 'new' }, '10.0.4.1')).status).toBe(201);
-      const board = await (await fetch(`${base}/api/scores`)).json();
-      expect(board.map((r) => r.name)).toEqual(['NEW']);
-    } finally {
-      await stopServer(server);
-    }
-
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('PRAGMA table_info(scores)').all().filter((c) => c.name === 'scoring_version')).toHaveLength(1);
-    expect(check.prepare('SELECT name, scoring_version FROM scores ORDER BY id').all()).toEqual([
-      { name: 'OLD', scoring_version: null },
-      { name: 'NEW', scoring_version: 'v1' },
-    ]);
-    check.close();
-  });
-});
-
-// Keeps the client's POST body (submitScore) and the server's handling of it in step: every field
-// the client sends must be accepted and stored, and an unknown field fails the test.
-describe('client/server contract', () => {
-  it('stores every field submitScore sends', async () => {
-    const dbPath = tempDbPath();
-    const { server, base } = await startServer(dbPath);
-    const realFetch = globalThis.fetch;
-    let captured;
-    globalThis.fetch = (url, init) => {
-      captured = init;
-      return Promise.resolve(new Response(null, { status: 201 }));
-    };
-    try {
-      submitScore({ score: 40, at: 0, wpm: 20, name: 'k1 abc!', hints: 3 });
-    } finally {
-      globalThis.fetch = realFetch;
-    }
-
-    const sent = JSON.parse(captured.body);
-    expect(Object.keys(sent).sort()).toEqual(['hints', 'name', 'score', 'scoringVersion', 'wpm']);
-    try {
-      const res = await realFetch(`${base}/api/scores`, { method: 'POST', body: captured.body, headers: { 'cf-connecting-ip': '10.0.2.1' } });
-      expect(res.status).toBe(201);
-    } finally {
-      await stopServer(server);
-    }
-
-    const check = new DatabaseSync(dbPath);
-    expect(check.prepare('SELECT score, wpm, name, hints, scoring_version FROM scores').get()).toEqual({
-      score: sent.score,
-      wpm: sent.wpm,
-      name: cleanName(sent.name),
-      hints: sent.hints,
-      scoring_version: sent.scoringVersion,
-    });
-    check.close();
-  });
-});
+// Separates two POSTs by more than the millisecond clock resolution, so received_at orders them.
+const pause = () => new Promise((r) => setTimeout(r, 5));
 
 describe('server: games', () => {
   let dbPath, server, base, nextIp = 0;
@@ -269,6 +77,7 @@ describe('server: games', () => {
       db.close();
     }
   };
+  const readBoard = async () => (await fetch(`${base}/api/scores`)).json();
 
   it('stores a game with the score computed from the record', async () => {
     const gameId = randomUUID();
@@ -379,5 +188,108 @@ describe('server: games', () => {
   it('rejects a body over 2 MB with 413', async () => {
     const res = await postRaw(JSON.stringify(gameBody({ name: 'x'.repeat(MAX_BODY) })));
     expect(res.status).toBe(413);
+  });
+
+  it('ranks the board by server score, then earliest received', async () => {
+    const recordA = sampleGameRecord();
+    const recordB = sampleGameRecord();
+    // A copy of an existing kill with a later time: a valid extra award that raises the score.
+    recordB.levels[0].events.push({ ...recordB.levels[0].events[0], t: 50, asteroidId: 9 });
+    const scoreA = scoreGameRecord(getScoringVersion('v1'), recordA);
+    const scoreB = scoreGameRecord(getScoringVersion('v1'), recordB);
+    expect(scoreB).toBeGreaterThan(scoreA);
+
+    expect((await postGame({ gameId: 'game-a', record: recordA })).status).toBe(201);
+    await pause();
+    expect((await postGame({ gameId: 'game-b', record: recordB })).status).toBe(201);
+    await pause();
+    expect((await postGame({ gameId: 'game-c', record: recordA })).status).toBe(201);
+
+    const playedAt = Object.fromEntries(readGames().map((row) => [row.game_id, row.played_at]));
+    expect(await readBoard()).toEqual([
+      { name: 'K1ABC', score: scoreB, wpm: 20, at: playedAt['game-b'] },
+      { name: 'K1ABC', score: scoreA, wpm: 20, at: playedAt['game-a'] },
+      { name: 'K1ABC', score: scoreA, wpm: 20, at: playedAt['game-c'] },
+    ]);
+  });
+
+  it('leaves other scoring versions off the board', async () => {
+    expect((await postGame({ gameId: 'current-game' })).status).toBe(201);
+    const scoreV1 = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
+
+    const db = new DatabaseSync(dbPath);
+    db.prepare("INSERT INTO games (game_id, scoring_version, score, played_at, client_played_at, received_at) VALUES ('v0-game', 'v0', 999999, 1, 1, 1)").run();
+    db.close();
+
+    expect((await readBoard()).map((row) => row.score)).toEqual([scoreV1]);
+  });
+
+  it('reports the stored game count on /healthz', async () => {
+    expect((await postGame()).status).toBe(201);
+    expect((await postGame()).status).toBe(201);
+    expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true, games: 2 });
+  });
+
+  it('no longer accepts POST /api/scores', async () => {
+    const res = await fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify({ scoringVersion: 'v1', score: 5, wpm: 15 }), headers: { 'cf-connecting-ip': '10.9.1.1' } });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('server: interim scores', () => {
+  const createLegacyScoresTable = (dbPath) => {
+    const legacy = new DatabaseSync(dbPath);
+    legacy.exec('CREATE TABLE scores (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score INTEGER NOT NULL, wpm INTEGER NOT NULL, at INTEGER NOT NULL, hints INTEGER, scoring_version TEXT)');
+    legacy.exec("INSERT INTO scores (name, score, wpm, at, hints, scoring_version) VALUES ('OLD', 42, 15, 1000, 2, 'v1'), ('FLAT', 7, 15, 2000, NULL, NULL)");
+    legacy.close();
+  };
+
+  it('carries interim v1 scores onto the board once', async () => {
+    const dbPath = tempDbPath();
+    createLegacyScoresTable(dbPath);
+
+    for (let open = 0; open < 2; open++) await stopServer((await startServer(dbPath)).server);
+
+    const check = new DatabaseSync(dbPath);
+    expect(check.prepare('SELECT * FROM games').all()).toEqual([{
+      game_id: 'scores-1',
+      name: 'OLD',
+      scoring_version: 'v1',
+      score: 42,
+      client_score: 42,
+      mode: null,
+      difficulty: null,
+      progressive: null,
+      wpm: 15,
+      hints: 2,
+      duration_seconds: null,
+      played_at: 1000,
+      client_played_at: 1000,
+      utc_offset_minutes: null,
+      received_at: 1000,
+      record: null,
+    }]);
+    expect(check.prepare('SELECT COUNT(*) AS n FROM scores').get().n).toBe(2);
+    check.close();
+  });
+
+  it('shows carried-over scores on the board', async () => {
+    const dbPath = tempDbPath();
+    createLegacyScoresTable(dbPath);
+    const { server, base } = await startServer(dbPath);
+    try {
+      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([{ name: 'OLD', score: 42, wpm: 15, at: 1000 }]);
+    } finally {
+      await stopServer(server);
+    }
+  });
+
+  it('starts on a database without a scores table', async () => {
+    const { server, base } = await startServer(tempDbPath());
+    try {
+      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([]);
+    } finally {
+      await stopServer(server);
+    }
   });
 });
