@@ -26,7 +26,8 @@ export function splashPanel(scores: HighScore[], onHowToPlay: () => void, onSett
     <h2 class="hs">HIGH SCORES</h2>
     <table class="hiscores">${rows}</table>
     <p class="blink">HIT ANY KEY TO START</p>
-    <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>Esc</kbd> pause</p>
+    <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
+    <p class="help task">type the character you hear, or key the character you see</p>
     <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);

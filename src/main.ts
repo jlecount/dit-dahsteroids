@@ -340,6 +340,10 @@ function openSettings(): void {
   if (state === 'playing') { state = 'paused'; }
   if (state === 'paused') silence();
   const resumeState = engine && !engine.gameOver ? 'paused' : state;
+  const closeSettings = (): void => {
+    if (resumeState === 'paused') show(showPaused());
+    else (state === 'over' ? showOver : showStart)();
+  };
   show(
     settingsPanel(
       config,
@@ -359,12 +363,10 @@ function openSettings(): void {
         if (engine && !engine.gameOver) resume();
         else (state === 'over' ? showOver : showStart)();
       },
-      () => {
-        if (resumeState === 'paused') show(showPaused());
-        else (state === 'over' ? showOver : showStart)();
-      },
+      closeSettings,
       () => history.clear(),
     ),
+    closeSettings,
   );
 }
 
@@ -456,9 +458,10 @@ window.addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape') {
     e.preventDefault();
+    // A panel with its own Esc (Settings over Pause) closes before Pause resumes.
     if (state === 'playing') pause();
+    else if (panelEscape) panelEscape();
     else if (state === 'paused') resume();
-    else panelEscape?.();
     return;
   }
   if (state !== 'playing' || !engine || inForm) return;
