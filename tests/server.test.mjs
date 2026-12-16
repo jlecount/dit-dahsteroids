@@ -8,6 +8,7 @@ import { MAX_BODY, cleanName, createApp } from '../server/app.mjs';
 import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
+import { gameRequestBody, queuedGame } from '../src/training/scoreQueue.ts';
 
 let server, base;
 beforeAll(async () => {
@@ -288,6 +289,33 @@ describe('server: interim scores', () => {
     const { server, base } = await startServer(tempDbPath());
     try {
       expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([]);
+    } finally {
+      await stopServer(server);
+    }
+  });
+});
+
+describe('client/server contract', () => {
+  it('stores every field the client sends', async () => {
+    const dbPath = tempDbPath();
+    const { server, base } = await startServer(dbPath);
+    try {
+      const game = queuedGame(sampleGameRecord(), Date.now(), 'k1 abc!');
+      const sentAt = Date.now();
+      const res = await fetch(`${base}/api/games`, { method: 'POST', body: gameRequestBody(game, sentAt), headers: { 'cf-connecting-ip': '10.9.2.1' } });
+      expect(res.status).toBe(201);
+
+      const db = new DatabaseSync(dbPath);
+      try {
+        const [row] = db.prepare('SELECT * FROM games').all();
+        expect(row.game_id).toBe(game.gameId);
+        expect(row.name).toBe(cleanName('k1 abc!'));
+        expect(row.client_played_at).toBe(game.playedAt);
+        expect(row.utc_offset_minutes).toBe(game.utcOffsetMinutes);
+        expect(JSON.parse(row.record)).toEqual(JSON.parse(JSON.stringify(game.record)));
+      } finally {
+        db.close();
+      }
     } finally {
       await stopServer(server);
     }
