@@ -48,13 +48,6 @@ describe('callsigns', () => {
   });
 });
 
-describe('stored entries', () => {
-  it('parseHighScores keeps fields it does not recognise', () => {
-    const t = parseHighScores('[{"score":5,"at":1,"wpm":20,"name":"k1abc","foo":"bar"}]');
-    expect(t[0]).toMatchObject({ score: 5, name: 'K1ABC', foo: 'bar' });
-  });
-});
-
 describe('hint counts', () => {
   it('parseHighScores keeps a valid hint count and drops a bad one', () => {
     const t = parseHighScores(

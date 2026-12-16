@@ -40,13 +40,15 @@ export function parseHighScores(raw: string | null): HighScore[] {
     return v
       .filter((e): e is HighScore =>
         !!e && typeof e.score === 'number' && typeof e.at === 'number' && typeof e.wpm === 'number' && e.score > 0)
-      .map(({ name, hints, ...stored }) => {
-        const cleanedName = typeof name === 'string' ? cleanName(name) : '';
-        const validHints = hintsOrUndefined(hints);
+      .map((e) => {
+        const name = typeof e.name === 'string' ? cleanName(e.name) : '';
+        const hints = hintsOrUndefined(e.hints);
         return {
-          ...stored,
-          ...(cleanedName ? { name: cleanedName } : {}),
-          ...(validHints !== undefined ? { hints: validHints } : {}),
+          score: e.score,
+          at: e.at,
+          wpm: e.wpm,
+          ...(name ? { name } : {}),
+          ...(hints !== undefined ? { hints } : {}),
         };
       })
       .sort((a, b) => b.score - a.score || a.at - b.at)
