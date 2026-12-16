@@ -18,7 +18,8 @@ import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard } from './training/remote';
-import { FLUSH_INTERVAL_MS, IdbScoreQueueStore, ScoreQueueSender, postGame, queuedGame } from './training/scoreQueue';
+import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, postChunk } from './training/chunkQueue';
+import { GameChunker } from './training/gameChunker';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -70,8 +71,8 @@ let pendingScore: HighScore | null = null;
 let roundStartedAt = 0;
 /** The game that ended and has not been queued yet. queueFinishedGame clears it, so each game is queued once. */
 let finishedGame: { record: GameRecord; playedAt: number } | null = null;
-const scoreQueue = new IdbScoreQueueStore();
-const scoreSender = new ScoreQueueSender(scoreQueue, postGame);
+const chunkQueue = new IdbChunkQueueStore();
+const chunkSender = new ChunkQueueSender(chunkQueue, postChunk);
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
 let last = performance.now();
@@ -118,7 +119,7 @@ function saveSession(): void {
 
 /** Sends queued games to the server. A failure is logged and the games stay queued for the next pass. */
 function flushScores(): void {
-  scoreSender.flush().catch((err: unknown) => console.error('score queue: flush failed', err));
+  chunkSender.flush().catch((err: unknown) => console.error('chunk queue: flush failed', err));
 }
 
 /** Queues the finished game once, with the given callsign if any. Later calls for the same game do nothing. */
@@ -126,9 +127,17 @@ function queueFinishedGame(name?: string): void {
   const game = finishedGame;
   finishedGame = null;
   if (!game || game.record.finalScore <= 0) return;
-  scoreQueue
-    .add(queuedGame(game.record, game.playedAt, name))
-    .then(flushScores, (err: unknown) => console.error('score queue: could not store finished game', err));
+  const chunker = new GameChunker({
+    gameId: crypto.randomUUID(),
+    playedAt: game.playedAt,
+    scoringVersion: CURRENT_SCORING_VERSION,
+  });
+  const startChunk = chunker.start(game.record);
+  const finalChunk = chunker.final(game.record, 'over', name);
+  chunkQueue
+    .add(startChunk)
+    .then(() => chunkQueue.add(finalChunk))
+    .then(flushScores, (err: unknown) => console.error('chunk queue: could not store finished game', err));
 }
 
 /** Leaving the game-over screen without naming a score: bank it anonymously. */
