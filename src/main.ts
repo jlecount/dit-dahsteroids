@@ -154,9 +154,12 @@ function endChunks(): void {
   chunker = null;
 }
 
-/** Posts one chunk directly and also stores it in the queue. Used at pagehide, where a queued write may not finish before unload. */
+/**
+ * Posts one chunk directly and also stores it in the queue. Used at pagehide, where a queued write may not finish before unload.
+ * The direct post's rejection is ignored: unload rejects it even when the keepalive request lands, and the queued copy is the retry.
+ */
 function queueChunkOnPageHide(chunk: GameChunk): void {
-  postChunk(chunkRequestBody(chunk, Date.now())).catch((err: unknown) => console.error('chunk post on page hide failed', err));
+  postChunk(chunkRequestBody(chunk, Date.now())).catch(() => {});
   chunkQueue.add(chunk).catch((err: unknown) => console.error('chunk queue: could not store chunk', err));
 }
 
