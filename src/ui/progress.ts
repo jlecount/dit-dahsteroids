@@ -24,6 +24,8 @@ const SPARK_BLOCKS = '▁▂▃▄▅▆▇█';
 const NO_HISTORY_HTML = '<p class="empty">No training history yet. Play a round and it will appear here.</p>';
 const NO_MISSES_HTML = `<p class="empty">No misses yet. A character shows here after ${MOST_MISSED_MIN_ANSWERS} answers.</p>`;
 const VIEW_HINT_HTML = '<kbd>←</kbd> <kbd>→</kbd> switch view · <b><kbd>Esc</kbd> back</b>';
+const LOAD_ERROR_HTML = '<p class="empty">Could not load training history.</p>';
+const BACK_HINT_HTML = '<b><kbd>Esc</kbd> back</b>';
 
 /** Steps through the views in order, wrapping at both ends. */
 export function nextProgressView(view: ProgressView, step: 1 | -1): ProgressView {
@@ -117,18 +119,31 @@ function viewBodiesHtml(attempts: StoredAttempt[]): Record<ProgressView, string>
   };
 }
 
-export function progressPanel(attempts: StoredAttempt[]): HTMLElement {
+/** The Progress dialog: the PROGRESS heading, the given body and a hint line. */
+function progressFrame(bodyHtml: string, hintHtml: string): HTMLElement {
   const root = document.createElement('div');
   root.className = 'howto';
   root.tabIndex = -1;
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', 'Progress');
+  root.innerHTML = `<div class="page wide"><h2>PROGRESS</h2>${bodyHtml}</div><p class="hint">${hintHtml}</p>`;
+  return root;
+}
 
+/** Progress when stored history could not be read. Esc returns from it like any Progress view. */
+export function progressLoadErrorPanel(): HTMLElement {
+  const root = progressFrame(LOAD_ERROR_HTML, BACK_HINT_HTML);
+  // The panel is mounted by the caller after this returns; focus() on a detached element is a no-op.
+  queueMicrotask(() => root.focus());
+  return root;
+}
+
+export function progressPanel(attempts: StoredAttempt[]): HTMLElement {
   const bodies = viewBodiesHtml(attempts);
   const tabsHtml = PROGRESS_VIEWS.map((v) => `<button type="button" data-view="${v}">${VIEW_TITLES[v]}</button>`).join('');
   const viewsHtml = PROGRESS_VIEWS.map((v) => `<div class="progress-view" data-view="${v}">${bodies[v]}</div>`).join('');
-  root.innerHTML = `<div class="page wide"><h2>PROGRESS</h2><p class="tabs">${tabsHtml}</p>${viewsHtml}</div><p class="hint">${VIEW_HINT_HTML}</p>`;
+  const root = progressFrame(`<p class="tabs">${tabsHtml}</p>${viewsHtml}`, VIEW_HINT_HTML);
 
   const tabOf = new Map<ProgressView, HTMLButtonElement>();
   const viewOf = new Map<ProgressView, HTMLElement>();

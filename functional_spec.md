@@ -302,7 +302,7 @@ Automatic targeting should not be the default competitive mode because it may su
 | F3 | Open Progress from the title screen or the game-over screen |
 | ↑ / ↓, Enter | How To Play menu: choose and open a section |
 | ← / → | Progress: switch between BY DAY, BY CHARACTER and MOST MISSED |
-| Esc | Back one level: section to How To Play menu, menu to title. Closes Progress |
+| Esc | Back one level: section to How To Play menu, menu to title. From Progress, returns to the screen it was opened from |
 
 ---
 
@@ -678,7 +678,7 @@ Future versions should support exporting training data in JSON or CSV format.
 
 #### 11.6 Progress screen
 
-The Progress screen shows figures computed from stored training history. It has three views: BY DAY, BY CHARACTER and MOST MISSED. BY DAY is shown first. ← and → switch views, and a click on a view name selects it. Esc closes the screen. Clear history is in Settings, not on this screen.
+The Progress screen shows figures computed from stored training history. It has three views: BY DAY, BY CHARACTER and MOST MISSED. BY DAY is shown first. ← and → switch views, and a click on a view name selects it. Esc returns to the screen Progress was opened from. Clear history is in Settings, not on this screen.
 
 Hinted attempts are excluded from every view. Days are local calendar days.
 
@@ -693,7 +693,7 @@ Hinted attempts are excluded from every view. Days are local calendar days.
 
 - Character.
 - Since: first day the character was answered.
-- Accuracy sparkline: one block per day for the last 14 days on which answers were given, oldest first. A block runs from ▁ at 50% accuracy to █ at 100%. `·` marks a day with no answers for that character.
+- Accuracy sparkline: one block per day for the last 14 days on which answers were given, oldest first. A block runs from ▁ at 50% accuracy or below to █ at 100%. `·` marks a day with no answers for that character.
 - Now: accuracy on the last day with an answer.
 - Change: percentage points from the first to the last day in the sparkline with an answer. `—` when there are fewer than two such days.
 
@@ -706,7 +706,7 @@ Since is not limited to the sparkline window.
 - Miss rate: a bar of one cell per 1/24 of miss rate, at most 12 cells, and the percentage.
 - Typed instead: up to three incorrect responses, with counts.
 
-With no stored answers, every view shows an empty-state message. With no qualifying characters, MOST MISSED shows a message stating the 5-answer minimum.
+With no unhinted answers, every view shows an empty-state message. With no qualifying characters, MOST MISSED shows a message stating the 5-answer minimum. If the stored history cannot be loaded, Progress shows "Could not load training history." and Esc still returns from it.
 
 ---
 

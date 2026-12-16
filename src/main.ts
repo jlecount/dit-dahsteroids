@@ -14,7 +14,7 @@ import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel } from './ui/panels';
 import { howToPlayPanel } from './ui/howToPlay';
-import { progressPanel } from './ui/progress';
+import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard, submitScore } from './training/remote';
@@ -156,9 +156,13 @@ function showOver(): void {
 
 function openProgress(): void {
   const back = state === 'over' ? showOver : showStart;
-  void history.loadAttempts().catch(() => []).then((rows) => {
-    show(progressPanel(rows), back);
-  });
+  void history.loadAttempts().then(
+    (rows) => show(progressPanel(rows), back),
+    (err: unknown) => {
+      console.error('Could not load training history', err);
+      show(progressLoadErrorPanel(), back);
+    },
+  );
 }
 
 /** The demo above the setup panels runs a little busier than the real game so each change shows quickly. */
@@ -428,9 +432,9 @@ function typeable(e: KeyboardEvent): boolean {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'F3') { e.preventDefault(); if (progressKeyActive && !e.repeat) openProgress(); return; }
   const target = e.target as HTMLElement;
   const inForm = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
+  if (e.key === 'F3') { e.preventDefault(); if (progressKeyActive && !e.repeat && !inForm) openProgress(); return; }
 
   if (splashActive) {
     // Any real key starts; modifiers alone, Esc, and keys on the splash's own links don't.
