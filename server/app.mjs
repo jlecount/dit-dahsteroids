@@ -101,7 +101,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       if (!Number.isInteger(score) || score < 1 || score > MAX_SCORE) return json(res, 400, { error: 'bad score' });
       if (!Number.isInteger(wpm) || wpm < 5 || wpm > 60) return json(res, 400, { error: 'bad wpm' });
       const hints = v?.hints;
-      if (!(hints === undefined || (Number.isInteger(hints) && hints >= 0))) return json(res, 400, { error: 'bad hints' });
+      if (!(hints === undefined || (Number.isSafeInteger(hints) && hints >= 0 && hints <= MAX_SCORE))) return json(res, 400, { error: 'bad hints' });
       const name = cleanName(v?.name);
       // Server time, not client time: a client can't backdate itself above an earlier tie.
       insert.run(name || null, score, wpm, Date.now(), hints ?? null);

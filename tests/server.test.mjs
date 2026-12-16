@@ -95,6 +95,21 @@ describe('server: hints', () => {
     check.close();
   });
 
+  it('rejects a hint count above the score limit', async () => {
+    const dbPath = tempDbPath();
+    const { server, base } = await startServer(dbPath);
+    const post = (body, ip) => fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } });
+    try {
+      const huge = await post({ score: 7, wpm: 15, hints: 1e308 }, '10.0.1.1');
+      expect(huge.status).toBe(400);
+      expect(await huge.json()).toEqual({ error: 'bad hints' });
+      expect((await post({ score: 7, wpm: 15, hints: 10_000_001 }, '10.0.1.2')).status).toBe(400);
+      expect((await post({ score: 7, wpm: 15, hints: 10_000_000 }, '10.0.1.3')).status).toBe(201);
+    } finally {
+      await stopServer(server);
+    }
+  });
+
   it('stores hints, stores NULL without it, and rejects a bad value', async () => {
     const dbPath = tempDbPath();
     const { server, base } = await startServer(dbPath);
