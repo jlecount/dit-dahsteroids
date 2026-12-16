@@ -5,21 +5,65 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
-import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
+import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
 const KEEP_ROWS = 500;
-const MAX_BODY = 1024;
+export const MAX_BODY = 2 * 1024 * 1024;
 const MAX_SCORE = 10_000_000;
 // Every key a client may send in a POST /api/scores body. Any other key is rejected, so a field the
 // client sends must be listed here and stored.
 const SCORE_POST_FIELDS = ['scoringVersion', 'score', 'wpm', 'name', 'hints'];
+// Every key a client may send in a POST /api/games body. Any other key is rejected.
+const GAME_POST_FIELDS = ['gameId', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'name', 'record'];
+const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'];
 
 const isKnownScoringVersion = (id) => {
   if (typeof id !== 'string') return false;
   try { getScoringVersion(id); return true; } catch { return false; }
 };
+
+const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isFiniteNumber = (x) => typeof x === 'number' && Number.isFinite(x);
+
+/** Returns the first problem with a game record that the scoring cannot run on, or null. */
+function recordProblem(record) {
+  if (!isObject(record)) return 'bad record';
+  if (!isKnownScoringVersion(record.scoringVersion)) return 'bad record.scoringVersion';
+  if (!Array.isArray(record.levels) || record.levels.length === 0) return 'bad record.levels';
+  for (const level of record.levels) {
+    if (!isObject(level)) return 'bad record.levels';
+    const settings = level.settings;
+    if (!isObject(settings)) return 'bad record.levels[].settings';
+    if (typeof settings.mode !== 'string') return 'bad record.levels[].settings.mode';
+    if (!Array.isArray(settings.pool) || settings.pool.length === 0) return 'bad record.levels[].settings.pool';
+    if (!isFiniteNumber(settings.wpm)) return 'bad record.levels[].settings.wpm';
+    if (!isFiniteNumber(settings.sendWpm)) return 'bad record.levels[].settings.sendWpm';
+    if (!Array.isArray(level.events)) return 'bad record.levels[].events';
+    for (const event of level.events) {
+      if (!isObject(event)) return 'bad event';
+      if (event.type !== 'kill' && event.type !== 'bonus') continue;
+      if (!isFiniteNumber(event.base)) return 'bad event.base';
+      if (!isFiniteNumber(event.streak)) return 'bad event.streak';
+      if (!isObject(event.arcade) || !ARCADE_VALUE_FIELDS.every((k) => isFiniteNumber(event.arcade[k]))) return 'bad event.arcade';
+    }
+  }
+  return null;
+}
+
+/** Returns the first problem with a POST /api/games body, or null. */
+function gameProblem(body) {
+  if (!isObject(body)) return 'bad body';
+  const unknownField = Object.keys(body).find((k) => !GAME_POST_FIELDS.includes(k));
+  if (unknownField !== undefined) return `unknown field: ${unknownField}`;
+  if (typeof body.gameId !== 'string' || body.gameId.length < 1 || body.gameId.length > 64) return 'bad gameId';
+  if (!isFiniteNumber(body.playedAt)) return 'bad playedAt';
+  if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
+  if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
+  if (body.name !== undefined && typeof body.name !== 'string') return 'bad name';
+  return recordProblem(body.record);
+}
 
 export const cleanName = (raw) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
 
@@ -46,7 +90,26 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     wpm INTEGER NOT NULL,
     at INTEGER NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS scores_rank ON scores (score DESC, at ASC);`);
+  CREATE INDEX IF NOT EXISTS scores_rank ON scores (score DESC, at ASC);
+  CREATE TABLE IF NOT EXISTS games (
+    game_id TEXT PRIMARY KEY,
+    name TEXT,
+    scoring_version TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    client_score INTEGER,
+    mode TEXT,
+    difficulty TEXT,
+    progressive INTEGER,
+    wpm REAL,
+    hints INTEGER,
+    duration_seconds REAL,
+    played_at INTEGER NOT NULL,
+    client_played_at INTEGER NOT NULL,
+    utc_offset_minutes INTEGER,
+    received_at INTEGER NOT NULL,
+    record TEXT
+  );
+  CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC);`);
   // Databases created before hints existed gain the column here; new databases take the same path.
   if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'hints')) {
     db.exec('ALTER TABLE scores ADD COLUMN hints INTEGER');
@@ -56,6 +119,11 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     db.exec('ALTER TABLE scores ADD COLUMN scoring_version TEXT');
   }
   const insert = db.prepare('INSERT INTO scores (name, score, wpm, at, hints, scoring_version) VALUES (?, ?, ?, ?, ?, ?)');
+  // The first copy of a game wins: a repeated game_id is ignored.
+  const insertGame = db.prepare(`INSERT OR IGNORE INTO games (
+    game_id, name, scoring_version, score, client_score, mode, difficulty, progressive, wpm, hints,
+    duration_seconds, played_at, client_played_at, utc_offset_minutes, received_at, record
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const top = db.prepare('SELECT name, score, wpm, at FROM scores WHERE scoring_version = ? ORDER BY score DESC, at ASC LIMIT ?');
   // Keeps the best rows of one scoring version; rows of other versions, and old-scale rows, are untouched.
   const prune = db.prepare('DELETE FROM scores WHERE scoring_version = ?1 AND id NOT IN (SELECT id FROM scores WHERE scoring_version = ?1 ORDER BY score DESC, at ASC LIMIT ?2)');
@@ -99,6 +167,43 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   }
 
   async function api(req, res, path) {
+    if (path === '/api/games' && req.method === 'POST') {
+      if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
+      const problem = gameProblem(body);
+      if (problem !== null) return json(res, 400, { error: problem });
+      const { record } = body;
+      const score = scoreGameRecord(getScoringVersion(record.scoringVersion), record);
+      const firstSettings = record.levels[0].settings;
+      const wpm = firstSettings.mode === 'send' ? firstSettings.sendWpm : firstSettings.wpm;
+      const hints = record.levels.reduce((n, level) => n + level.events.filter((e) => e.type === 'kill' && e.hinted === true).length, 0);
+      const receivedAt = Date.now();
+      // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
+      const playedAt = Math.round(body.playedAt + (receivedAt - body.sentAt));
+      const inserted = insertGame.run(
+        body.gameId,
+        cleanName(body.name) || null,
+        record.scoringVersion,
+        score,
+        record.finalScore ?? null,
+        firstSettings.mode,
+        firstSettings.difficulty ?? null,
+        typeof firstSettings.progressive === 'boolean' ? Number(firstSettings.progressive) : null,
+        wpm,
+        hints,
+        record.durationSeconds ?? null,
+        playedAt,
+        body.playedAt,
+        body.utcOffsetMinutes,
+        receivedAt,
+        JSON.stringify(record),
+      ).changes;
+      if (inserted === 1 && score !== record.finalScore) {
+        console.warn(`score mismatch for game ${body.gameId}: client ${record.finalScore} server ${score}`);
+      }
+      return json(res, 201, { ok: true });
+    }
     if (path === '/api/scores' && req.method === 'GET') {
       return json(res, 200, top.all(CURRENT_SCORING_VERSION, TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
     }

@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cleanName, createApp } from '../server/app.mjs';
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { MAX_BODY, cleanName, createApp } from '../server/app.mjs';
+import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
 import { submitScore } from '../src/training/remote.ts';
+import { sampleGameRecord } from './fixtures/gameRecord.ts';
 
 let server, base;
 beforeAll(async () => {
@@ -41,7 +44,7 @@ describe('server', () => {
     expect((await post({ score: 1.5, wpm: 15 }, '5.5.5.5')).status).toBe(400);
     expect((await post({ score: 10, wpm: 999 }, '5.5.5.5')).status).toBe(400);
     expect((await post('{nope', '6.6.6.6')).status).toBe(400);
-    expect((await post(JSON.stringify({ score: 5, wpm: 15, pad: 'x'.repeat(2000) }), '6.6.6.6')).status).toBe(413);
+    expect((await post(JSON.stringify({ score: 5, wpm: 15, pad: 'x'.repeat(MAX_BODY) }), '6.6.6.6')).status).toBe(413);
     const rows = await (await fetch(`${base}/api/scores`)).json();
     expect(rows.map((r) => r.score)).toEqual([90, 50]);
     expect(rows[0].name).toBeUndefined();
@@ -49,12 +52,18 @@ describe('server', () => {
   });
   it('rate limits per client address', async () => {
     const codes = [];
-    for (let i = 0; i < 7; i++) codes.push((await post({ score: 1, wpm: 15 }, '3.3.3.3')).status);
+    for (let i = 0; i < 7; i++) codes.push((await postGameAt(base, '3.3.3.3')).status);
     expect(codes.slice(0, 5).every((c) => c === 201)).toBe(true);
     expect(codes[6]).toBe(429);
-    expect((await post({ score: 1, wpm: 15 }, '4.4.4.4')).status).toBe(201);
+    expect((await postGameAt(base, '4.4.4.4')).status).toBe(201);
   });
 });
+
+const gameBody = (overrides = {}) => {
+  const playedAt = Date.now();
+  return { gameId: randomUUID(), playedAt, sentAt: playedAt + 1000, utcOffsetMinutes: -480, name: 'k1abc', record: sampleGameRecord(), ...overrides };
+};
+const postGameAt = (baseUrl, ip, body = gameBody()) => fetch(`${baseUrl}/api/games`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } });
 
 const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
 const startServer = async (dbPath) => {
@@ -239,5 +248,112 @@ describe('client/server contract', () => {
       scoring_version: sent.scoringVersion,
     });
     check.close();
+  });
+});
+
+describe('server: games', () => {
+  let dbPath, server, base, nextIp = 0;
+  beforeEach(async () => {
+    dbPath = tempDbPath();
+    ({ server, base } = await startServer(dbPath));
+  });
+  afterEach(() => stopServer(server));
+
+  const postGame = (overrides = {}) => postGameAt(base, `10.9.0.${++nextIp}`, gameBody(overrides));
+  const postRaw = (text) => fetch(`${base}/api/games`, { method: 'POST', body: text, headers: { 'cf-connecting-ip': `10.9.0.${++nextIp}` } });
+  const readGames = () => {
+    const db = new DatabaseSync(dbPath);
+    try {
+      return db.prepare('SELECT * FROM games ORDER BY received_at, game_id').all();
+    } finally {
+      db.close();
+    }
+  };
+
+  it('stores a game with the score computed from the record', async () => {
+    const gameId = randomUUID();
+    const record = sampleGameRecord();
+    record.finalScore = 1;
+    expect((await postGame({ gameId, record })).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.game_id).toBe(gameId);
+    expect(row.score).toBe(scoreGameRecord(getScoringVersion('v1'), sampleGameRecord()));
+    expect(row.client_score).toBe(1);
+    expect(row.name).toBe('K1ABC');
+    expect(row.scoring_version).toBe('v1');
+    expect(row.mode).toBe('receive');
+    expect(row.difficulty).toBe('medium');
+    expect(row.progressive).toBe(0);
+    expect(row.wpm).toBe(20);
+    expect(row.hints).toBe(1);
+    expect(row.duration_seconds).toBe(60);
+    expect(row.utc_offset_minutes).toBe(-480);
+    expect(JSON.parse(row.record)).toEqual(record);
+  });
+
+  it('stores one row when the same gameId is posted twice', async () => {
+    const gameId = randomUUID();
+    expect((await postGame({ gameId })).status).toBe(201);
+    expect((await postGame({ gameId })).status).toBe(201);
+    expect(readGames()).toHaveLength(1);
+  });
+
+  it('corrects played_at for client clock skew', async () => {
+    const playedAt = Date.now() - 86_400_000 - 5000;
+    const sentAt = Date.now() - 86_400_000;
+    expect((await postGame({ playedAt, sentAt })).status).toBe(201);
+
+    const [row] = readGames();
+    expect(Math.abs(row.played_at - (row.received_at - 5000))).toBeLessThanOrEqual(2000);
+    expect(row.client_played_at).toBe(playedAt);
+  });
+
+  it('accepts any playedAt, including the future', async () => {
+    expect((await postGame({ playedAt: Date.now() + 365 * 86_400_000 })).status).toBe(201);
+  });
+
+  it('rejects each invalid field with 400 and stores nothing', async () => {
+    const withRecord = (mutate) => {
+      const record = sampleGameRecord();
+      mutate(record);
+      return { record };
+    };
+    const invalid = [
+      ['non-object body', '[1]'],
+      ['unknown top-level key', { extra: 1 }],
+      ['empty gameId', { gameId: '' }],
+      ['gameId over 64 characters', { gameId: 'x'.repeat(65) }],
+      ['non-numeric playedAt', { playedAt: 'now' }],
+      ['null sentAt', { sentAt: null }],
+      ['utcOffsetMinutes out of range', { utcOffsetMinutes: 900 }],
+      ['fractional utcOffsetMinutes', { utcOffsetMinutes: 1.5 }],
+      ['non-string name', { name: 5 }],
+      ['unknown scoringVersion', withRecord((r) => { r.scoringVersion = 'v9'; })],
+      ['empty levels', withRecord((r) => { r.levels = []; })],
+      ['level without events', withRecord((r) => { delete r.levels[0].events; })],
+      ['level with empty pool', withRecord((r) => { r.levels[0].settings.pool = []; })],
+      ['kill event with non-numeric base', withRecord((r) => { r.levels[0].events[0].base = 'x'; })],
+      // Replaces the arcade object: the fixture shares one arcade object across events, so deleting a key would leak.
+      ['kill event without arcade.maxAsteroids', withRecord((r) => { r.levels[0].events[0].arcade = { asteroidSpeed: 55, spawnInterval: 3, asteroidSize: 1 }; })],
+    ];
+    for (const [label, change] of invalid) {
+      const res = typeof change === 'string' ? await postRaw(change) : await postGame(change);
+      expect(res.status, label).toBe(400);
+      expect(typeof (await res.json()).error, label).toBe('string');
+    }
+    expect(readGames()).toHaveLength(0);
+  });
+
+  it('accepts unknown keys inside the record and out-of-range settings', async () => {
+    const record = sampleGameRecord();
+    record.extra = 1;
+    record.levels[0].settings.wpm = 500;
+    expect((await postGame({ record })).status).toBe(201);
+  });
+
+  it('rejects a body over 2 MB with 413', async () => {
+    const res = await postRaw(JSON.stringify(gameBody({ name: 'x'.repeat(MAX_BODY) })));
+    expect(res.status).toBe(413);
   });
 });
