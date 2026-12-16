@@ -60,6 +60,8 @@ export interface Config {
   difficulty: Difficulty;
   /** Arcade values rise with active play time (see progression in the scoring module). */
   progressive: boolean;
+  /** The ~ key shows the selected asteroid's letter; a hinted asteroid scores 0. */
+  hints: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -86,6 +88,7 @@ export const DEFAULT_CONFIG: Config = {
   asteroidSize: 1,
   difficulty: 'medium',
   progressive: false,
+  hints: false,
 };
 
 const clamp = (v: unknown, lo: number, hi: number, fallback: number): number =>
@@ -119,7 +122,7 @@ export function normalizeConfig(raw: unknown): Config {
         .filter(isSupported)
     : [];
 
-  const base: Omit<Config, 'difficulty' | 'progressive'> = {
+  const base: Omit<Config, 'difficulty' | 'progressive' | 'hints'> = {
     mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     kochLength: Math.round(clamp(r.kochLength, KOCH_MIN_LENGTH, KOCH_MAX_LENGTH, d.kochLength)),
@@ -148,6 +151,7 @@ export function normalizeConfig(raw: unknown): Config {
     // Configs saved before the rename stored the difficulty under "level".
     difficulty: resolveDifficulty(r.difficulty ?? r.level, base),
     progressive: typeof r.progressive === 'boolean' ? r.progressive : d.progressive,
+    hints: typeof r.hints === 'boolean' ? r.hints : d.hints,
   };
 }
 

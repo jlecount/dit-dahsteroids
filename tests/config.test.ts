@@ -188,3 +188,17 @@ describe('config: levelUpConfig', () => {
     expect(() => levelUpConfig(DEFAULT_CONFIG, ['K', 'M', 'Z'])).toThrow();
   });
 });
+
+describe('config: hints', () => {
+  it('defaults to off and keeps only booleans', () => {
+    expect(DEFAULT_CONFIG.hints).toBe(false);
+    expect(normalizeConfig({}).hints).toBe(false);
+    expect(normalizeConfig({ hints: true }).hints).toBe(true);
+    expect(normalizeConfig({ hints: 'yes' }).hints).toBe(false);
+  });
+
+  it('is not a game field', () => {
+    const c = normalizeConfig({});
+    expect(changesGame(c, { ...c, hints: true })).toBe(false);
+  });
+});
