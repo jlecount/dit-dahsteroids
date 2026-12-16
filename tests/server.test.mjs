@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanName, createApp } from '../server/app.mjs';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
+import { submitScore } from '../src/training/remote.ts';
 
 let server, base;
 beforeAll(async () => {
@@ -55,14 +56,29 @@ describe('server', () => {
   });
 });
 
+const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
+const startServer = async (dbPath) => {
+  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, base: `http://127.0.0.1:${server.address().port}` };
+};
+const stopServer = (server) => new Promise((r) => server.close(r));
+
 describe('server: hints', () => {
-  const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
-  const startServer = async (dbPath) => {
-    const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    return { server, base: `http://127.0.0.1:${server.address().port}` };
-  };
-  const stopServer = (server) => new Promise((r) => server.close(r));
+  it('rejects a score POST with an unknown field and stores nothing', async () => {
+    const dbPath = tempDbPath();
+    const { server, base } = await startServer(dbPath);
+    try {
+      const res = await fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify({ score: 5, wpm: 15, foo: 1 }), headers: { 'cf-connecting-ip': '10.0.1.1' } });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'unknown field: foo' });
+    } finally {
+      await stopServer(server);
+    }
+    const check = new DatabaseSync(dbPath);
+    expect(check.prepare('SELECT COUNT(*) AS n FROM scores').get().n).toBe(0);
+    check.close();
+  });
 
   it('adds the hints column to an existing database once', async () => {
     const dbPath = tempDbPath();
@@ -98,6 +114,44 @@ describe('server: hints', () => {
       { score: 5, hints: 2 },
       { score: 6, hints: null },
     ]);
+    check.close();
+  });
+});
+
+// Keeps the client's POST body (submitScore) and the server's handling of it in step: every field
+// the client sends must be accepted and stored, and an unknown field fails the test.
+describe('client/server contract', () => {
+  it('stores every field submitScore sends', async () => {
+    const dbPath = tempDbPath();
+    const { server, base } = await startServer(dbPath);
+    const realFetch = globalThis.fetch;
+    let captured;
+    globalThis.fetch = (url, init) => {
+      captured = init;
+      return Promise.resolve(new Response(null, { status: 201 }));
+    };
+    try {
+      submitScore({ score: 40, at: 0, wpm: 20, name: 'k1 abc!', hints: 3 });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
+    const sent = JSON.parse(captured.body);
+    expect(Object.keys(sent).sort()).toEqual(['hints', 'name', 'score', 'wpm']);
+    try {
+      const res = await realFetch(`${base}/api/scores`, { method: 'POST', body: captured.body, headers: { 'cf-connecting-ip': '10.0.2.1' } });
+      expect(res.status).toBe(201);
+    } finally {
+      await stopServer(server);
+    }
+
+    const check = new DatabaseSync(dbPath);
+    expect(check.prepare('SELECT score, wpm, name, hints FROM scores').get()).toEqual({
+      score: sent.score,
+      wpm: sent.wpm,
+      name: cleanName(sent.name),
+      hints: sent.hints,
+    });
     check.close();
   });
 });

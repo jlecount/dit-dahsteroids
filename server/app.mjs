@@ -11,6 +11,9 @@ export const TOP_N = 10;
 const KEEP_ROWS = 500;
 const MAX_BODY = 1024;
 const MAX_SCORE = 10_000_000;
+// Every key a client may send in a POST /api/scores body. Any other key is rejected, so a field the
+// client sends must be listed here and stored.
+const SCORE_POST_FIELDS = ['score', 'wpm', 'name', 'hints'];
 
 export const cleanName = (raw) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
 
@@ -92,6 +95,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
       let v;
       try { v = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
+      const unknownField = v !== null && typeof v === 'object' ? Object.keys(v).find((k) => !SCORE_POST_FIELDS.includes(k)) : undefined;
+      if (unknownField !== undefined) return json(res, 400, { error: `unknown field: ${unknownField}` });
       const score = v?.score, wpm = v?.wpm;
       if (!Number.isInteger(score) || score < 1 || score > MAX_SCORE) return json(res, 400, { error: 'bad score' });
       if (!Number.isInteger(wpm) || wpm < 5 || wpm > 60) return json(res, 400, { error: 'bad wpm' });
