@@ -74,7 +74,7 @@ describe('submitScore', () => {
     const fetchMock = stubFetch();
     submitScore({ score: 5, at: 1, wpm: 20, hints: 3 });
     const init = fetchMock.mock.calls[0]![1] as RequestInit;
-    expect(JSON.parse(init.body as string)).toEqual({ score: 5, wpm: 20, hints: 3 });
+    expect(JSON.parse(init.body as string)).toEqual({ scoringVersion: 'v1', score: 5, wpm: 20, hints: 3 });
   });
 
   it('omits the hints key when absent', () => {

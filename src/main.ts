@@ -15,7 +15,7 @@ import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
 import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
-import { fetchLeaderboard } from './training/remote';
+import { fetchLeaderboard, submitScore } from './training/remote';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -108,6 +108,7 @@ function saveSession(): void {
 function flushPendingScore(): void {
   if (!pendingScore) return;
   saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
+  submitScore(pendingScore);
   pendingScore = null;
 }
 
@@ -136,6 +137,7 @@ function showOver(): void {
     if (name) saveCallsign(name);
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
+    submitScore(named);
   }, log, newGame, openSettings, openProgress, showStart), showStart);
 }
 
@@ -222,7 +224,7 @@ function startRound(demo: boolean): void {
       lastRank = res.rank;
       pendingScore = null;
       if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else saveHighScores(res.table);
+      else { saveHighScores(res.table); submitScore(entry); }
       showOver();
     },
     levelUp: (change) => {
@@ -376,6 +378,7 @@ function quit(): void {
     const callsign = loadCallsign();
     const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, ...(callsign ? { name: callsign } : {}) };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
+    submitScore(entry);
   }
   showStart();
 }

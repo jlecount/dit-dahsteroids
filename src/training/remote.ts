@@ -1,3 +1,4 @@
+import { CURRENT_SCORING_VERSION } from '../../shared/scoring/scoring.js';
 import { parseHighScores, type HighScore } from './highscores';
 
 /**
@@ -13,6 +14,7 @@ export function submitScore(entry: HighScore): void {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      scoringVersion: CURRENT_SCORING_VERSION,
       score: entry.score,
       wpm: entry.wpm,
       ...(entry.name ? { name: entry.name } : {}),

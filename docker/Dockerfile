@@ -14,6 +14,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production PORT=8080 DB_PATH=/data/scores.db
 WORKDIR /app
 COPY server ./server
+# The server imports the scoring rules shared with the client.
+COPY shared ./shared
 COPY --from=build /app/dist ./dist
 # /data holds the SQLite file; the unprivileged node user must own it so a fresh volume is writable.
 RUN mkdir /data && chown node:node /data

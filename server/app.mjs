@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
@@ -13,7 +14,12 @@ const MAX_BODY = 1024;
 const MAX_SCORE = 10_000_000;
 // Every key a client may send in a POST /api/scores body. Any other key is rejected, so a field the
 // client sends must be listed here and stored.
-const SCORE_POST_FIELDS = ['score', 'wpm', 'name', 'hints'];
+const SCORE_POST_FIELDS = ['scoringVersion', 'score', 'wpm', 'name', 'hints'];
+
+const isKnownScoringVersion = (id) => {
+  if (typeof id !== 'string') return false;
+  try { getScoringVersion(id); return true; } catch { return false; }
+};
 
 export const cleanName = (raw) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
 
@@ -29,8 +35,8 @@ const SECURITY = {
   'X-Frame-Options': 'DENY',
 };
 
-/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number }} opts */
-export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 10 }) {
+/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number, keepRows?: number }} opts */
+export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 10, keepRows = KEEP_ROWS }) {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
   db.exec(`CREATE TABLE IF NOT EXISTS scores (
@@ -45,9 +51,14 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'hints')) {
     db.exec('ALTER TABLE scores ADD COLUMN hints INTEGER');
   }
-  const insert = db.prepare('INSERT INTO scores (name, score, wpm, at, hints) VALUES (?, ?, ?, ?, ?)');
-  const top = db.prepare('SELECT name, score, wpm, at FROM scores ORDER BY score DESC, at ASC LIMIT ?');
-  const prune = db.prepare('DELETE FROM scores WHERE id NOT IN (SELECT id FROM scores ORDER BY score DESC, at ASC LIMIT ?)');
+  // Rows stored before scoring versions existed keep NULL: they are on the old flat scale and stay off the board.
+  if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'scoring_version')) {
+    db.exec('ALTER TABLE scores ADD COLUMN scoring_version TEXT');
+  }
+  const insert = db.prepare('INSERT INTO scores (name, score, wpm, at, hints, scoring_version) VALUES (?, ?, ?, ?, ?, ?)');
+  const top = db.prepare('SELECT name, score, wpm, at FROM scores WHERE scoring_version = ? ORDER BY score DESC, at ASC LIMIT ?');
+  // Keeps the best rows of one scoring version; rows of other versions, and old-scale rows, are untouched.
+  const prune = db.prepare('DELETE FROM scores WHERE scoring_version = ?1 AND id NOT IN (SELECT id FROM scores WHERE scoring_version = ?1 ORDER BY score DESC, at ASC LIMIT ?2)');
 
   const hits = new Map(); // ip -> timestamps of recent POSTs
   function limited(ip, now) {
@@ -89,7 +100,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
 
   async function api(req, res, path) {
     if (path === '/api/scores' && req.method === 'GET') {
-      return json(res, 200, top.all(TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
+      return json(res, 200, top.all(CURRENT_SCORING_VERSION, TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
     }
     if (path === '/api/scores' && req.method === 'POST') {
       if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
@@ -97,6 +108,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       try { v = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
       const unknownField = v !== null && typeof v === 'object' ? Object.keys(v).find((k) => !SCORE_POST_FIELDS.includes(k)) : undefined;
       if (unknownField !== undefined) return json(res, 400, { error: `unknown field: ${unknownField}` });
+      if (!isKnownScoringVersion(v?.scoringVersion)) return json(res, 400, { error: 'bad scoringVersion' });
       const score = v?.score, wpm = v?.wpm;
       if (!Number.isInteger(score) || score < 1 || score > MAX_SCORE) return json(res, 400, { error: 'bad score' });
       if (!Number.isInteger(wpm) || wpm < 5 || wpm > 60) return json(res, 400, { error: 'bad wpm' });
@@ -104,8 +116,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       if (!(hints === undefined || (Number.isSafeInteger(hints) && hints >= 0 && hints <= MAX_SCORE))) return json(res, 400, { error: 'bad hints' });
       const name = cleanName(v?.name);
       // Server time, not client time: a client can't backdate itself above an earlier tie.
-      insert.run(name || null, score, wpm, Date.now(), hints ?? null);
-      prune.run(KEEP_ROWS);
+      insert.run(name || null, score, wpm, Date.now(), hints ?? null, v.scoringVersion);
+      prune.run(v.scoringVersion, keepRows);
       return json(res, 201, { ok: true });
     }
     return json(res, 404, { error: 'not found' });

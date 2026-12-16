@@ -49,7 +49,8 @@ Repo: git@github.com:jlecount/dit-dahsteroids.git
 - [x] Versioned scoring module `shared/scoring/scoring.js` (types in `scoring.d.ts`): v1 multipliers, streak, presets and Progressive curve; importable from `src/` and `server/`
 - [x] Difficulty Easy / Medium / Hard / Custom and Progressive toggle; scoring settings locked for the duration of a game
 - [x] Score event log with raw facts and answer facts per kill and bonus; in-memory game record (`Engine.gameRecord()`), not yet sent
-- [x] Client no longer posts new-scale scores to `/api/scores`; old-scale local high scores removed at startup
+- [x] Old-scale local high scores removed at startup
+- [x] Interim: the client posts new-scale scores to `/api/scores` tagged with their scoring version; the board shows only the current version, and old-scale rows stay in the database but off the board. Replaced by the event-log endpoint (sub-project 2).
 
 ## Controls (differs from spec §5.1)
 Tab / Shift+Tab select farther / nearer · Enter / Shift+Enter thrust / reverse ·
