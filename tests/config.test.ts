@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, applyConfigPatch, applyLevelUp, arcadeValuesOf, lockScoringFields, normalizeConfig, parseConfig, serializeConfig } from '../src/config';
+import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, normalizeConfig, parseConfig, serializeConfig } from '../src/config';
 
 const EASY_VALUES = { asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 };
 const HARD_VALUES = { asteroidSpeed: 85, spawnInterval: 1.5, maxAsteroids: 8, asteroidSize: 0.8 };
-const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 describe('config: difficulty on load (Call 3)', () => {
   it('defaults to Medium, Progressive off', () => {
@@ -88,24 +87,6 @@ describe('config: applyConfigPatch', () => {
   });
 });
 
-describe('config: lockScoringFields', () => {
-  it('takes every scoring field from the start of the game and everything else from live settings', () => {
-    const started = applyConfigPatch(DEFAULT_CONFIG, { wpm: 15, pool: ['K', 'M'], difficulty: 'easy' });
-    const live = applyConfigPatch(DEFAULT_CONFIG, {
-      wpm: 40, sendWpm: 30, pool: ['A'], mode: 'send', difficulty: 'hard', progressive: true, volume: 0.1,
-    });
-    const c = lockScoringFields(live, started);
-    expect(c.wpm).toBe(15);
-    expect(c.sendWpm).toBe(started.sendWpm);
-    expect(c.pool).toEqual(['K', 'M']);
-    expect(c.mode).toBe('receive');
-    expect(c.difficulty).toBe('easy');
-    expect(c.progressive).toBe(false);
-    expect(arcadeValuesOf(c)).toEqual(EASY_VALUES);
-    expect(c.volume).toBe(0.1);
-  });
-});
-
 describe('config: kochLength', () => {
   it('defaults to 2 and is clamped to 2..40 and rounded', () => {
     expect(DEFAULT_CONFIG.kochLength).toBe(2);
@@ -124,42 +105,29 @@ describe('config: kochLength persistence', () => {
   });
 });
 
-describe('config: applyLevelUp', () => {
-  it('a level change advances the Koch course in the saved and the running settings', () => {
-    const live = normalizeConfig({ pool: ['K', 'M'], kochLength: 2 });
-    const r = applyLevelUp(live, live, ['K', 'M', 'R']);
-    expect(r.live.pool).toEqual(['K', 'M', 'R']);
-    expect(r.live.kochLength).toBe(3);
-    expect(r.round.pool).toEqual(['K', 'M', 'R']);
-    expect(r.round.kochLength).toBe(3);
+
+describe('config: changesGame', () => {
+  const base = normalizeConfig({ pool: ['K', 'M'], kochLength: 2 });
+  it('is true for a change to a field that changes the running game', () => {
+    expect(changesGame(base, { ...base, kochLength: 3, pool: ['K', 'M', 'R'] })).toBe(true);
+    expect(changesGame(base, { ...base, wpm: base.wpm + 1 })).toBe(true);
+    expect(changesGame(base, { ...base, mode: base.mode === 'send' ? 'receive' : 'send' })).toBe(true);
+    expect(changesGame(base, { ...base, progressive: !base.progressive })).toBe(true);
+    expect(changesGame(base, { ...base, asteroidSpeed: base.asteroidSpeed + 1 })).toBe(true);
   });
-
-  it('keeps a different character set chosen mid-game for the next game', () => {
-    const round = normalizeConfig({ pool: ['K', 'M'], kochLength: 2 });
-    const live = normalizeConfig({ pool: [...LETTERS], kochLength: 2, wpm: 30 });
-    const r = applyLevelUp(live, round, ['K', 'M', 'R']);
-    expect(r.live.pool).toEqual(LETTERS);
-    expect(r.live.kochLength).toBe(3);
-    expect(r.live.wpm).toBe(30);
-    expect(r.round.pool).toEqual(['K', 'M', 'R']);
+  it('is false for sound, playback and paddle hardware changes', () => {
+    expect(changesGame(base, { ...base, volume: 0.1, sidetone: 700, sfx: !base.sfx, paddleReverse: !base.paddleReverse })).toBe(false);
   });
-
-  it('leaves the saved settings unchanged when the player changed the Koch start mid-game', () => {
-    const round = normalizeConfig({ pool: ['K', 'M'], kochLength: 2 });
-    const live = normalizeConfig({ pool: ['K', 'M', 'R', 'S'], kochLength: 4 });
-    const r = applyLevelUp(live, round, ['K', 'M', 'R']);
-    expect(r.live).toEqual(live);
-    expect(r.round.pool).toEqual(['K', 'M', 'R']);
-    expect(r.round.kochLength).toBe(3);
+  it('compares the character set by its members, not its array identity', () => {
+    expect(changesGame(base, { ...base, pool: [...base.pool] })).toBe(false);
   });
+});
 
-  it('the running game keeps the new pool when the saved settings are locked to it', () => {
-    const round = normalizeConfig({ pool: ['K', 'M'], kochLength: 2 });
-    const kochCase = applyLevelUp(round, round, ['K', 'M', 'R']);
-    expect(lockScoringFields(kochCase.live, kochCase.round).pool).toEqual(['K', 'M', 'R']);
-
-    const mixedLive = normalizeConfig({ pool: [...LETTERS], kochLength: 2 });
-    const mixedCase = applyLevelUp(mixedLive, round, ['K', 'M', 'R']);
-    expect(lockScoringFields(mixedCase.live, mixedCase.round).pool).toEqual(['K', 'M', 'R']);
+describe('config: levelUpConfig', () => {
+  it('a level change advances the Koch course', () => {
+    const c = levelUpConfig(normalizeConfig({ pool: ['K', 'M'], kochLength: 2, wpm: 30 }), ['K', 'M', 'R']);
+    expect(c.pool).toEqual(['K', 'M', 'R']);
+    expect(c.kochLength).toBe(3);
+    expect(c.wpm).toBe(30);
   });
 });

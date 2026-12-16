@@ -1,7 +1,8 @@
 import type { KeyerMode } from './input/keyer';
 import type { PaddleDevice } from './input/paddle';
 import { isSupported } from './cw/alphabet';
-import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH, isKochPool } from './training/koch';
+import { KOCH_MAX_LENGTH, KOCH_MIN_LENGTH } from './training/koch';
+import { CharacterPool } from './training/character-pool';
 import type { ArcadeValues, Difficulty, PresetDifficulty } from '../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
@@ -163,36 +164,23 @@ export function applyConfigPatch(config: Config, patch: Partial<Config>): Config
 }
 
 /**
- * During a scored game, the settings that change the score keep the values the game started
- * with. Everything else (volume, tone, playback, paddle device, ...) follows the live settings.
+ * True when `next` differs from `current` in a field that changes the running game: mode, character
+ * set, Koch length, CW and paddle speed, difficulty, Progressive, and the four arcade values.
  */
-export function lockScoringFields(live: Config, started: Config): Config {
-  return {
-    ...live,
-    mode: started.mode,
-    pool: [...started.pool],
-    wpm: started.wpm,
-    sendWpm: started.sendWpm,
-    difficulty: started.difficulty,
-    progressive: started.progressive,
-    ...arcadeValuesOf(started),
-  };
+export function changesGame(current: Config, next: Config): boolean {
+  return current.mode !== next.mode
+    || !new CharacterPool(current.pool).sameMembers(next.pool)
+    || current.kochLength !== next.kochLength
+    || current.wpm !== next.wpm
+    || current.sendWpm !== next.sendWpm
+    || current.difficulty !== next.difficulty
+    || current.progressive !== next.progressive
+    || !sameArcade(arcadeValuesOf(current), arcadeValuesOf(next));
 }
 
-/**
- * Settings after a level change. `round` takes the new pool and `kochLength: pool.length`. `live` takes the
- * same when its pool is a Koch pool, so a non-Koch set chosen mid-game is kept. When the Koch start was
- * changed mid-game (`live.kochLength !== round.kochLength`), `live` is returned unchanged.
- */
-export function applyLevelUp(live: Config, round: Config, pool: readonly string[]): { live: Config; round: Config } {
-  const nextRound: Config = { ...round, pool: [...pool], kochLength: pool.length };
-  if (live.kochLength !== round.kochLength) return { live, round: nextRound };
-  const nextLive: Config = {
-    ...live,
-    pool: isKochPool(live.pool, live.kochLength) ? [...pool] : [...live.pool],
-    kochLength: pool.length,
-  };
-  return { live: nextLive, round: nextRound };
+/** Settings after a Koch level change: the new pool and `kochLength: pool.length`. */
+export function levelUpConfig(config: Config, pool: readonly string[]): Config {
+  return { ...config, pool: [...pool], kochLength: pool.length };
 }
 
 export function serializeConfig(c: Config): string {

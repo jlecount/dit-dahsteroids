@@ -1,5 +1,5 @@
 import { ATTACK_STYLES, type AttackStyle } from './game/particles';
-import { applyConfigPatch, applyLevelUp, arcadeValuesOf, lockScoringFields, type Config } from './config';
+import { applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, type Config } from './config';
 import { CURRENT_SCORING_VERSION, arcadeMultiplier, getScoringVersion } from '../shared/scoring/scoring.js';
 import { render as renderMorse } from './cw/encoder';
 import { CwAudio } from './cw/audio';
@@ -43,9 +43,7 @@ const paddle = new PaddleInput(
 );
 const paddleOptions = () => ({ wpm: activeConfig().sendWpm, mode: activeConfig().keyer, reverse: activeConfig().paddleReverse, device: activeConfig().paddleDevice });
 let engine: Engine | null = null;
-/** Settings the current scored game started with; null outside a scored game. Scoring fields stay at these values until the next game. */
-let roundConfig: Config | null = null;
-/** Settings in effect for what is on screen: the running game's (locked) config, or the saved settings when no game runs. */
+/** Settings in effect for what is on screen: the running game's config, or the saved settings when no game runs. */
 const activeConfig = (): Config => engine?.config ?? config;
 let log = new TrainingLog();
 const history = new IdbHistoryStore();
@@ -116,7 +114,6 @@ function showStart(): void {
   flushPendingScore();
   state = 'menu';
   engine = null;
-  roundConfig = null;
   renderer.clear();
   updateHud();
   show(splashPanel(loadHighScores(), openSettings, openProgress));
@@ -157,7 +154,7 @@ function openProgress(): void {
 /** The demo above the setup panels runs a little busier than the real game so each change shows quickly. */
 const runConfig = (demo: boolean): Config => {
   if (demo) return { ...config, spawnInterval: Math.min(config.spawnInterval, 2.5), maxAsteroids: Math.min(config.maxAsteroids, 4) };
-  return roundConfig ? lockScoringFields(config, roundConfig) : config;
+  return config;
 };
 
 function newGame(): void {
@@ -175,7 +172,6 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 
 function startRound(demo: boolean): void {
   if (!demo) flushPendingScore();
-  roundConfig = demo ? null : config;
   if (!audio) {
     audio = new CwAudio();
   }
@@ -231,7 +227,7 @@ function startRound(demo: boolean): void {
       showOver();
     },
     levelUp: (change) => {
-      ({ live: config, round: roundConfig } = applyLevelUp(config, roundConfig!, change.pool));
+      config = levelUpConfig(config, change.pool);
       saveConfig(config);
       d.setConfig(runConfig(false));
       startLevelIntro(d, eng, change.newChar);
@@ -336,14 +332,15 @@ function openSettings(): void {
       config,
       theme.id,
       loadCallsign(),
-      roundConfig !== null && engine !== null && !engine.gameOver,
       (next, themeId, callsign) => {
-        saveCallsign(callsign);
-        config = next;
-        saveConfig(config);
-        theme = themeById(themeId);
-        saveThemeId(theme.id);
-        applyTheme();
+        const gameInProgress = engine !== null && !engine.gameOver && state !== 'demo';
+        if (gameInProgress && changesGame(config, next)) {
+          if (!confirm('You will have to abort your current game to change settings. Is this OK?')) return;
+          storeSettings(next, themeId, callsign);
+          quit();
+          return;
+        }
+        storeSettings(next, themeId, callsign);
         applyConfig();
         if (engine && !engine.gameOver) resume();
         else (state === 'over' ? showOver : showStart)();
@@ -354,6 +351,16 @@ function openSettings(): void {
       },
     ),
   );
+}
+
+/** Saves the Settings panel's values and applies the theme. Does not change the running game. */
+function storeSettings(next: Config, themeId: string, callsign: string): void {
+  saveCallsign(callsign);
+  config = next;
+  saveConfig(config);
+  theme = themeById(themeId);
+  saveThemeId(theme.id);
+  applyTheme();
 }
 
 function showPaused(): HTMLElement {

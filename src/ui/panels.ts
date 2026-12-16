@@ -38,7 +38,6 @@ export function settingsPanel(
   config: Config,
   themeId: string,
   callsign: string,
-  scoringLocked: boolean,
   onApply: (c: Config, themeId: string, callsign: string) => void,
   onClose: () => void,
 ): HTMLElement {
@@ -49,7 +48,6 @@ export function settingsPanel(
     `<label for="${id}">${label}</label><div><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${v}"><span class="val" id="${id}-v">${v}</span></div>`;
   el.innerHTML = `
     <h2>Settings</h2>
-    ${scoringLocked ? '<p>Changes to mode, characters, CW speed, paddle speed, difficulty and Progressive take effect in your next game.</p>' : ''}
     <div class="grid">
       <div id="difficulty-slot"></div>
       <label for="progressive">Progressive</label>
