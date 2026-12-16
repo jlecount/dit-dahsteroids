@@ -60,6 +60,8 @@ let replayTimer: ReturnType<typeof setTimeout> | null = null;
 /** Playing for real, or in the setup demo: the player's input drives the game. */
 const live = () => state === 'playing' || state === 'demo';
 let splashActive = false;
+/** True while the title or game-over screen is shown, when F3 opens Progress. */
+let progressKeyActive = false;
 let lastRank = -1;
 /** A placed score waiting for the player to give a name (no callsign saved yet). */
 let pendingScore: HighScore | null = null;
@@ -80,6 +82,7 @@ let panelEscape: (() => void) | null = null;
 
 function show(panel: HTMLElement | null, onEscape: (() => void) | null = null): void {
   splashActive = false;
+  progressKeyActive = false;
   panelEscape = onEscape;
   overlay.replaceChildren(...(panel ? [panel] : []));
 }
@@ -127,11 +130,13 @@ function showStart(): void {
   updateHud();
   show(splashPanel(loadHighScores(), openHowToPlay, openSettings, openProgress));
   splashActive = true;
+  progressKeyActive = true;
   // Swap in the shared table if a server provides one and the player is still on the title screen.
   void fetchLeaderboard().then((shared) => {
     if (shared && shared.length > 0 && state === 'menu' && splashActive) {
       show(splashPanel(shared, openHowToPlay, openSettings, openProgress));
       splashActive = true; // show() clears it; the title screen is still up
+      progressKeyActive = true;
     }
   });
 }
@@ -146,6 +151,7 @@ function showOver(): void {
     saveHighScores(addHighScore(loadHighScores(), named).table);
     submitScore(named);
   }, log, newGame, openSettings, openProgress, showStart), showStart);
+  progressKeyActive = true;
 }
 
 function openProgress(): void {
@@ -353,6 +359,7 @@ function openSettings(): void {
         if (resumeState === 'paused') show(showPaused());
         else (state === 'over' ? showOver : showStart)();
       },
+      () => history.clear(),
     ),
   );
 }
@@ -421,6 +428,7 @@ function typeable(e: KeyboardEvent): boolean {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'F3') { e.preventDefault(); if (progressKeyActive && !e.repeat) openProgress(); return; }
   const target = e.target as HTMLElement;
   const inForm = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
 

@@ -27,7 +27,7 @@ export function splashPanel(scores: HighScore[], onHowToPlay: () => void, onSett
     <table class="hiscores">${rows}</table>
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay · <kbd>Enter</kbd> thrust · type the character you hear · <kbd>Esc</kbd> pause</p>
-    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress</button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
@@ -40,6 +40,7 @@ export function settingsPanel(
   callsign: string,
   onApply: (c: Config, themeId: string, callsign: string) => void,
   onClose: () => void,
+  onClearHistory: () => Promise<void>,
 ): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card';
@@ -75,8 +76,10 @@ export function settingsPanel(
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
       <label for="callsign">Callsign</label><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table">
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
+      <label for="clear-history">Training history</label><div><button id="clear-history" type="button">Clear history</button></div>
     </div>
     <p id="err" style="color:var(--danger)" role="alert"></p>
+    <p id="clear-status" role="status"></p>
     <div class="row"><button id="apply" type="button">Apply &amp; resume</button><button id="cancel" type="button">Cancel</button></div>`;
 
   const q = <T extends HTMLElement>(id: string) => el.querySelector<T>('#' + id)!;
@@ -122,6 +125,15 @@ export function settingsPanel(
     onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
   });
   q('cancel').addEventListener('click', onClose);
+  q('clear-history').addEventListener('click', () => {
+    if (!confirm('Delete all saved training history?')) return;
+    q('err').textContent = '';
+    q('clear-status').textContent = '';
+    onClearHistory().then(
+      () => { q('clear-status').textContent = 'Training history cleared.'; },
+      () => { q('err').textContent = 'Could not clear training history.'; },
+    );
+  });
   return el;
 }
 
