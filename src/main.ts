@@ -12,9 +12,10 @@ import { applyThemeVars, themeById } from './render/theme';
 import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
-import { gameOverPanel, onboardingPanel, pausedPanel, progressPanel, settingsPanel, splashPanel } from './ui/panels';
+import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel } from './ui/panels';
 import { howToPlayPanel } from './ui/howToPlay';
-import { IdbHistoryStore, charStats, toStored, type SessionMeta } from './training/history';
+import { progressPanel } from './ui/progress';
+import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard, submitScore } from './training/remote';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
@@ -150,13 +151,7 @@ function showOver(): void {
 function openProgress(): void {
   const back = state === 'over' ? showOver : showStart;
   void history.loadAttempts().catch(() => []).then((rows) => {
-    show(
-      progressPanel(
-        charStats(rows),
-        back,
-        () => void history.clear().then(openProgress, openProgress),
-      ),
-    );
+    show(progressPanel(rows), back);
   });
 }
 

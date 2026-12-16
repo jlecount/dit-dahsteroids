@@ -21,62 +21,10 @@ export interface StoredAttempt extends Attempt {
   wpm: number;
 }
 
-export interface CharStats {
-  char: string;
-  presentations: number;
-  correct: number;
-  incorrect: number;
-  accuracy: number;
-  medianLatency: number | null;
-  /** Share of attempts answered correctly with at most one complete presentation heard beforehand. */
-  firstHearingRate: number;
-  /** Accuracy over the most recent attempts minus accuracy over the rest; null if too few. */
-  trend: number | null;
-}
-
 export interface HistoryStore {
   saveSession(meta: SessionMeta, attempts: StoredAttempt[]): Promise<void>;
   loadAttempts(): Promise<StoredAttempt[]>;
   clear(): Promise<void>;
-}
-
-const RECENT = 10;
-
-function median(xs: number[]): number | null {
-  if (xs.length === 0) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
-}
-
-/** Per-character proficiency (spec §11.3). Attempts are keyed by the expected character. */
-export function charStats(attempts: StoredAttempt[]): CharStats[] {
-  const by = new Map<string, StoredAttempt[]>();
-  // Hinted attempts are not tallied. Stored records from before the hinted field count as not hinted.
-  for (const a of [...attempts].filter((x) => !x.hinted).sort((x, y) => x.at - y.at)) {
-    const list = by.get(a.expected) ?? [];
-    list.push(a);
-    by.set(a.expected, list);
-  }
-  const out: CharStats[] = [];
-  for (const [char, list] of by) {
-    const correct = list.filter((a) => a.correct);
-    const lat = correct.map((a) => a.latency).filter((l): l is number => l !== null);
-    const acc = (xs: StoredAttempt[]) => xs.filter((a) => a.correct).length / xs.length;
-    const older = list.slice(0, -RECENT);
-    const recent = list.slice(-RECENT);
-    out.push({
-      char,
-      presentations: list.length,
-      correct: correct.length,
-      incorrect: list.length - correct.length,
-      accuracy: acc(list),
-      medianLatency: median(lat),
-      firstHearingRate: list.filter((a) => a.correct && a.heard <= 1).length / list.length,
-      trend: older.length >= RECENT ? acc(recent) - acc(older) : null,
-    });
-  }
-  return out.sort((a, b) => a.char.localeCompare(b.char));
 }
 
 export function toStored(meta: SessionMeta, attempts: Attempt[]): StoredAttempt[] {

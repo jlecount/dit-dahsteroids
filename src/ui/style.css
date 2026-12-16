@@ -83,6 +83,23 @@ button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-
 .howto kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); font:inherit; }
 .howto .menu button { background:none; font-weight:normal; }
 
+/* Progress: three views, switched with ← → or the tabs. */
+.howto .tabs { display:flex; justify-content:center; gap:28px; margin:6px 0 16px; }
+.howto .tabs button { background:none; color:var(--dim); padding:0 0 3px; border:0; border-bottom:2px solid transparent; font:inherit; font-size:15px; font-weight:normal; letter-spacing:.2em; cursor:pointer; }
+.howto .tabs button.on { color:var(--gold); border-color:var(--gold); }
+.howto .progress-view .empty { text-align:center; color:var(--dim); }
+.progress-table { border-collapse:collapse; margin:0 auto 22px; font-size:15px; }
+.progress-table th { color:var(--dim); font-weight:normal; letter-spacing:.1em; padding:4px 12px; border-bottom:1px solid var(--edge); text-align:right; }
+.progress-table td { padding:4px 12px; text-align:right; }
+.progress-table td.key { color:var(--mode); text-align:left; letter-spacing:.06em; }
+.progress-table td.ch { color:var(--gold); text-align:center; font-weight:bold; }
+.progress-table th.l, .progress-table td.l { text-align:left; }
+.progress-table .bar { color:var(--mode); letter-spacing:-1px; }
+.progress-table .spark { color:var(--mode); letter-spacing:1px; }
+.progress-table .ch-inline { color:var(--gold); font-weight:bold; }
+.progress-table .up { color:var(--mode); }
+.progress-table .down { color:var(--wpm); }
+
 /* First-run setup: demo on top, one setting at a time below. */
 #stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
 #stage.split canvas { max-height:52%; flex:0 1 auto; }

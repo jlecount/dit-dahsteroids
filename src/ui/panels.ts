@@ -2,14 +2,13 @@ import type { Config } from '../config';
 import { normalizeConfig } from '../config';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
-import type { CharStats } from '../training/history';
 import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
 import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
+import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, type CharacterChoice } from './characters';
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
 /** Arcade-style title screen: scores, a blinking prompt, and links. Any key (handled in main) starts. */
@@ -164,33 +163,6 @@ export function pausedPanel(onResume: () => void, onSettings: () => void, onNewG
   el.querySelector('#s')!.addEventListener('click', onSettings);
   el.querySelector('#n')!.addEventListener('click', onNewGame);
   el.querySelector('#q')!.addEventListener('click', onQuit);
-  return el;
-}
-
-export function progressPanel(stats: CharStats[], onBack: () => void, onClear: () => void): HTMLElement {
-  const pct = (v: number) => `${Math.round(v * 100)}%`;
-  const trend = (t: number | null) => (t === null ? '—' : t > 0.05 ? '▲' : t < -0.05 ? '▼' : '►');
-  const rows = stats
-    .map(
-      (c) =>
-        `<tr><td>${esc(c.char)}</td><td>${c.presentations}</td><td>${pct(c.accuracy)}</td><td>${c.medianLatency === null ? '—' : c.medianLatency.toFixed(2) + ' s'}</td><td>${pct(c.firstHearingRate)}</td><td>${trend(c.trend)}</td></tr>`,
-    )
-    .join('');
-  const el = document.createElement('div');
-  el.className = 'card';
-  el.innerHTML = `
-    <h2>Progress</h2>
-    ${
-      stats.length
-        ? `<table class="stats"><tr><td>Char</td><td>Heard</td><td>Accuracy</td><td>Median</td><td>First try</td><td>Trend</td></tr>${rows}</table>`
-        : '<p>No training history yet. Play a round and it will appear here.</p>'
-    }
-    <div class="row"><button id="back" type="button">Back</button><button id="clr" type="button">Clear history</button></div>`;
-  el.querySelector('#back')!.addEventListener('click', onBack);
-  el.querySelector('#clr')!.addEventListener('click', () => {
-    if (confirm('Delete all saved training history?')) onClear();
-  });
-  (el.querySelector('#back') as HTMLButtonElement).focus();
   return el;
 }
 
