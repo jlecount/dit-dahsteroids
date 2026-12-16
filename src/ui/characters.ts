@@ -124,7 +124,8 @@ export function charactersPicker(
   const renderKochStart = () => {
     startButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(index < choice.kochLength)));
     const kochDetail = fieldset.querySelector<HTMLElement>('[data-value="koch"] .pick-detail');
-    if (kochDetail) kochDetail.textContent = kochPool(choice.kochLength).join(' ');
+    if (!kochDetail) throw new Error('Koch start picker: no [data-value="koch"] .pick-detail element in the Characters picker');
+    kochDetail.textContent = kochPool(choice.kochLength).join(' ');
   };
 
   const fieldset = choicePicker<CharacterSet>({
