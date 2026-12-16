@@ -10,6 +10,7 @@
 - Changing Playback during a game asks to end the game, like other game settings.
 - `POST /api/scores` is removed; `POST /api/games` replaces it and takes one game chunk per request, and `/healthz` reports `games` instead of `scores`.
 - Rate limit raised to 60 requests per minute per address; request bodies are limited to 64 KB.
+- When the page closes, the game posts its last chunk directly as well as queueing it.
 
 ## 0.2.0
 

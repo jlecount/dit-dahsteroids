@@ -18,7 +18,7 @@ import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchLeaderboard } from './training/remote';
-import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
+import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
@@ -154,19 +154,25 @@ function endChunks(): void {
   chunker = null;
 }
 
-/** Queues the finished game's final chunk once, with the given callsign if any. Later calls for the same game do nothing. */
-function queueFinishedGame(name?: string): void {
+/** Posts one chunk directly and also stores it in the queue. Used at pagehide, where a queued write may not finish before unload. */
+function queueChunkOnPageHide(chunk: GameChunk): void {
+  postChunk(chunkRequestBody(chunk, Date.now())).catch((err: unknown) => console.error('chunk post on page hide failed', err));
+  chunkQueue.add(chunk).catch((err: unknown) => console.error('chunk queue: could not store chunk', err));
+}
+
+/** Passes the finished game's final chunk, with the given callsign if any, to `queue` once. Later calls for the same game do nothing. */
+function queueFinishedGame(queue: (chunk: GameChunk) => void, name?: string): void {
   const game = finishedGame;
   finishedGame = null;
   if (!game) return;
-  queueChunk(game.chunker.final(game.record, 'over', name));
+  queue(game.chunker.final(game.record, 'over', name));
 }
 
-/** Leaving the game-over screen without naming a score: bank it anonymously. */
-function flushPendingScore(): void {
+/** Leaving the game-over screen without naming a score: bank it anonymously. The final chunk goes to `queue`. */
+function flushPendingScore(queue: (chunk: GameChunk) => void): void {
   if (!pendingScore) return;
   saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
-  queueFinishedGame();
+  queueFinishedGame(queue);
   pendingScore = null;
 }
 
@@ -176,7 +182,7 @@ function openHowToPlay(): void {
 }
 
 function showStart(): void {
-  flushPendingScore();
+  flushPendingScore(queueChunk);
   state = 'menu';
   engine = null;
   renderer.clear();
@@ -205,7 +211,7 @@ function showOver(): void {
     pendingScore = null;
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
-    queueFinishedGame(named.name);
+    queueFinishedGame(queueChunk, named.name);
   }, log, newGame, openSettings, openProgress, showStart), showStart);
   progressKeyActive = true;
 }
@@ -241,7 +247,7 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 }
 
 function startRound(demo: boolean): void {
-  if (!demo) flushPendingScore();
+  if (!demo) flushPendingScore(queueChunk);
   if (chunker) {
     queueChunk(chunker.final(engine!.gameRecord(), 'quit'));
     endChunks();
@@ -298,7 +304,7 @@ function startRound(demo: boolean): void {
       lastRank = res.rank;
       pendingScore = null;
       if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else { saveHighScores(res.table); queueFinishedGame(entry.name); }
+      else { saveHighScores(res.table); queueFinishedGame(queueChunk, entry.name); }
       showOver();
     },
     levelUp: (change) => {
@@ -629,8 +635,8 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
 }, introStartPage(location.search, PAGES));
 addEventListener('pagehide', () => {
   saveSession();
-  if (chunker && engine && !engine.gameOver) queueChunk(chunker.tick(engine.gameRecord()));
-  flushPendingScore();
+  if (chunker && engine && !engine.gameOver) queueChunkOnPageHide(chunker.tick(engine.gameRecord()));
+  flushPendingScore(queueChunkOnPageHide);
 });
 requestAnimationFrame(frame);
 deleteLegacyScoreQueue();
