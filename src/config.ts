@@ -169,7 +169,7 @@ export function applyConfigPatch(config: Config, patch: Partial<Config>): Config
 
 /**
  * True when `next` differs from `current` in a field that changes the running game: mode, character
- * set, Koch length, CW and paddle speed, difficulty, Progressive, and the four arcade values.
+ * set, Koch length, CW and paddle speed, Playback, difficulty, Progressive, and the four arcade values.
  */
 export function changesGame(current: Config, next: Config): boolean {
   return current.mode !== next.mode
@@ -177,6 +177,7 @@ export function changesGame(current: Config, next: Config): boolean {
     || current.kochLength !== next.kochLength
     || current.wpm !== next.wpm
     || current.sendWpm !== next.sendWpm
+    || current.playback !== next.playback
     || current.difficulty !== next.difficulty
     || current.progressive !== next.progressive
     || !sameArcade(arcadeValuesOf(current), arcadeValuesOf(next));

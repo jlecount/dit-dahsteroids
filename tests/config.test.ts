@@ -162,8 +162,9 @@ describe('config: changesGame', () => {
     expect(changesGame(base, { ...base, mode: base.mode === 'send' ? 'receive' : 'send' })).toBe(true);
     expect(changesGame(base, { ...base, progressive: !base.progressive })).toBe(true);
     expect(changesGame(base, { ...base, asteroidSpeed: base.asteroidSpeed + 1 })).toBe(true);
+    expect(changesGame(base, { ...base, playback: base.playback === 'once' ? 'continuous' : 'once' })).toBe(true);
   });
-  it('is false for sound, playback and paddle hardware changes', () => {
+  it('is false for sound and paddle hardware changes', () => {
     expect(changesGame(base, { ...base, volume: 0.1, sidetone: 700, sfx: !base.sfx, paddleReverse: !base.paddleReverse })).toBe(false);
   });
   it('compares the character set by its members, not its array identity', () => {
