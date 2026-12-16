@@ -9,10 +9,26 @@ import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
-export const MAX_BODY = 2 * 1024 * 1024;
+export const MAX_BODY = 64 * 1024;
+// A playing game with no chunk for longer than this is abandoned.
+export const ABANDONED_AFTER_MS = 600_000;
 // Every key a client may send in a POST /api/games body. Any other key is rejected.
 const GAME_POST_FIELDS = ['gameId', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'name', 'record'];
 const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'];
+
+/**
+ * 'finished' | 'abandoned' | 'playing' for a games row ({ state, last_chunk_at }) at server time `now`.
+ * Throws on a state the server does not define, or on a playing row without a chunk time.
+ */
+export function gameStatus(row, now) {
+  if (row.state === 'finished') return 'finished';
+  if (row.state === 'quit') return 'abandoned';
+  if (row.state === 'playing') {
+    if (!isFiniteNumber(row.last_chunk_at)) throw new Error(`playing game ${row.game_id ?? '?'} has no last_chunk_at`);
+    return now - row.last_chunk_at > ABANDONED_AFTER_MS ? 'abandoned' : 'playing';
+  }
+  throw new Error(`unknown game state: ${row.state}`);
+}
 
 const isKnownScoringVersion = (id) => {
   if (typeof id !== 'string') return false;
@@ -76,15 +92,11 @@ const SECURITY = {
   'X-Frame-Options': 'DENY',
 };
 
-/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number }} opts */
-export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 10 }) {
-  const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
-  db.exec(`CREATE TABLE IF NOT EXISTS games (
+const GAMES_COLUMNS_SQL = `
     game_id TEXT PRIMARY KEY,
     name TEXT,
-    scoring_version TEXT NOT NULL,
-    score INTEGER NOT NULL,
+    scoring_version TEXT,
+    score INTEGER,
     client_score INTEGER,
     mode TEXT,
     difficulty TEXT,
@@ -96,25 +108,66 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     client_played_at INTEGER NOT NULL,
     utc_offset_minutes INTEGER,
     received_at INTEGER NOT NULL,
-    record TEXT
+    record TEXT,
+    state TEXT NOT NULL CHECK (state IN ('playing','finished','quit')),
+    ip TEXT,
+    last_chunk_at INTEGER`;
+const GAMES_RANK_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC) WHERE state = 'finished'`;
+
+/**
+ * Rebuilds a games table created before the state column existed. Every row in it is a finished game.
+ * Runs in one transaction, so a failure leaves the old table in place.
+ */
+function migrateGamesTableWithoutState(db) {
+  const columns = db.prepare('PRAGMA table_info(games)').all().map((c) => c.name);
+  if (columns.length === 0 || columns.includes('state')) return;
+  const carried = columns.join(', ');
+  db.exec('BEGIN');
+  try {
+    db.exec(`CREATE TABLE games_new (${GAMES_COLUMNS_SQL})`);
+    db.exec(`INSERT INTO games_new (${carried}, state) SELECT ${carried}, 'finished' FROM games`);
+    db.exec('DROP TABLE games');
+    db.exec('ALTER TABLE games_new RENAME TO games');
+    db.exec(GAMES_RANK_INDEX_SQL);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number }} opts */
+export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60 }) {
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+  migrateGamesTableWithoutState(db);
+  db.exec(`CREATE TABLE IF NOT EXISTS games (${GAMES_COLUMNS_SQL});
+  CREATE TABLE IF NOT EXISTS game_chunks (
+    game_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    received_at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, seq)
   );
-  CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC);`);
+  ${GAMES_RANK_INDEX_SQL};`);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
   // This runs on every startup, so a scores-<id> row deleted from games is re-inserted unless its scores row is also deleted.
   const scoresColumns = db.prepare('PRAGMA table_info(scores)').all().map((c) => c.name);
   if (scoresColumns.includes('scoring_version')) {
     db.exec(`INSERT OR IGNORE INTO games (
-      game_id, name, scoring_version, score, client_score, wpm, hints, played_at, client_played_at, received_at
-    ) SELECT 'scores-' || id, name, scoring_version, score, score, wpm, hints, at, at, at
+      game_id, name, scoring_version, score, client_score, wpm, hints, played_at, client_played_at, received_at, state
+    ) SELECT 'scores-' || id, name, scoring_version, score, score, wpm, hints, at, at, at, 'finished'
     FROM scores WHERE scoring_version IS NOT NULL`);
   }
   // The first copy of a game wins: a repeated game_id is ignored.
   const insertGame = db.prepare(`INSERT OR IGNORE INTO games (
     game_id, name, scoring_version, score, client_score, mode, difficulty, progressive, wpm, hints,
-    duration_seconds, played_at, client_played_at, utc_offset_minutes, received_at, record
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  const top = db.prepare('SELECT name, score, wpm, played_at AS at FROM games WHERE scoring_version = ? ORDER BY score DESC, received_at ASC LIMIT ?');
+    duration_seconds, played_at, client_played_at, utc_offset_minutes, received_at, record, state
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'finished')`);
+  const top = db.prepare(`SELECT name, score, wpm, played_at AS at FROM games
+    WHERE scoring_version = ? AND state = 'finished' AND score > 0
+    ORDER BY score DESC, received_at ASC LIMIT ?`);
 
   const hits = new Map(); // ip -> timestamps of recent POSTs
   function limited(ip, now) {

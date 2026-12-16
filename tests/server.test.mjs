@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { MAX_BODY, cleanName, createApp } from '../server/app.mjs';
+import { ABANDONED_AFTER_MS, MAX_BODY, cleanName, createApp, gameStatus } from '../server/app.mjs';
 import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
@@ -185,7 +185,8 @@ describe('server: games', () => {
     expect((await postGame({ record })).status).toBe(201);
   });
 
-  it('rejects a body over 2 MB with 413', async () => {
+  it('rejects a body over MAX_BODY (64 KiB) with 413', async () => {
+    expect(MAX_BODY).toBe(65536);
     const res = await postRaw(JSON.stringify(gameBody({ name: 'x'.repeat(MAX_BODY) })));
     expect(res.status).toBe(413);
   });
@@ -218,10 +219,24 @@ describe('server: games', () => {
     const scoreV1 = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
 
     const db = new DatabaseSync(dbPath);
-    db.prepare("INSERT INTO games (game_id, scoring_version, score, played_at, client_played_at, received_at) VALUES ('v0-game', 'v0', 999999, 1, 1, 1)").run();
+    db.prepare("INSERT INTO games (game_id, scoring_version, score, played_at, client_played_at, received_at, state) VALUES ('v0-game', 'v0', 999999, 1, 1, 1, 'finished')").run();
     db.close();
 
     expect((await readBoard()).map((row) => row.score)).toEqual([scoreV1]);
+  });
+
+  it('leaves playing, quit and zero-score games off the board', async () => {
+    expect((await postGame({ gameId: 'counted-game' })).status).toBe(201);
+    const scoreCounted = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
+
+    const db = new DatabaseSync(dbPath);
+    const insert = db.prepare("INSERT INTO games (game_id, scoring_version, score, played_at, client_played_at, received_at, state) VALUES (?, 'v1', ?, 1, 1, 1, ?)");
+    insert.run('playing-game', 999999, 'playing');
+    insert.run('quit-game', 999999, 'quit');
+    insert.run('zero-game', 0, 'finished');
+    db.close();
+
+    expect((await readBoard()).map((row) => row.score)).toEqual([scoreCounted]);
   });
 
   it('reports the stored game count on /healthz', async () => {
@@ -268,6 +283,9 @@ describe('server: interim scores', () => {
       utc_offset_minutes: null,
       received_at: 1000,
       record: null,
+      state: 'finished',
+      ip: null,
+      last_chunk_at: null,
     }]);
     expect(check.prepare('SELECT COUNT(*) AS n FROM scores').get().n).toBe(2);
     check.close();
@@ -288,6 +306,70 @@ describe('server: interim scores', () => {
     const { server, base } = await startServer(tempDbPath());
     try {
       expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([]);
+    } finally {
+      await stopServer(server);
+    }
+  });
+});
+
+describe('server: game status', () => {
+  const now = 10_000_000;
+  it('reports a finished game as finished', () => {
+    expect(gameStatus({ state: 'finished' }, now)).toBe('finished');
+  });
+  it('reports a quit game as abandoned', () => {
+    expect(gameStatus({ state: 'quit' }, now)).toBe('abandoned');
+  });
+  it('reports a playing game as abandoned once its last chunk is older than ABANDONED_AFTER_MS', () => {
+    expect(gameStatus({ state: 'playing', last_chunk_at: now - ABANDONED_AFTER_MS - 1 }, now)).toBe('abandoned');
+  });
+  it('reports a playing game with a recent chunk as playing', () => {
+    expect(gameStatus({ state: 'playing', last_chunk_at: now - 1000 }, now)).toBe('playing');
+  });
+  it('throws on a state it does not know, or a playing game without a chunk time', () => {
+    expect(() => gameStatus({ state: 'paused', last_chunk_at: now }, now)).toThrow();
+    expect(() => gameStatus({ state: 'playing', last_chunk_at: null }, now)).toThrow();
+  });
+});
+
+describe('server: games table migration', () => {
+  it('migrates an existing games table and keeps its rows on the board', async () => {
+    const dbPath = tempDbPath();
+    const legacy = new DatabaseSync(dbPath);
+    // The games table as created before the state column existed.
+    legacy.exec(`CREATE TABLE games (
+    game_id TEXT PRIMARY KEY,
+    name TEXT,
+    scoring_version TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    client_score INTEGER,
+    mode TEXT,
+    difficulty TEXT,
+    progressive INTEGER,
+    wpm REAL,
+    hints INTEGER,
+    duration_seconds REAL,
+    played_at INTEGER NOT NULL,
+    client_played_at INTEGER NOT NULL,
+    utc_offset_minutes INTEGER,
+    received_at INTEGER NOT NULL,
+    record TEXT
+  );
+  CREATE INDEX games_rank ON games (scoring_version, score DESC, received_at ASC);`);
+    legacy.exec("INSERT INTO games (game_id, name, scoring_version, score, client_score, wpm, played_at, client_played_at, received_at) VALUES ('legacy-game', 'OLD', 'v1', 500, 500, 15, 1000, 1000, 1000)");
+    legacy.close();
+
+    const { server, base } = await startServer(dbPath);
+    try {
+      const check = new DatabaseSync(dbPath);
+      try {
+        expect(check.prepare('SELECT game_id, score, state, last_chunk_at, ip FROM games').all()).toEqual([
+          { game_id: 'legacy-game', score: 500, state: 'finished', last_chunk_at: null, ip: null },
+        ]);
+      } finally {
+        check.close();
+      }
+      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([{ name: 'OLD', score: 500, wpm: 15, at: 1000 }]);
     } finally {
       await stopServer(server);
     }
