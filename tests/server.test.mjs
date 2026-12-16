@@ -1,6 +1,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cleanName, createApp } from '../server/app.mjs';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
@@ -51,5 +52,52 @@ describe('server', () => {
     expect(codes.slice(0, 5).every((c) => c === 201)).toBe(true);
     expect(codes[6]).toBe(429);
     expect((await post({ score: 1, wpm: 15 }, '4.4.4.4')).status).toBe(201);
+  });
+});
+
+describe('server: hints', () => {
+  const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
+  const startServer = async (dbPath) => {
+    const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    return { server, base: `http://127.0.0.1:${server.address().port}` };
+  };
+  const stopServer = (server) => new Promise((r) => server.close(r));
+
+  it('adds the hints column to an existing database once', async () => {
+    const dbPath = tempDbPath();
+    const legacy = new DatabaseSync(dbPath);
+    legacy.exec('CREATE TABLE scores (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score INTEGER NOT NULL, wpm INTEGER NOT NULL, at INTEGER NOT NULL)');
+    legacy.exec("INSERT INTO scores (name, score, wpm, at) VALUES ('OLD', 7, 15, 1)");
+    legacy.close();
+
+    for (let open = 0; open < 2; open++) await stopServer((await startServer(dbPath)).server);
+
+    const check = new DatabaseSync(dbPath);
+    expect(check.prepare('PRAGMA table_info(scores)').all().filter((c) => c.name === 'hints')).toHaveLength(1);
+    expect(check.prepare('SELECT name, score, hints FROM scores').all()).toEqual([{ name: 'OLD', score: 7, hints: null }]);
+    check.close();
+  });
+
+  it('stores hints, stores NULL without it, and rejects a bad value', async () => {
+    const dbPath = tempDbPath();
+    const { server, base } = await startServer(dbPath);
+    const post = (body, ip) => fetch(`${base}/api/scores`, { method: 'POST', body: JSON.stringify(body), headers: { 'cf-connecting-ip': ip } });
+    try {
+      expect((await post({ score: 5, wpm: 15, hints: 2 }, '10.0.0.1')).status).toBe(201);
+      expect((await post({ score: 6, wpm: 15 }, '10.0.0.2')).status).toBe(201);
+      expect((await post({ score: 7, wpm: 15, hints: -1 }, '10.0.0.3')).status).toBe(400);
+      expect((await post({ score: 7, wpm: 15, hints: 1.5 }, '10.0.0.4')).status).toBe(400);
+      expect((await post({ score: 7, wpm: 15, hints: '2' }, '10.0.0.5')).status).toBe(400);
+    } finally {
+      await stopServer(server);
+    }
+
+    const check = new DatabaseSync(dbPath);
+    expect(check.prepare('SELECT score, hints FROM scores ORDER BY id').all()).toEqual([
+      { score: 5, hints: 2 },
+      { score: 6, hints: null },
+    ]);
+    check.close();
   });
 });

@@ -38,7 +38,11 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS scores_rank ON scores (score DESC, at ASC);`);
-  const insert = db.prepare('INSERT INTO scores (name, score, wpm, at) VALUES (?, ?, ?, ?)');
+  // Databases created before hints existed gain the column here; new databases take the same path.
+  if (!db.prepare('PRAGMA table_info(scores)').all().some((c) => c.name === 'hints')) {
+    db.exec('ALTER TABLE scores ADD COLUMN hints INTEGER');
+  }
+  const insert = db.prepare('INSERT INTO scores (name, score, wpm, at, hints) VALUES (?, ?, ?, ?, ?)');
   const top = db.prepare('SELECT name, score, wpm, at FROM scores ORDER BY score DESC, at ASC LIMIT ?');
   const prune = db.prepare('DELETE FROM scores WHERE id NOT IN (SELECT id FROM scores ORDER BY score DESC, at ASC LIMIT ?)');
 
@@ -91,9 +95,11 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const score = v?.score, wpm = v?.wpm;
       if (!Number.isInteger(score) || score < 1 || score > MAX_SCORE) return json(res, 400, { error: 'bad score' });
       if (!Number.isInteger(wpm) || wpm < 5 || wpm > 60) return json(res, 400, { error: 'bad wpm' });
+      const hints = v?.hints;
+      if (!(hints === undefined || (Number.isInteger(hints) && hints >= 0))) return json(res, 400, { error: 'bad hints' });
       const name = cleanName(v?.name);
       // Server time, not client time: a client can't backdate itself above an earlier tie.
-      insert.run(name || null, score, wpm, Date.now());
+      insert.run(name || null, score, wpm, Date.now(), hints ?? null);
       prune.run(KEEP_ROWS);
       return json(res, 201, { ok: true });
     }
