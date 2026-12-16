@@ -73,8 +73,12 @@ function applyTheme(): void {
   renderer.setTheme(theme);
 }
 
-function show(panel: HTMLElement | null): void {
+/** What Esc does on the panel currently shown; cleared whenever another panel replaces it. */
+let panelEscape: (() => void) | null = null;
+
+function show(panel: HTMLElement | null, onEscape: (() => void) | null = null): void {
   splashActive = false;
+  panelEscape = onEscape;
   overlay.replaceChildren(...(panel ? [panel] : []));
 }
 
@@ -132,7 +136,7 @@ function showOver(): void {
     if (name) saveCallsign(name);
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
-  }, log, newGame, openSettings, openProgress, showStart));
+  }, log, newGame, openSettings, openProgress, showStart), showStart);
 }
 
 function openProgress(): void {
@@ -438,6 +442,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     if (state === 'playing') pause();
     else if (state === 'paused') resume();
+    else panelEscape?.();
     return;
   }
   if (state !== 'playing' || !engine || inForm) return;
