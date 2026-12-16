@@ -575,6 +575,8 @@ Shared leaderboard persistence is a small self-hosted server (`server/`) that se
 
 The core game must not depend on the server's availability. On a static host, offline, or with the server down, the game uses local scores only.
 
+A finished game is sent to `POST /api/games` with its full game record. The server scores each record and stores it. The client keeps unsent games in a local queue (IndexedDB) and retries them every 60 seconds. A request the server rejects with a 4xx status other than 429 is dropped. A game is queued once: when its name is saved or skipped, or at game over when no name prompt is shown. Quitting a round in progress queues nothing.
+
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
 A leaderboard entry may contain:

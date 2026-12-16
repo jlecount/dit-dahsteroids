@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- Finished games are sent to the server with their full game record, and the server scores them.
+- Games the server has not accepted stay on the device and are retried every 60 seconds.
+- Quitting a round in progress no longer posts a score.
+
 ## 0.2.0
 
 - Added a How To Play screen, opened from the title screen.

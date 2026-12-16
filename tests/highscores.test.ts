@@ -1,6 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MAX_HIGH_SCORES, addHighScore, cleanName, parseHighScores, type HighScore } from '../src/training/highscores';
-import { submitScore } from '../src/training/remote';
 
 const hs = (score: number, at = 1): HighScore => ({ score, at, wpm: 20 });
 
@@ -56,31 +55,5 @@ describe('hint counts', () => {
     );
     expect(t.map((e) => e.hints)).toEqual([2, undefined, undefined, 0]);
     expect(t[3]!.name).toBe('K1ABC');
-  });
-});
-
-describe('submitScore', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  const stubFetch = () => {
-    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response()));
-    vi.stubGlobal('fetch', fetchMock);
-    return fetchMock;
-  };
-
-  it('sends hints when present', () => {
-    const fetchMock = stubFetch();
-    submitScore({ score: 5, at: 1, wpm: 20, hints: 3 });
-    const init = fetchMock.mock.calls[0]![1] as RequestInit;
-    expect(JSON.parse(init.body as string)).toEqual({ scoringVersion: 'v1', score: 5, wpm: 20, hints: 3 });
-  });
-
-  it('omits the hints key when absent', () => {
-    const fetchMock = stubFetch();
-    submitScore({ score: 5, at: 1, wpm: 20 });
-    const init = fetchMock.mock.calls[0]![1] as RequestInit;
-    expect(JSON.parse(init.body as string)).not.toHaveProperty('hints');
   });
 });

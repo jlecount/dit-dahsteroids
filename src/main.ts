@@ -6,7 +6,7 @@ import { CwAudio } from './cw/audio';
 import { Director } from './director';
 import { PaddleInput, paddleForCode } from './input/paddle';
 import { BONUS_DEFS, type BonusKind } from './game/bonus';
-import { Engine, streakMultiplier } from './game/engine';
+import { Engine, streakMultiplier, type GameRecord } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { isKochPool, kochLevelRule } from './training/koch';
@@ -17,7 +17,8 @@ import { howToPlayPanel } from './ui/howToPlay';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
-import { fetchLeaderboard, submitScore } from './training/remote';
+import { fetchLeaderboard } from './training/remote';
+import { FLUSH_INTERVAL_MS, IdbScoreQueueStore, ScoreQueueSender, postGame, queuedGame } from './training/scoreQueue';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -65,6 +66,12 @@ let progressKeyActive = false;
 let lastRank = -1;
 /** A placed score waiting for the player to give a name (no callsign saved yet). */
 let pendingScore: HighScore | null = null;
+/** Start time of the running round, in epoch milliseconds. Set in startRound for real games only. */
+let roundStartedAt = 0;
+/** The game that ended and has not been queued yet. queueFinishedGame clears it, so each game is queued once. */
+let finishedGame: { record: GameRecord; playedAt: number } | null = null;
+const scoreQueue = new IdbScoreQueueStore();
+const scoreSender = new ScoreQueueSender(scoreQueue, postGame);
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
 let last = performance.now();
@@ -109,11 +116,26 @@ function saveSession(): void {
   void history.saveSession(session, toStored(session, log.attempts)).catch(() => {});
 }
 
+/** Sends queued games to the server. A failure is logged and the games stay queued for the next pass. */
+function flushScores(): void {
+  scoreSender.flush().catch((err: unknown) => console.error('score queue: flush failed', err));
+}
+
+/** Queues the finished game once, with the given callsign if any. Later calls for the same game do nothing. */
+function queueFinishedGame(name?: string): void {
+  const game = finishedGame;
+  finishedGame = null;
+  if (!game || game.record.finalScore <= 0) return;
+  scoreQueue
+    .add(queuedGame(game.record, game.playedAt, name))
+    .then(flushScores, (err: unknown) => console.error('score queue: could not store finished game', err));
+}
+
 /** Leaving the game-over screen without naming a score: bank it anonymously. */
 function flushPendingScore(): void {
   if (!pendingScore) return;
   saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
-  submitScore(pendingScore);
+  queueFinishedGame();
   pendingScore = null;
 }
 
@@ -149,7 +171,7 @@ function showOver(): void {
     if (name) saveCallsign(name);
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
-    submitScore(named);
+    queueFinishedGame(named.name);
   }, log, newGame, openSettings, openProgress, showStart), showStart);
   progressKeyActive = true;
 }
@@ -186,6 +208,7 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 
 function startRound(demo: boolean): void {
   if (!demo) flushPendingScore();
+  if (!demo) roundStartedAt = Date.now();
   if (!audio) {
     audio = new CwAudio();
   }
@@ -231,11 +254,12 @@ function startRound(demo: boolean): void {
       saveSession();
       const callsign = loadCallsign();
       const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, ...(callsign ? { name: callsign } : {}) };
+      finishedGame = { record: engine!.gameRecord(), playedAt: roundStartedAt };
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
       pendingScore = null;
       if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else { saveHighScores(res.table); submitScore(entry); }
+      else { saveHighScores(res.table); queueFinishedGame(entry.name); }
       showOver();
     },
     levelUp: (change) => {
@@ -392,8 +416,8 @@ function quit(): void {
     const callsign = loadCallsign();
     const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, ...(callsign ? { name: callsign } : {}) };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
-    submitScore(entry);
   }
+  finishedGame = null;
   showStart();
 }
 
@@ -562,3 +586,5 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
 }, introStartPage(location.search, PAGES));
 addEventListener('pagehide', saveSession);
 requestAnimationFrame(frame);
+flushScores();
+setInterval(flushScores, FLUSH_INTERVAL_MS);
