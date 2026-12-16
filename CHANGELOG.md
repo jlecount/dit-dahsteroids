@@ -5,7 +5,7 @@
 - Games are sent to the server in chunks every 30 seconds while playing, and the server scores a game when its last chunk arrives.
 - Chunks that could not be delivered stay on the device and are retried every 60 seconds.
 - Games that are quit or never finish are kept as abandoned and never shown on the board.
-- Games queued by the previous version are discarded.
+- A game is limited to 2880 chunks (24 hours).
 - Quitting a round in progress no longer posts a score.
 - Changing Playback during a game asks to end the game, like other game settings.
 - `POST /api/scores` is removed; `POST /api/games` replaces it and takes one game chunk per request, and `/healthz` reports `games` instead of `scores`.

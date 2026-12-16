@@ -11,6 +11,8 @@ import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
 export const MAX_BODY = 64 * 1024;
+// 24 hours of chunks at one chunk every 30 seconds.
+export const MAX_CHUNKS_PER_GAME = 2880;
 // A playing game with no chunk for longer than this is abandoned.
 export const ABANDONED_AFTER_MS = 600_000;
 // Every key a client may send in a POST /api/games body (one game chunk). Any other key is rejected.
@@ -88,7 +90,7 @@ function chunkProblem(body) {
   if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
   if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
   if (body.name !== undefined && typeof body.name !== 'string') return 'bad name';
-  if (!isNonNegativeInteger(body.seq)) return 'bad seq';
+  if (!isNonNegativeInteger(body.seq) || body.seq >= MAX_CHUNKS_PER_GAME) return 'bad seq';
   // Chunk 0 carries the scoring version the game was played under; any other chunk may repeat it.
   if ((body.seq === 0 || body.scoringVersion !== undefined) && !isKnownScoringVersion(body.scoringVersion)) return 'bad scoringVersion';
   if (!Array.isArray(body.levels)) return 'bad levels';
@@ -215,11 +217,13 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     game_id, state, ip, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
   ) VALUES (?, 'playing', ?, ?, ?, ?, ?, ?)`);
   const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
-  const setScoringVersion = db.prepare('UPDATE games SET scoring_version = ? WHERE game_id = ?');
-  const setNameIfUnset = db.prepare('UPDATE games SET name = ? WHERE game_id = ? AND name IS NULL');
-  const setName = db.prepare('UPDATE games SET name = ? WHERE game_id = ?');
+  const setScoringVersion = db.prepare("UPDATE games SET scoring_version = ? WHERE game_id = ? AND state = 'playing'");
+  const setNameIfUnset = db.prepare("UPDATE games SET name = ? WHERE game_id = ? AND name IS NULL AND state = 'playing'");
+  const setName = db.prepare("UPDATE games SET name = ? WHERE game_id = ? AND state = 'playing'");
   const gameRow = db.prepare('SELECT state, scoring_version FROM games WHERE game_id = ?');
-  const chunksOfGame = db.prepare('SELECT body FROM game_chunks WHERE game_id = ? ORDER BY seq');
+  const finalChunkSeq = db.prepare("SELECT seq FROM game_chunks WHERE game_id = ? AND json_extract(body, '$.final') IS NOT NULL ORDER BY seq LIMIT 1");
+  const countChunksThrough = db.prepare('SELECT COUNT(*) AS stored FROM game_chunks WHERE game_id = ? AND seq <= ?');
+  const chunksThrough = db.prepare('SELECT body FROM game_chunks WHERE game_id = ? AND seq <= ? ORDER BY seq');
   const finishGame = db.prepare(`UPDATE games SET state = ?, score = ?, client_score = ?, mode = ?, difficulty = ?,
     progressive = ?, wpm = ?, hints = ?, duration_seconds = ?, record = ? WHERE game_id = ?`);
   const setReceivedAt = db.prepare('UPDATE games SET received_at = ? WHERE game_id = ?');
@@ -270,14 +274,17 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
    * A game that cannot be rebuilt or scored stays 'playing' and is logged. Runs inside the ingest transaction.
    */
   function settleGame(gameId, scoringVersion, now) {
-    const chunks = chunksOfGame.all(gameId).map((row) => JSON.parse(row.body));
-    const finalChunk = chunks.find((chunk) => chunk.final !== undefined);
-    if (finalChunk === undefined || scoringVersion === null) return;
-    if (chunks.filter((chunk) => chunk.seq <= finalChunk.seq).length !== finalChunk.seq + 1) return;
+    if (scoringVersion === null) return;
+    const finalRow = finalChunkSeq.get(gameId);
+    if (finalRow === undefined) return;
+    const finalSeq = finalRow.seq;
+    if (countChunksThrough.get(gameId, finalSeq).stored !== finalSeq + 1) return;
+    const chunks = chunksThrough.all(gameId, finalSeq).map((row) => JSON.parse(row.body));
+    const finalChunk = chunks[finalSeq];
 
     let record, problem;
     try {
-      record = rebuildGameRecord(scoringVersion, chunks.slice(0, finalChunk.seq + 1));
+      record = rebuildGameRecord(scoringVersion, chunks);
       problem = recordProblem(record);
     } catch (e) {
       problem = e.message;

@@ -210,6 +210,74 @@ describe('server: games', () => {
     expect(readChunks().map((c) => c.seq)).toEqual([1, 2]);
   });
 
+  const seedFinishedGame = (gameId, name, scoringVersion) => {
+    const db = new DatabaseSync(dbPath);
+    try {
+      db.prepare(`INSERT INTO games (game_id, name, scoring_version, score, client_score, wpm, hints, played_at, client_played_at, received_at, state)
+        VALUES (?, ?, ?, 900, 900, 20, 0, 1000, 1000, 1000, 'finished')`).run(gameId, name, scoringVersion);
+    } finally {
+      db.close();
+    }
+  };
+
+  it('does not rename or rescore a carried game when a final chunk names its id', async () => {
+    seedFinishedGame('scores-1', 'W1AW', 'v1');
+    const [, , final] = chunksFor(sampleGameRecord(), { gameId: 'scores-1', finalName: 'VANDAL' });
+    expect((await postChunk(final)).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.name).toBe('W1AW');
+    expect(row.score).toBe(900);
+    expect(row.state).toBe('finished');
+    expect((await readBoard()).map((entry) => entry.name)).toEqual(['W1AW']);
+  });
+
+  it('does not rename a finished game when a later final chunk carries another name', async () => {
+    const gameId = randomUUID();
+    expect(await postGame({ gameId })).toEqual([201, 201, 201]);
+    const laterFinal = JSON.parse(chunkRequestBody(chunksFor(sampleGameRecord(), { gameId })[2], Date.now()));
+    laterFinal.seq = 3;
+    laterFinal.name = 'VANDAL';
+    expect((await postRaw(JSON.stringify(laterFinal))).status).toBe(201);
+
+    expect(readGames()[0].name).toBe('K1ABC');
+  });
+
+  it('does not change the name or scoring version of a finished game when a chunk 0 names its id', async () => {
+    seedFinishedGame('scores-2', 'W1AW', 'v0');
+    const start = chunksFor(sampleGameRecord(), { gameId: 'scores-2', name: 'VANDAL' })[0];
+    expect((await postChunk(start)).status).toBe(201);
+
+    const [row] = readGames();
+    expect(row.name).toBe('W1AW');
+    expect(row.scoring_version).toBe('v0');
+  });
+
+  it('accepts chunk 2879 and rejects chunk 2880 without storing it', async () => {
+    const [, tick] = chunksFor(sampleGameRecord());
+    const atSeq = (seq) => JSON.stringify({ ...JSON.parse(chunkRequestBody(tick, Date.now())), seq });
+    expect((await postRaw(atSeq(2879))).status).toBe(201);
+    const res = await postRaw(atSeq(2880));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('bad seq');
+    expect(readChunks().map((c) => c.seq)).toEqual([2879]);
+  });
+
+  it('leaves a game without a final chunk playing and logs nothing', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const [start, tick] = chunksFor(sampleGameRecord());
+      const ip = nextAddress();
+      expect((await postChunk(start, ip)).status).toBe(201);
+      expect((await postChunk(tick, ip)).status).toBe(201);
+
+      expect(readGames()[0].state).toBe('playing');
+      expect(errorLog).not.toHaveBeenCalled();
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   it('stores a quit game with its record and no score, off the board', async () => {
     expect(await postGame({ reason: 'quit' })).toEqual([201, 201, 201]);
 
@@ -399,7 +467,6 @@ describe('server: games', () => {
   });
 });
 
-
 describe('server: interim scores', () => {
   const createLegacyScoresTable = (dbPath) => {
     const legacy = new DatabaseSync(dbPath);
@@ -524,7 +591,6 @@ describe('server: games table migration', () => {
     }
   });
 });
-
 
 describe('client/server contract', () => {
   it('stores every field the client sends', async () => {
