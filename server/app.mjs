@@ -101,6 +101,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC);`);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
+  // This runs on every startup, so a scores-<id> row deleted from games is re-inserted unless its scores row is also deleted.
   const scoresColumns = db.prepare('PRAGMA table_info(scores)').all().map((c) => c.name);
   if (scoresColumns.includes('scoring_version')) {
     db.exec(`INSERT OR IGNORE INTO games (

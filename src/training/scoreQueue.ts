@@ -141,7 +141,8 @@ export const FLUSH_INTERVAL_MS = 60_000;
 
 /**
  * Posts queued games oldest first. A 201, or a 4xx other than 429, removes the game; a 4xx other than 429 is
- * logged first. A 429, a 5xx or a network failure keeps the game and ends the flush. Store errors propagate.
+ * logged first. A 429, a 5xx or a network failure keeps the game and ends the flush; a network failure is logged.
+ * Store errors propagate.
  */
 export class ScoreQueueSender {
   private readonly store: ScoreQueueStore;
@@ -168,7 +169,8 @@ export class ScoreQueueSender {
       let response: { status: number; text(): Promise<string> };
       try {
         response = await this.post(gameRequestBody(game, this.now()));
-      } catch {
+      } catch (err) {
+        console.warn('score queue: send failed, game kept for the next flush', game.gameId, err);
         return;
       }
       if (response.status === 201) {

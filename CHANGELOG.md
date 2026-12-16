@@ -3,9 +3,10 @@
 ## 0.3.0
 
 - Finished games are sent to the server with their full game record, and the server scores them.
-- Games the server has not accepted stay on the device and are retried every 60 seconds.
+- Games that could not be delivered stay on the device and are retried every 60 seconds.
 - Quitting a round in progress no longer posts a score.
 - Changing Playback during a game asks to end the game, like other game settings.
+- `POST /api/scores` is removed; `POST /api/games` replaces it, and `/healthz` reports `games` instead of `scores`.
 
 ## 0.2.0
 

@@ -167,8 +167,11 @@ function showOver(): void {
   const pending = pendingScore;
   show(gameOverPanel(engine!.score, lastRank, pending !== null, (name) => {
     if (!pending) return;
-    pendingScore = null;
     if (name) saveCallsign(name);
+    // pagehide may already have banked this entry (flushPendingScore) if the page was hidden and restored
+    // from the back/forward cache with this prompt still shown. Saving it again would duplicate the entry.
+    if (pending !== pendingScore) return;
+    pendingScore = null;
     const named = name ? { ...pending, name } : pending;
     saveHighScores(addHighScore(loadHighScores(), named).table);
     queueFinishedGame(named.name);
@@ -584,7 +587,10 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
   audio.setSfx(config.sfx, config.sfxVolume);
   return audio;
 }, introStartPage(location.search, PAGES));
-addEventListener('pagehide', saveSession);
+addEventListener('pagehide', () => {
+  saveSession();
+  flushPendingScore();
+});
 requestAnimationFrame(frame);
 flushScores();
 setInterval(flushScores, FLUSH_INTERVAL_MS);

@@ -48,6 +48,7 @@ describe('score queue', () => {
   });
 
   it('keeps games on 503, 429 and network errors, and stops the flush', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures: Reply[] = [{ status: 503 }, { status: 429 }, 'network'];
     for (const failure of failures) {
       const store = new MemoryScoreQueueStore();
@@ -60,6 +61,21 @@ describe('score queue', () => {
       expect(bodies).toHaveLength(1);
       expect(await store.oldest(10)).toHaveLength(2);
     }
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a warning naming the game when the network fails, and keeps the game', async () => {
+    const store = new MemoryScoreQueueStore();
+    const game = queued(1);
+    await store.add(game);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { post } = scriptedPost(['network']);
+
+    await new ScoreQueueSender(store, post).flush();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]!.map(String).join(' ')).toContain(game.gameId);
+    expect(await store.oldest(10)).toEqual([game]);
   });
 
   it('sends every queued game, oldest first, once the server returns', async () => {

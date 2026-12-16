@@ -77,7 +77,7 @@ export interface LevelRecord {
   events: ScoreEvent[];
 }
 
-/** Everything needed to rescore one finished game under any scoring version. Held in memory; sub-project 2 sends it. */
+/** Everything needed to rescore one finished game under any scoring version. The client score queue sends it to `POST /api/games`. */
 export interface GameRecord {
   scoringVersion: string;
   /** Active play time in seconds, rounded to milliseconds. */
@@ -145,7 +145,7 @@ export class Engine {
   ship: Ship | null;
   lives = START_LIVES;
   score = 0;
-  /** Scoring version this game is scored under (sub-project 2 sends it with the score). */
+  /** Scoring version this game is scored under (the server scores the game from it). */
   readonly scoringVersionId = CURRENT_SCORING_VERSION;
   private readonly scoring = getScoringVersion(CURRENT_SCORING_VERSION);
   /** Correct answers in a row; reset by a wrong answer or a lost ship. */
