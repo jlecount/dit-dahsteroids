@@ -1,8 +1,8 @@
 // Builds the radio-choice fieldset shared by the Difficulty and Characters pickers.
 // Each choice has a label, an optional detail shown beside it, and an optional subtitle
-// shown beneath it. The optional custom pane is placed after the choice whose value is
-// `custom` and is visible only while that choice is selected. The picker does not read
-// or write config.
+// shown beneath it. Each row carries `data-value` with its choice value. A pane given for
+// a choice is placed directly after that choice's row and is visible only while that
+// choice is selected. The picker does not read or write config.
 
 export interface PickerChoice<V extends string> {
   value: V;
@@ -16,13 +16,13 @@ export interface ChoicePickerOptions<V extends string> {
   legend: string;
   choices: readonly PickerChoice<V>[];
   selected: V;
-  customPane?: HTMLElement;
+  panes?: Partial<Record<V, HTMLElement>>;
   onSelect: (value: V) => void;
 }
 
 /**
  * Builds the fieldset. Each radio is named `name`. `onSelect` is called with the newly
- * selected value after the custom pane visibility is updated.
+ * selected value after the pane visibility is updated.
  */
 export function choicePicker<V extends string>(opts: ChoicePickerOptions<V>): HTMLElement {
   const fieldset = document.createElement('fieldset');
@@ -32,15 +32,21 @@ export function choicePicker<V extends string>(opts: ChoicePickerOptions<V>): HT
   legend.textContent = opts.legend;
   fieldset.append(legend);
 
-  const pane = opts.customPane;
-  if (pane) {
-    pane.classList.add('pick-pane');
-    pane.hidden = opts.selected !== 'custom';
-  }
+  const panes: Partial<Record<V, HTMLElement>> = opts.panes ?? {};
+  const paneValues = Object.keys(panes) as V[];
+  const showPanesFor = (selected: V) => {
+    for (const value of paneValues) {
+      const pane = panes[value];
+      if (pane) pane.hidden = value !== selected;
+    }
+  };
+  for (const value of paneValues) panes[value]?.classList.add('pick-pane');
+  showPanesFor(opts.selected);
 
   for (const choice of opts.choices) {
     const row = document.createElement('label');
     row.className = 'pick-choice';
+    row.dataset.value = choice.value;
 
     const radio = document.createElement('input');
     radio.type = 'radio';
@@ -49,7 +55,7 @@ export function choicePicker<V extends string>(opts: ChoicePickerOptions<V>): HT
     radio.checked = choice.value === opts.selected;
     radio.addEventListener('change', () => {
       const selected = radio.value as V;
-      if (pane) pane.hidden = selected !== 'custom';
+      showPanesFor(selected);
       opts.onSelect(selected);
     });
 
@@ -72,7 +78,8 @@ export function choicePicker<V extends string>(opts: ChoicePickerOptions<V>): HT
     }
 
     fieldset.append(row);
-    if (pane && choice.value === 'custom') fieldset.append(pane);
+    const pane = panes[choice.value];
+    if (pane) fieldset.append(pane);
   }
 
   return fieldset;

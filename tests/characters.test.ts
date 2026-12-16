@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARACTER_POOLS, characterChoices, characterSetFor, cleanPool, presetPool } from '../src/ui/characters';
+import { CHARACTER_POOLS, characterChoices, characterSetFor, cleanPool, kochLengthForIndex, presetPool } from '../src/ui/characters';
 import { DIGITS, LETTERS } from '../src/cw/alphabet';
 
 describe('character choices', () => {
@@ -59,5 +59,14 @@ describe('cleanPool', () => {
   it('uppercases, drops unsupported characters and repeats, keeps first-seen order', () => {
     expect(cleanPool('k m, k#')).toEqual(['K', 'M', ',']);
     expect(cleanPool('  #~ ')).toEqual([]);
+  });
+});
+
+describe('kochLengthForIndex', () => {
+  it('a click on the Koch row starts the course through that character, never below two', () => {
+    expect(kochLengthForIndex(0)).toBe(2);
+    expect(kochLengthForIndex(1)).toBe(2);
+    expect(kochLengthForIndex(5)).toBe(6);
+    expect(kochLengthForIndex(39)).toBe(40);
   });
 });

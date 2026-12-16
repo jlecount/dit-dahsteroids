@@ -7,7 +7,7 @@ import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../
 import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { difficultyPicker } from './difficulty';
-import { characterChoices, characterSetFor, charactersPicker } from './characters';
+import { characterChoices, characterSetFor, charactersPicker, type CharacterChoice } from './characters';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
@@ -101,19 +101,19 @@ export function settingsPanel(
     const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetDifficulty];
     for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
   }));
-  let pool: string[] = [...config.pool];
-  q('characters-slot').replaceWith(charactersPicker('settings-chars', config.pool, config.kochLength, (chosen) => { pool = chosen; }));
+  let characters: CharacterChoice = { pool: [...config.pool], kochLength: config.kochLength };
+  q('characters-slot').replaceWith(charactersPicker('settings-chars', characters, (chosen) => { characters = chosen; }));
   for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
     r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
   }
   q('apply').addEventListener('click', () => {
-    if (pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
+    if (characters.pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
-      mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool,
+      mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool: characters.pool,
       wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
       sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleDevice: q<HTMLSelectElement>('device').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
-      maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits, kochLength: config.kochLength,
+      maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits, kochLength: characters.kochLength,
       asteroidSpeed: n('asteroidSpeed'), speedVariation: config.speedVariation,
       spawnInterval: n('spawnInterval'), maxAsteroids: n('maxAsteroids'), asteroidSize: n('asteroidSize'),
       difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
@@ -354,9 +354,10 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       // The picker does not re-render this step on change, so focus stays in the Custom box while typing.
       body: (s) => {
         draftPool = [...h.config().pool];
-        return charactersPicker('ob-chars', h.config().pool, h.config().kochLength, (p) => {
-          draftPool = p;
-          if (p.length > 0) h.onChange({ pool: p });
+        const start: CharacterChoice = { pool: h.config().pool, kochLength: h.config().kochLength };
+        return charactersPicker('ob-chars', start, (c) => {
+          draftPool = c.pool;
+          if (c.pool.length > 0) h.onChange({ pool: c.pool, kochLength: c.kochLength });
           h.onLegend(s.legend?.() ?? '');
           syncNext();
         });

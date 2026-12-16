@@ -5,9 +5,15 @@
 
 import { DIGITS, LETTERS, isSupported } from '../cw/alphabet';
 import { choicePicker, type PickerChoice } from './choicePicker';
-import { isKochPool, kochPool } from '../training/koch';
+import { KOCH_MIN_LENGTH, KOCH_ORDER, isKochPool, kochPool } from '../training/koch';
 
 export type CharacterSet = 'koch' | 'letters' | 'numbers' | 'lettersNumbers' | 'custom';
+
+/** The pool and Koch length the characters picker reports. The pool and kochLength stay in step for the Koch choice. */
+export interface CharacterChoice {
+  pool: string[];
+  kochLength: number;
+}
 
 /** Fixed presets. The Koch course is not listed here because its pool depends on the saved length. */
 export const CHARACTER_POOLS: Readonly<Record<'letters' | 'numbers' | 'lettersNumbers', readonly string[]>> = {
@@ -54,18 +60,23 @@ export function cleanPool(text: string): string[] {
   return [...new Set([...text.toUpperCase()].filter(isSupported))];
 }
 
+/** kochLength for a click on the Koch row at `index` (0-based); never below 2. */
+export function kochLengthForIndex(index: number): number {
+  return Math.max(KOCH_MIN_LENGTH, index + 1);
+}
+
 /**
- * Builds the characters fieldset for a Koch course of `kochLength`. `onPool` is called with
- * the current pool whenever a preset is chosen or the Custom box changes. The box is not
+ * Builds the characters fieldset. `choice` is the starting pool and Koch length. `onChange`
+ * is called with the new choice whenever a radio, a Koch row button, or the Custom box
+ * changes it. Picking a non-Koch choice keeps `kochLength`. The Custom box is not
  * rewritten while typing.
  */
 export function charactersPicker(
   name: string,
-  pool: readonly string[],
-  kochLength: number,
-  onPool: (pool: string[]) => void,
+  initial: CharacterChoice,
+  onChange: (choice: CharacterChoice) => void,
 ): HTMLElement {
-  let current = [...pool];
+  let choice: CharacterChoice = { pool: [...initial.pool], kochLength: initial.kochLength };
 
   const customPane = document.createElement('div');
   const boxLabel = document.createElement('label');
@@ -78,24 +89,56 @@ export function charactersPicker(
   box.autocomplete = 'off';
   box.spellcheck = false;
   box.style.textTransform = 'uppercase';
-  box.value = pool.join('');
+  box.value = choice.pool.join('');
   box.addEventListener('input', () => {
-    current = cleanPool(box.value);
-    onPool(current);
+    choice = { pool: cleanPool(box.value), kochLength: choice.kochLength };
+    onChange(choice);
   });
 
   customPane.append(boxLabel, box);
 
-  return choicePicker<CharacterSet>({
+  const kochPane = document.createElement('div');
+  const kochLabel = document.createElement('label');
+  kochLabel.textContent = 'Start from';
+  const kochButtons = document.createElement('div');
+  kochButtons.className = 'koch-start';
+  kochButtons.setAttribute('role', 'group');
+  kochButtons.setAttribute('aria-label', 'Start from');
+  const startButtons = KOCH_ORDER.map((ch, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = ch;
+    button.addEventListener('click', () => {
+      const kochLength = kochLengthForIndex(index);
+      choice = { pool: kochPool(kochLength), kochLength };
+      box.value = choice.pool.join('');
+      renderKochStart();
+      onChange(choice);
+    });
+    kochButtons.append(button);
+    return button;
+  });
+  kochPane.append(kochLabel, kochButtons);
+
+  // Marks the buttons within the Koch length and updates the Koch row's detail text.
+  const renderKochStart = () => {
+    startButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(index < choice.kochLength)));
+    const kochDetail = fieldset.querySelector<HTMLElement>('[data-value="koch"] .pick-detail');
+    if (kochDetail) kochDetail.textContent = kochPool(choice.kochLength).join(' ');
+  };
+
+  const fieldset = choicePicker<CharacterSet>({
     name,
     legend: 'Characters',
-    choices: characterChoices(kochLength),
-    selected: characterSetFor(pool, kochLength),
-    customPane,
+    choices: characterChoices(choice.kochLength),
+    selected: characterSetFor(choice.pool, choice.kochLength),
+    panes: { koch: kochPane, custom: customPane },
     onSelect: (set) => {
-      if (set !== 'custom') current = presetPool(set, kochLength);
-      box.value = current.join('');
-      onPool(current);
+      if (set !== 'custom') choice = { pool: presetPool(set, choice.kochLength), kochLength: choice.kochLength };
+      box.value = choice.pool.join('');
+      onChange(choice);
     },
   });
+  renderKochStart();
+  return fieldset;
 }

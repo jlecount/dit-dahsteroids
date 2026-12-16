@@ -29,7 +29,7 @@ export function difficultyPicker(
     legend: 'Difficulty',
     choices: DIFFICULTY_CHOICES,
     selected: difficulty,
-    customPane,
+    panes: { custom: customPane },
     onSelect: onDifficulty,
   });
 }

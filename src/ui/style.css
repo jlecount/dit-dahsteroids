@@ -88,3 +88,6 @@ button:disabled { opacity:.4; cursor:default; }
 #tty.tty-full .tty-out { padding-top:7%; }
 #tty .tty-begin { margin-top:.9em; letter-spacing:.12em; }
 #tty .tty-gate { text-align:center; margin-top:18%; letter-spacing:.12em; }
+.koch-start { display:flex; flex-wrap:wrap; gap:4px; }
+.koch-start button { min-width:2.4em; padding:2px 6px; font:inherit; color:var(--dim); background:transparent; border:1px solid var(--dim); border-radius:3px; cursor:pointer; }
+.koch-start button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
