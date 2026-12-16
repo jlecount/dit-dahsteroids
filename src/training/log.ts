@@ -15,6 +15,8 @@ export interface Attempt {
   heard: number;
   /** Reference lookups made since this target was selected. */
   referenceUses: number;
+  /** The target was hinted when the response was made. */
+  hinted: boolean;
 }
 
 export interface ReferenceUse {
@@ -52,7 +54,7 @@ export class TrainingLog {
     if (this.target) this.target.referenceUses++;
   }
 
-  recordAttempt(time: number, typed: string): Attempt | null {
+  recordAttempt(time: number, typed: string, hinted: boolean): Attempt | null {
     const t = this.target;
     if (!t) return null;
     const latency = t.lastEnd === null ? null : time - t.lastEnd;
@@ -66,6 +68,7 @@ export class TrainingLog {
       early: latency !== null && latency < 0,
       heard: t.heard,
       referenceUses: t.referenceUses,
+      hinted,
     };
     this.attempts.push(a);
     return a;

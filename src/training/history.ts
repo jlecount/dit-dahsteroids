@@ -53,7 +53,8 @@ function median(xs: number[]): number | null {
 /** Per-character proficiency (spec §12.3). Attempts are keyed by the expected character. */
 export function charStats(attempts: StoredAttempt[]): CharStats[] {
   const by = new Map<string, StoredAttempt[]>();
-  for (const a of [...attempts].sort((x, y) => x.at - y.at)) {
+  // Hinted attempts are not tallied. Stored records from before the hinted field count as not hinted.
+  for (const a of [...attempts].filter((x) => !x.hinted).sort((x, y) => x.at - y.at)) {
     const list = by.get(a.expected) ?? [];
     list.push(a);
     by.set(a.expected, list);

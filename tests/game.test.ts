@@ -313,17 +313,28 @@ describe('training log', () => {
     log.selectTarget(5, 'K');
     log.presentationEnded(5, 10);
     log.recordReference(11, 'M');
-    const a = log.recordAttempt(12.5, 'k')!;
+    const a = log.recordAttempt(12.5, 'k', false)!;
     expect(a.correct).toBe(true);
     expect(a.latency).toBeCloseTo(2.5);
     expect(a.referenceUses).toBe(1);
     expect(a.heard).toBe(1);
     log.selectTarget(6, 'M');
     log.presentationEnded(6, 20);
-    const early = log.recordAttempt(19.7, 'x')!;
+    const early = log.recordAttempt(19.7, 'x', false)!;
     expect(early.early).toBe(true);
     expect(early.correct).toBe(false);
     expect(log.summary().attempts).toBe(2);
+  });
+
+  it('stores whether the target was hinted when the answer was made', () => {
+    const log = new TrainingLog();
+    log.selectTarget(5, 'K');
+    const hinted = log.recordAttempt(1, 'k', true)!;
+    expect(hinted.hinted).toBe(true);
+    expect(hinted.correct).toBe(true);
+    const plain = log.recordAttempt(2, 'k', false)!;
+    expect(plain.hinted).toBe(false);
+    expect(log.attempts).toHaveLength(2);
   });
 });
 

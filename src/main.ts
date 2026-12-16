@@ -423,7 +423,7 @@ function answer(ch: string): void {
   }
   if (engine.claimBonus(ch)) return; // a heard bonus letter is not an asteroid attempt
   // Log first: a correct answer re-selects, which retargets the log.
-  log.recordAttempt(audio.now(), ch);
+  log.recordAttempt(audio.now(), ch, engine.selected?.hinted === true);
   engine.submit(ch);
 }
 
