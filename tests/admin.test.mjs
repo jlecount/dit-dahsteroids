@@ -214,9 +214,10 @@ describe('stats', () => {
     const cols = { game_id: randomUUID(), received_at: row.playedAt, client_played_at: row.playedAt, ...toColumns(row) };
     execSql(dbPath, `INSERT INTO games (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).map(sqlValue).join(', ')})`);
   };
-  const toColumns = ({ state, playedAt, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm }) => ({
-    state, played_at: playedAt, last_chunk_at: lastChunkAt ?? null, ip: ip ?? null, country: country ?? null,
-    mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null, hints: hints ?? null, wpm: wpm ?? null,
+  const toColumns = ({ name, state, playedAt, durationSeconds, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm }) => ({
+    name: name ?? null, state, played_at: playedAt, duration_seconds: durationSeconds ?? null, last_chunk_at: lastChunkAt ?? null,
+    ip: ip ?? null, country: country ?? null, mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null,
+    hints: hints ?? null, wpm: wpm ?? null,
   });
   const getStats = async (base, range) => (await fetch(`${base}/admin/api/stats${range ? `?range=${range}` : ''}`)).json();
   const HOUR = 3_600_000;
@@ -237,6 +238,8 @@ describe('stats', () => {
       expect(stats.playingNow).toBe(0);
       expect(stats.countries).toEqual([]);
       expect(stats.settings.wpm).toEqual([]);
+      expect(stats.players).toEqual([]);
+      expect(stats.unnamedGames).toBe(0);
     });
   });
 
@@ -372,6 +375,47 @@ describe('stats', () => {
       expect(settings.progressive).toEqual({ on: 1, off: 1, unknown: 0 });
       expect(settings.hints).toEqual({ used: 1, none: 1 });
       expect(settings.wpm).toEqual([{ from: 15, count: 1 }, { from: 20, count: 1 }]);
+    });
+  });
+
+  it('lists players in the window with per-bucket and all-time figures', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      const todayStart = Math.floor(now / DAY) * DAY;
+      const old = todayStart - 20 * DAY;
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: old, country: 'FR' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: todayStart - 3 * DAY + 1000, durationSeconds: 100, country: 'US' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: todayStart, durationSeconds: 300, country: 'US' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, durationSeconds: 600, country: 'DE' });
+      seedGame(dbPath, { name: 'BRAVO', state: 'playing', playedAt: now, lastChunkAt: now });
+      seedGame(dbPath, { name: 'CHARLIE', state: 'finished', playedAt: old, durationSeconds: 50 });
+      seedGame(dbPath, { name: null, state: 'finished', playedAt: now });
+      seedGame(dbPath, { name: '', state: 'finished', playedAt: now });
+      seedGame(dbPath, { name: null, state: 'finished', playedAt: old });
+
+      const stats = await getStats(base, '7d');
+      expect(stats.players.map((p) => p.name)).toEqual(['ALPHA', 'BRAVO']);
+      expect(stats.unnamedGames).toBe(2);
+      expect(stats.players[0]).toEqual({
+        name: 'ALPHA', perBucket: [0, 0, 0, 1, 0, 0, 2], activeBuckets: 2, games: 3, gamesAll: 4,
+        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false,
+      });
+      expect(stats.players[1]).toEqual({
+        name: 'BRAVO', perBucket: [0, 0, 0, 0, 0, 0, 1], activeBuckets: 1, games: 1, gamesAll: 1,
+        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true,
+      });
+      expect((await getStats(base, '30d')).players.map((p) => p.name)).toEqual(['ALPHA', 'BRAVO', 'CHARLIE']);
+    });
+  });
+
+  it('a player first seen exactly at the window start is new', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const windowStart = (await getStats(base, '1d')).buckets[0].start;
+      seedGame(dbPath, { name: 'EDGE', state: 'finished', playedAt: windowStart });
+      seedGame(dbPath, { name: 'BEFORE', state: 'finished', playedAt: windowStart - 1 });
+      seedGame(dbPath, { name: 'BEFORE', state: 'finished', playedAt: windowStart });
+      const { players } = await getStats(base, '1d');
+      expect(players.map((p) => [p.name, p.isNew])).toEqual([['BEFORE', false], ['EDGE', true]]);
     });
   });
 

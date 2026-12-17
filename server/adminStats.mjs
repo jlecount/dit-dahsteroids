@@ -36,6 +36,55 @@ function series(count, rowsByIndex, field) {
 }
 
 /**
+ * Per-callsign figures for the players panel over `inWindow = [start, end)`, one entry per non-empty name that
+ * played in the window, sorted by name ascending.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{ inWindow: number[], spec: { bucketMs: number, count: number }, windowStart: number }} window
+ */
+function playerRows(db, { inWindow, spec, windowStart }) {
+  const perBucketRows = db.prepare(`SELECT name, CAST((played_at - ?) / ? AS INTEGER) AS bucket,
+      COUNT(*) AS games, COALESCE(SUM(duration_seconds), 0) AS seconds
+    FROM games WHERE played_at >= ? AND played_at < ? AND name IS NOT NULL AND name <> ''
+    GROUP BY name, bucket`).all(windowStart, spec.bucketMs, ...inWindow);
+
+  const activeNamesSql = "SELECT DISTINCT name FROM games WHERE played_at >= ? AND played_at < ? AND name <> ''";
+  const allTimeByName = new Map(db.prepare(`SELECT name, COUNT(*) AS gamesAll, MIN(played_at) AS firstSeen, MAX(played_at) AS lastSeen
+    FROM games WHERE name IN (${activeNamesSql}) GROUP BY name`).all(...inWindow).map((row) => [row.name, row]));
+
+  // Rows sharing the latest played_at for a name come back in an unspecified order; the last one wins.
+  const countryByName = new Map(db.prepare(`SELECT name, country FROM games g
+    WHERE played_at = (SELECT MAX(played_at) FROM games WHERE name = g.name) AND name IN (${activeNamesSql})`)
+    .all(...inWindow).map((row) => [row.name, row.country]));
+
+  const playerByName = new Map();
+  for (const row of perBucketRows) {
+    if (!playerByName.has(row.name)) playerByName.set(row.name, { perBucket: new Array(spec.count).fill(0), seconds: 0 });
+    const player = playerByName.get(row.name);
+    player.perBucket[row.bucket] = row.games;
+    player.seconds += row.seconds;
+  }
+
+  return [...playerByName.entries()]
+    .map(([name, { perBucket, seconds }]) => {
+      const allTime = allTimeByName.get(name);
+      const games = perBucket.reduce((sum, n) => sum + n, 0);
+      return {
+        name,
+        perBucket,
+        activeBuckets: perBucket.filter((n) => n > 0).length,
+        games,
+        gamesAll: allTime.gamesAll,
+        firstSeen: allTime.firstSeen,
+        lastSeen: allTime.lastSeen,
+        secondsPlayed: Math.round(seconds),
+        country: countryByName.get(name) ?? null,
+        isNew: allTime.firstSeen >= windowStart,
+      };
+    })
+    .sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+/**
  * Statistics for the admin page at server time `now`, over the window of the requested range.
  * `today` always covers the current UTC day and does not depend on the range.
  * @param {import('node:sqlite').DatabaseSync} db
@@ -71,6 +120,10 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     GROUP BY COALESCE(country, 'unknown')
     ORDER BY uniqueIps DESC, country ASC`).all(...inWindow);
 
+  const players = playerRows(db, { inWindow, spec, windowStart });
+  const unnamedGames = db.prepare(`SELECT COUNT(*) AS n FROM games
+    WHERE played_at >= ? AND played_at < ? AND (name IS NULL OR name = '')`).get(...inWindow).n;
+
   const settingsWhere = "state IN ('finished', 'quit') AND played_at >= ? AND played_at < ?";
   const countBy = (expression) => Object.fromEntries(db.prepare(`SELECT ${expression} AS key, COUNT(*) AS n
     FROM games WHERE ${settingsWhere} GROUP BY key`).all(...inWindow).map((row) => [row.key, row.n]));
@@ -100,6 +153,8 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
       abandoned: series(spec.count, rowsByIndex, 'abandoned'),
     },
     uniqueIpsPerBucket: series(spec.count, rowsByIndex, 'uniqueIps'),
+    players,
+    unnamedGames,
     today: { started: todayRow.started, uniqueIps: todayRow.uniqueIps },
     countries: countries.map((row) => ({ country: row.country, uniqueIps: row.uniqueIps })),
     settings: {
