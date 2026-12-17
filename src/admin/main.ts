@@ -88,6 +88,14 @@ function renderDayRange(days: string[]): void {
   requiredElement<HTMLParagraphElement>('ips-range').textContent = text;
 }
 
+/** "10–35 WPM, 5 per bar" for the buckets shown, or '' when there are none. */
+function wpmRangeText(buckets: { from: number }[]): string {
+  if (buckets.length === 0) return '';
+  const lowest = buckets[0].from;
+  const highest = buckets[buckets.length - 1].from + WPM_BUCKET_WIDTH;
+  return `${lowest}–${highest} WPM, ${WPM_BUCKET_WIDTH} per bar`;
+}
+
 function renderCharts(stats: AdminStats): void {
   const { days, gamesPerDay, uniqueIpsPerDay, settings } = stats;
   renderDayRange(days);
@@ -109,6 +117,7 @@ function renderCharts(stats: AdminStats): void {
     'wpm',
     'Finished and quit games by CW speed',
   );
+  requiredElement<HTMLParagraphElement>('settings-wpm-range').textContent = wpmRangeText(wpmBuckets);
   renderOutcomeLegend();
 }
 
@@ -131,10 +140,15 @@ function renderSettings(settings: AdminStats['settings']): void {
   ]);
 }
 
-/** The Sentry issues URL when it is an https URL, otherwise null. An unparseable URL throws. */
+/** The Sentry issues URL when it is a parseable https URL, otherwise null. */
 function sentryHref(url: string | null): string | null {
   if (url === null) return null;
-  const parsed = new URL(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
   return parsed.protocol === 'https:' ? parsed.href : null;
 }
 
