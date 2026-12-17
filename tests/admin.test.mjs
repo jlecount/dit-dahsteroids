@@ -331,17 +331,26 @@ describe('stats', () => {
 });
 
 describe('admin page routes', () => {
-  it('GET and HEAD serve the admin page at /admin and /admin/', async () => {
+  it('GET and HEAD serve the admin page at /admin', async () => {
     await withServer({}, async ({ base }) => {
-      for (const path of ['/admin', '/admin/']) {
-        const get = await fetch(base + path);
-        expect(get.status).toBe(200);
-        expect(get.headers.get('cache-control')).toBe('no-cache');
-        expect(await get.text()).toContain('<h1>admin</h1>');
-        const head = await fetch(base + path, { method: 'HEAD' });
-        expect(head.status).toBe(200);
-        expect(head.headers.get('content-type')).toContain('text/html');
-        expect(await head.text()).toBe('');
+      const get = await fetch(`${base}/admin`);
+      expect(get.status).toBe(200);
+      expect(get.headers.get('cache-control')).toBe('no-cache');
+      expect(await get.text()).toContain('<h1>admin</h1>');
+      const head = await fetch(`${base}/admin`, { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(head.headers.get('content-type')).toContain('text/html');
+      expect(await head.text()).toBe('');
+    });
+  });
+
+  // The page's asset URLs are relative (vite base './'), so at /admin/ they would resolve under /admin/assets/.
+  it('/admin/ redirects to /admin', async () => {
+    await withServer({}, async ({ base }) => {
+      for (const method of ['GET', 'HEAD']) {
+        const res = await fetch(`${base}/admin/`, { method, redirect: 'manual' });
+        expect(res.status).toBe(301);
+        expect(res.headers.get('location')).toBe('/admin');
       }
     });
   });

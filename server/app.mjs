@@ -441,7 +441,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   /** GET /admin and /admin/api/*, and POST /admin/* handlers. Every admin POST must carry X-Admin-Request: 1, which a cross-site form cannot send. */
   async function admin(req, res, url) {
     if (req.method === 'POST' && req.headers['x-admin-request'] !== '1') return json(res, 400, { error: 'missing X-Admin-Request' });
-    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/admin' || url.pathname === '/admin/')) return serveAdminPage(req, res);
+    const isPageRead = req.method === 'GET' || req.method === 'HEAD';
+    if (isPageRead && url.pathname === '/admin') return serveAdminPage(req, res);
+    // The page's asset URLs are relative (vite base './'): at /admin/ they would resolve under /admin/assets/.
+    if (isPageRead && url.pathname === '/admin/') return send(res, 301, undefined, { Location: '/admin' });
     if (req.method === 'GET' && url.pathname === '/admin/api/stats') return json(res, 200, adminStatsResponse());
     if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
     return json(res, 404, { error: 'not found' });
