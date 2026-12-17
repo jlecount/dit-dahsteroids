@@ -20,6 +20,11 @@ The script reads everything from environment variables. Nothing is stored in the
 | `PORTAINER_INSECURE` | no | `1` skips TLS verification (self-signed cert) |
 | `PORTAINER_PULL_IMAGE` | no | `1` also pulls newer base images (e.g. `cloudflared:latest`). Default `0`, since `app` is built locally and there is nothing to pull |
 | `PORTAINER_GIT_USER` / `PORTAINER_GIT_TOKEN` | no | Only if the stack's git repo is private |
+| `SITE_URL` | yes | Base URL of the game, e.g. `https://game.example.com`. Used for the maintenance page |
+| `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | yes | Cloudflare Access service token that may reach `/admin*` |
+| `SKIP_MAINTENANCE` | no | `1` skips the idle wait, the maintenance page, and its dismissal. Required on the first run, against a server that predates the maintenance page |
+
+The stack must have `SENTRY_DSN` and `SENTRY_ISSUES_URL` in its Portainer environment. The script exits before any change if either is missing.
 
 A convenient setup is a git-ignored `.envrc` in the repo root, loaded by [direnv](https://direnv.net/):
 
@@ -28,6 +33,9 @@ export PORTAINER_URL=https://portainer.lan:9443
 export PORTAINER_API_KEY=ptr_xxxxxxxx
 export PORTAINER_STACK_NAME=dit-dahsteroids
 export PORTAINER_INSECURE=1
+export SITE_URL=https://game.example.com
+export CF_ACCESS_CLIENT_ID=xxxxxxxx.access
+export CF_ACCESS_CLIENT_SECRET=xxxxxxxx
 ```
 
 Then run `direnv allow` once. In fish, direnv needs `direnv hook fish | source` in your fish config. `.envrc` is listed in `.gitignore`. Never commit it.
@@ -51,14 +59,33 @@ Done.
 ## What it does
 
 1. Looks up the stack by name (`GET /api/stacks`).
-2. Aborts if the stack has no git config.
-3. Calls `PUT /api/stacks/{id}/git/redeploy` with the stack's existing environment variables, the same branch, and `prune: true` (removes services no longer in the compose file).
+2. Aborts if the stack has no git config, or if its environment lacks `SENTRY_DSN` or `SENTRY_ISSUES_URL`.
+3. Unless `SKIP_MAINTENANCE=1`: `POST /admin/maintenance_page?only_if_idle=true` every 10 s until the site has no active game, for up to 30 min. The maintenance page then serves 503 to players.
+4. Calls `PUT /api/stacks/{id}/git/redeploy` with the stack's existing environment variables, the same branch, and `prune: true` (removes services no longer in the compose file).
+5. Polls `GET /healthz` every 5 s until it returns 200, for up to 5 min.
+6. Unless `SKIP_MAINTENANCE=1`: `POST /admin/maintenance_page?dismiss=true`.
+
+Output while waiting for players to finish:
+
+```
+waiting: 2 game(s) active
+waiting: 1 game(s) active
+Redeploying 'dit-dahsteroids' (id=3) from refs/heads/main
+Done.
+maintenance page dismissed
+```
+
+If step 4 or 5 fails, the maintenance page stays up and the script prints the dismiss command with the variable names unexpanded. Run that command, after setting the variables, to take the page down. Check `curl $SITE_URL/healthz`: `"maintenance":true` means the page is up.
+
+If step 3 gets 404, the server has no maintenance page. Rerun with `SKIP_MAINTENANCE=1`.
 
 ## Troubleshooting
 
 - **`set PORTAINER_URL` (or similar):** the env vars aren't loaded. Check `direnv allow` or export them manually.
+- **`stack env is missing: ...`:** add the named variables to the stack's environment in Portainer.
 - **`stack '...' not found`:** `PORTAINER_STACK_NAME` must match the name in Portainer exactly.
 - **`not git-backed`:** recreate the stack from the repository in Portainer.
+- **`maintenance page request failed` or `could not reach`:** check `SITE_URL` and the Cloudflare Access service token.
 - **TLS errors:** set `PORTAINER_INSECURE=1` for a self-signed cert, or use a trusted cert.
 - **401/403:** the access token is wrong or expired.
 - **Changes don't appear:** make sure you pushed to the branch the stack tracks.
