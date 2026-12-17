@@ -675,7 +675,7 @@ describe('levels', () => {
   it('chunks of a played game rebuild its record', () => {
     const { s, rule } = stubRule();
     const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
-    const chunker = new GameChunker({ gameId: 'game-rebuild', playedAt: 0, scoringVersion: e.scoringVersionId });
+    const chunker = new GameChunker({ gameId: 'game-rebuild', playedAt: 0, scoringVersion: e.scoringVersionId, name: 'K1ABC' });
     const chunks = [chunker.start(e.gameRecord())];
     kill(e, 1, 'K');
     kill(e, 2, 'K');

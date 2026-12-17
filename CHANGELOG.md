@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- A callsign is required before play. Players without one, including earlier players, go through the setup intro first; Settings will not clear it.
+- The game-over screen no longer asks for a name.
+- Every game chunk carries the callsign, and `POST /api/games` rejects a chunk without one with 400. Unnamed chunks still queued in a browser from before this change are dropped.
+- `/admin/` redirects to `/admin`.
+- The Sentry relay config is built into its own image, so Portainer git stacks can deploy it.
+- The admin charts' last date label stays inside the panel.
+
 ## 1.0.0
 
 - `/admin` shows games, players, WPM and speed histograms for the last 30 UTC days, games playing now, and a link to Sentry. Serve it behind Cloudflare Access.

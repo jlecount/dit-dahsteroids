@@ -36,6 +36,7 @@ const chunk = (gameId: string, seq: number, playedAt: number): GameChunk => ({
   seq,
   playedAt,
   utcOffsetMinutes: 0,
+  name: 'K1ABC',
   levels: [],
 });
 
@@ -192,8 +193,8 @@ describe('chunk queue', () => {
     expect(JSON.parse(chunkRequestBody(queued, 99))).toEqual({ ...queued, sentAt: 99 });
   });
 
-  it('omits name when the chunk has none', () => {
-    expect(JSON.parse(chunkRequestBody(chunk('game-a', 0, 1), 2))).not.toHaveProperty('name');
+  it('carries the name', () => {
+    expect(JSON.parse(chunkRequestBody(chunk('game-a', 0, 1), 2)).name).toBe('K1ABC');
   });
 });
 

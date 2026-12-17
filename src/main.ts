@@ -6,7 +6,7 @@ import { CwAudio } from './cw/audio';
 import { Director } from './director';
 import { PaddleInput, paddleForCode } from './input/paddle';
 import { BONUS_DEFS, type BonusKind } from './game/bonus';
-import { Engine, streakMultiplier, type GameRecord } from './game/engine';
+import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
 import { applyThemeVars, themeById } from './render/theme';
 import { isKochPool, kochLevelRule } from './training/koch';
@@ -69,16 +69,12 @@ let splashActive = false;
 /** True while the title or game-over screen is shown, when F3 opens Progress. */
 let progressKeyActive = false;
 let lastRank = -1;
-/** A placed score waiting for the player to give a name (no callsign saved yet). */
-let pendingScore: HighScore | null = null;
 /** Start time of the running round, in epoch milliseconds. Set in startRound for real games only. */
 let roundStartedAt = 0;
 /** The running real game's chunker. Null in the menu, the demo, and after the game's last chunk is queued. */
 let chunker: GameChunker | null = null;
 /** Timer that queues a tick chunk every CHUNK_INTERVAL_MS while a chunker is running. */
 let chunkTimer: ReturnType<typeof setInterval> | null = null;
-/** The game that ended and has not had its final chunk queued. queueFinishedGame clears it, so each game is finished once. */
-let finishedGame: { record: GameRecord; chunker: GameChunker } | null = null;
 const chunkQueue = new IdbChunkQueueStore();
 const chunkSender = new ChunkQueueSender(chunkQueue, postChunk);
 let thrustAt = -10;
@@ -141,7 +137,7 @@ function startChunks(eng: Engine): void {
     gameId: crypto.randomUUID(),
     playedAt: roundStartedAt,
     scoringVersion: eng.scoringVersionId,
-    name: loadCallsign() || undefined,
+    name: loadCallsign(),
   });
   chunker = game;
   queueChunk(game.start(eng.gameRecord()));
@@ -166,29 +162,12 @@ function queueChunkOnPageHide(chunk: GameChunk): void {
   chunkQueue.add(chunk).catch((err: unknown) => console.error('chunk queue: could not store chunk', err));
 }
 
-/** Passes the finished game's final chunk, with the given callsign if any, to `queue` once. Later calls for the same game do nothing. */
-function queueFinishedGame(queue: (chunk: GameChunk) => void, name?: string): void {
-  const game = finishedGame;
-  finishedGame = null;
-  if (!game) return;
-  queue(game.chunker.final(game.record, 'over', name));
-}
-
-/** Leaving the game-over screen without naming a score: bank it anonymously. The final chunk goes to `queue`. */
-function flushPendingScore(queue: (chunk: GameChunk) => void): void {
-  if (!pendingScore) return;
-  saveHighScores(addHighScore(loadHighScores(), pendingScore).table);
-  queueFinishedGame(queue);
-  pendingScore = null;
-}
-
 function openHowToPlay(): void {
   const screen = howToPlayPanel(showStart);
   show(screen.element, screen.back);
 }
 
 function showStart(): void {
-  flushPendingScore(queueChunk);
   state = 'menu';
   engine = null;
   renderer.clear();
@@ -207,18 +186,7 @@ function showStart(): void {
 }
 
 function showOver(): void {
-  const pending = pendingScore;
-  show(gameOverPanel(engine!.score, lastRank, pending !== null, (name) => {
-    if (!pending) return;
-    if (name) saveCallsign(name);
-    // pagehide may already have banked this entry (flushPendingScore) if the page was hidden and restored
-    // from the back/forward cache with this prompt still shown. Saving it again would duplicate the entry.
-    if (pending !== pendingScore) return;
-    pendingScore = null;
-    const named = name ? { ...pending, name } : pending;
-    saveHighScores(addHighScore(loadHighScores(), named).table);
-    queueFinishedGame(queueChunk, named.name);
-  }, log, newGame, openSettings, openProgress, showStart), showStart);
+  show(gameOverPanel(engine!.score, lastRank, log, newGame, openSettings, openProgress, showStart), showStart);
   progressKeyActive = true;
 }
 
@@ -239,7 +207,9 @@ const runConfig = (demo: boolean): Config => {
   return config;
 };
 
+/** Starts a real game. Without a stored callsign the player is sent to the setup intro, whose first page requires one. */
 function newGame(): void {
+  if (!loadCallsign()) { startOnboarding(); return; }
   endDemo();
   startRound(false);
 }
@@ -253,7 +223,6 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 }
 
 function startRound(demo: boolean): void {
-  if (!demo) flushPendingScore(queueChunk);
   if (chunker) {
     queueChunk(chunker.final(engine!.gameRecord(), 'quit'));
     endChunks();
@@ -302,15 +271,12 @@ function startRound(demo: boolean): void {
       d.stopAll();
       state = 'over';
       saveSession();
-      const callsign = loadCallsign();
-      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, ...(callsign ? { name: callsign } : {}) };
-      finishedGame = { record: engine!.gameRecord(), chunker: chunker! };
+      const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, name: loadCallsign() };
+      queueChunk(chunker!.final(engine!.gameRecord(), 'over'));
       endChunks();
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
-      pendingScore = null;
-      if (res.rank >= 0 && !callsign) pendingScore = entry; // ask who to credit before saving
-      else { saveHighScores(res.table); queueFinishedGame(queueChunk, entry.name); }
+      saveHighScores(res.table);
       showOver();
     },
     levelUp: (change) => {
@@ -465,8 +431,7 @@ function quit(): void {
   silence();
   saveSession();
   if (engine) {
-    const callsign = loadCallsign();
-    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, ...(callsign ? { name: callsign } : {}) };
+    const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, name: loadCallsign() };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
   }
   if (chunker && engine) {
@@ -642,7 +607,6 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
 addEventListener('pagehide', () => {
   saveSession();
   if (chunker && engine && !engine.gameOver) queueChunkOnPageHide(chunker.tick(engine.gameRecord()));
-  flushPendingScore(queueChunkOnPageHide);
 });
 requestAnimationFrame(frame);
 deleteLegacyScoreQueue();

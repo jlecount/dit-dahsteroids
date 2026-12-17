@@ -3,7 +3,7 @@ export interface HighScore {
   /** Epoch ms. */
   at: number;
   wpm: number;
-  /** Callsign or other identifier; absent for anonymous scores. */
+  /** Callsign or other identifier. Every new score has one; absent only in scores stored before a callsign was required. */
   name?: string;
   /** Hints used in the round; a non-negative integer. Absent in scores stored before hints existed. */
   hints?: number;

@@ -112,6 +112,8 @@ export function settingsPanel(
   }
   q('apply').addEventListener('click', () => {
     if (characters.pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
+    const callsign = cleanName(q<HTMLInputElement>('callsign').value);
+    if (!callsign) { q('err').textContent = 'A callsign is required: letters, digits, / or -.'; return; }
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool: characters.pool,
@@ -123,7 +125,7 @@ export function settingsPanel(
       difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
       hints: q<HTMLSelectElement>('hints').value === 'on',
     });
-    onApply(next, q<HTMLSelectElement>('theme').value, cleanName(q<HTMLInputElement>('callsign').value));
+    onApply(next, q<HTMLSelectElement>('theme').value, callsign);
   });
   q('cancel').addEventListener('click', onClose);
   q('clear-history').addEventListener('click', () => {
@@ -138,7 +140,7 @@ export function settingsPanel(
   return el;
 }
 
-export function gameOverPanel(score: number, rank: number, askName: boolean, onName: (name: string) => void, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void, onTitle: () => void): HTMLElement {
+export function gameOverPanel(score: number, rank: number, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void, onTitle: () => void): HTMLElement {
   const s = log.summary();
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const el = document.createElement('div');
@@ -146,7 +148,6 @@ export function gameOverPanel(score: number, rank: number, askName: boolean, onN
   el.innerHTML = `
     <h2>GAME OVER</h2>
     <p>Final score: <b style="color:var(--gold)">${score}</b>${rank >= 0 ? ` · <b style="color:var(--accent)">${rank === 0 ? 'NEW HIGH SCORE!' : `#${rank + 1} on the high score table`}</b>` : ''}</p>
-    ${askName ? `<form id="nameform" class="row"><label for="nm">Enter your callsign or name for the table:</label><input id="nm" type="text" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" style="text-transform:uppercase"><button type="submit">Save</button><button id="skip" type="button">Skip</button></form>` : ''}
     <table class="stats">
       <tr><td>Responses</td><td>${s.attempts}</td></tr>
       <tr><td>Correct</td><td>${s.correct} (${pct(s.accuracy)})</td></tr>
@@ -157,14 +158,7 @@ export function gameOverPanel(score: number, rank: number, askName: boolean, onN
   el.querySelector('#again')!.addEventListener('click', onAgain);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
-  const form = el.querySelector<HTMLFormElement>('#nameform');
-  if (form) {
-    const input = el.querySelector<HTMLInputElement>('#nm')!;
-    const done = (name: string) => { form.remove(); onName(name); (el.querySelector('#again') as HTMLButtonElement).focus(); };
-    form.addEventListener('submit', (e) => { e.preventDefault(); done(cleanName(input.value)); });
-    el.querySelector('#skip')!.addEventListener('click', () => done(''));
-    input.focus();
-  } else (el.querySelector('#again') as HTMLButtonElement).focus();
+  (el.querySelector('#again') as HTMLButtonElement).focus();
   return el;
 }
 

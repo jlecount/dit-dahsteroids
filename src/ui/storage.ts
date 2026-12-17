@@ -22,7 +22,6 @@ const SCORES_KEY = 'dit-dahsteroids.highscores.v2';
 export const loadHighScores = (): HighScore[] => safe(() => parseHighScores(localStorage.getItem(SCORES_KEY)), []);
 export const saveHighScores = (t: HighScore[]): void => safe(() => localStorage.setItem(SCORES_KEY, JSON.stringify(t)), undefined);
 
-const CONFIG_KEY_PRESENT = () => localStorage.getItem(CONFIG_KEY) !== null;
 const ONBOARDED_KEY = 'dit-dahsteroids.onboarded.v1';
 export const markOnboarded = (): void => safe(() => localStorage.setItem(ONBOARDED_KEY, '1'), undefined);
 
@@ -39,6 +38,14 @@ export function retireOldScaleScores(store?: KeyValueStore): void {
     s.removeItem(OLD_SCALE_SCORES_KEY);
   }, undefined);
 }
-/** True once the setup intro was finished or skipped, or when any earlier profile data exists. */
-export const isOnboarded = (): boolean =>
-  safe(() => localStorage.getItem(ONBOARDED_KEY) !== null || CONFIG_KEY_PRESENT() || localStorage.getItem(NAME_KEY) !== null || localStorage.getItem(SCORES_KEY) !== null, true);
+/**
+ * True when a callsign is stored and the setup intro was finished or skipped, or earlier profile data exists.
+ * Without a callsign the player goes through the intro, whose first page requires one.
+ */
+export function isOnboarded(store?: Pick<Storage, 'getItem'>): boolean {
+  return safe(() => {
+    const s = store ?? localStorage;
+    if (cleanName(s.getItem(NAME_KEY) ?? '') === '') return false;
+    return s.getItem(ONBOARDED_KEY) !== null || s.getItem(CONFIG_KEY) !== null || s.getItem(SCORES_KEY) !== null;
+  }, false);
+}

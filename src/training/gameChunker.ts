@@ -14,7 +14,8 @@ export interface ChunkedGame {
   gameId: string;
   playedAt: number;
   scoringVersion: string;
-  name?: string;
+  /** The player's callsign. Required: play does not start without one. */
+  name: string;
 }
 
 export class GameChunker {
@@ -25,15 +26,13 @@ export class GameChunker {
   private readonly sentEventCounts: number[] = [];
 
   constructor(private readonly game: ChunkedGame) {
+    if (!game.name) throw new Error(`Game ${game.gameId} has no name; a callsign is required before play`);
     this.utcOffsetMinutes = -new Date(game.playedAt).getTimezoneOffset();
   }
 
-  /** Chunk 0. Call once, at game start. Carries scoringVersion, and name when given. */
+  /** Chunk 0. Call once, at game start. Carries scoringVersion. */
   start(record: GameRecord): GameChunk {
-    return this.emit(record, {
-      scoringVersion: this.game.scoringVersion,
-      ...(this.game.name ? { name: this.game.name } : {}),
-    });
+    return this.emit(record, { scoringVersion: this.game.scoringVersion });
   }
 
   /** The next non-final chunk: what is new since the previous chunk (`levels: []` when nothing). */
@@ -41,21 +40,22 @@ export class GameChunker {
     return this.emit(record, {});
   }
 
-  /** The final chunk. `name` only when non-empty. Further calls to any method throw. */
-  final(record: GameRecord, reason: 'over' | 'quit', name?: string): GameChunk {
+  /** The final chunk. Further calls to any method throw. */
+  final(record: GameRecord, reason: 'over' | 'quit'): GameChunk {
     const final: ChunkFinal = { reason, durationSeconds: record.durationSeconds, finalScore: record.finalScore };
-    const chunk = this.emit(record, { final, ...(name ? { name } : {}) });
+    const chunk = this.emit(record, { final });
     this.finished = true;
     return chunk;
   }
 
-  private emit(record: GameRecord, header: Partial<Pick<GameChunk, 'scoringVersion' | 'name' | 'final'>>): GameChunk {
+  private emit(record: GameRecord, header: Partial<Pick<GameChunk, 'scoringVersion' | 'final'>>): GameChunk {
     if (this.finished) throw new Error(`Game ${this.game.gameId} has already been finished; no more chunks can be made`);
     this.assertRecordGrowsFromSent(record);
     const chunk: GameChunk = {
       gameId: this.game.gameId,
       seq: this.nextSeq,
       playedAt: this.game.playedAt,
+      name: this.game.name,
       utcOffsetMinutes: this.utcOffsetMinutes,
       levels: this.takeNewLevelParts(record),
       ...header,

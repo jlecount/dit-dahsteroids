@@ -8,7 +8,7 @@ const [levelZero, levelOne] = sample.levels;
 const [kill0, kill1] = levelZero.events;
 const [bonus, lastKill] = levelOne.events;
 
-const envelope = { gameId: 'game-1', playedAt: 1_700_000_000_000, utcOffsetMinutes: 0 };
+const envelope = { gameId: 'game-1', playedAt: 1_700_000_000_000, utcOffsetMinutes: 0, name: 'K1ABC' };
 const startOf = (level: typeof levelZero) => ({ settings: level.settings, startSeconds: level.startSeconds, startScore: 0 });
 
 const chunks: GameChunk[] = [
@@ -81,9 +81,14 @@ describe('GameChunker', () => {
     expect('final' in chunk).toBe(false);
   });
 
-  it('chunk 0 has no name key when none is given', () => {
-    const chunk = new GameChunker({ gameId: 'game-3', playedAt: 1, scoringVersion: sample.scoringVersion }).start(sample);
-    expect('name' in chunk).toBe(false);
+  it('every chunk carries the name', () => {
+    const chunker = new GameChunker(game);
+    const chunks = [chunker.start(sample), chunker.tick(sample), chunker.final(sample, 'over')];
+    expect(chunks.map((c) => c.name)).toEqual(['K1ABC', 'K1ABC', 'K1ABC']);
+  });
+
+  it('throws when the name is empty', () => {
+    expect(() => new GameChunker({ ...game, name: '' })).toThrow(/name/);
   });
 
   it('a tick with nothing new has empty levels and the next seq', () => {
@@ -120,10 +125,9 @@ describe('GameChunker', () => {
     expect(chunker.tick(withLevels([{ ...levelZero, events: [kill0, kill1] }]))).toMatchObject({ seq: 1, levels: [] });
   });
 
-  it('final carries reason, duration, score and name', () => {
-    const chunk = new GameChunker(game).final(sample, 'over', 'W1AW');
+  it('final carries reason, duration and score', () => {
+    const chunk = new GameChunker(game).final(sample, 'over');
     expect(chunk.final).toEqual({ reason: 'over', durationSeconds: sample.durationSeconds, finalScore: sample.finalScore });
-    expect(chunk.name).toBe('W1AW');
   });
 
   it('methods throw after final', () => {

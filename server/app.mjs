@@ -92,7 +92,7 @@ function chunkProblem(body) {
   if (!isFiniteNumber(body.playedAt)) return 'bad playedAt';
   if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
   if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
-  if (body.name !== undefined && typeof body.name !== 'string') return 'bad name';
+  if (typeof body.name !== 'string' || cleanName(body.name) === '') return 'bad name';
   if (!isNonNegativeInteger(body.seq) || body.seq >= MAX_CHUNKS_PER_GAME) return 'bad seq';
   // Chunk 0 carries the scoring version the game was played under; any other chunk may repeat it.
   if ((body.seq === 0 || body.scoringVersion !== undefined) && !isKnownScoringVersion(body.scoringVersion)) return 'bad scoringVersion';
@@ -231,12 +231,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   // A chunk whose (game_id, seq) is already stored is ignored, so a resent chunk changes nothing.
   const insertChunk = db.prepare('INSERT OR IGNORE INTO game_chunks (game_id, seq, body, received_at) VALUES (?, ?, ?, ?)');
   const insertPlayingGame = db.prepare(`INSERT OR IGNORE INTO games (
-    game_id, state, ip, country, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
-  ) VALUES (?, 'playing', ?, ?, ?, ?, ?, ?, ?)`);
+    game_id, name, state, ip, country, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
+  ) VALUES (?, ?, 'playing', ?, ?, ?, ?, ?, ?, ?)`);
   const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
   const setScoringVersion = db.prepare("UPDATE games SET scoring_version = ? WHERE game_id = ? AND state = 'playing'");
-  const setNameIfUnset = db.prepare("UPDATE games SET name = ? WHERE game_id = ? AND name IS NULL AND state = 'playing'");
-  const setName = db.prepare("UPDATE games SET name = ? WHERE game_id = ? AND state = 'playing'");
   const gameRow = db.prepare('SELECT state, scoring_version FROM games WHERE game_id = ?');
   const finalChunkSeq = db.prepare("SELECT seq FROM game_chunks WHERE game_id = ? AND json_extract(body, '$.final') IS NOT NULL ORDER BY seq LIMIT 1");
   const countChunksThrough = db.prepare('SELECT COUNT(*) AS stored FROM game_chunks WHERE game_id = ? AND seq <= ?');
@@ -362,14 +360,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       }
       // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
       const playedAt = Math.round(body.playedAt + (now - body.sentAt));
-      insertPlayingGame.run(body.gameId, ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
+      insertPlayingGame.run(body.gameId, cleanName(body.name), ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
       touchGame.run(now, body.gameId);
-      const name = cleanName(body.name);
-      if (body.seq === 0) {
-        setScoringVersion.run(body.scoringVersion, body.gameId);
-        if (name) setNameIfUnset.run(name, body.gameId);
-      }
-      if (body.final !== undefined && name) setName.run(name, body.gameId);
+      if (body.seq === 0) setScoringVersion.run(body.scoringVersion, body.gameId);
       const row = gameRow.get(body.gameId);
       if (row.state === 'playing') settleGame(body.gameId, row.scoring_version, now);
       db.exec('COMMIT');

@@ -31,8 +31,8 @@ export interface GameChunk {
   utcOffsetMinutes: number;
   /** Chunk 0 only. */
   scoringVersion?: string;
-  /** Chunk 0 and the final chunk only, when known. */
-  name?: string;
+  /** The player's callsign; every chunk carries it. */
+  name: string;
   levels: ChunkLevel[];
   final?: ChunkFinal;
 }

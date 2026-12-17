@@ -546,7 +546,7 @@ The player should always understand why points were awarded.
 
 Dit-Dahsteroids should eventually provide an old-school arcade-style high-score leaderboard.
 
-Players identify themselves using their amateur radio callsign or an optional nickname.
+Players identify themselves using their amateur radio callsign or a nickname. One is required before the first game: the setup intro asks for it, Settings will not clear it, and every score carries it.
 
 The visual presentation should evoke classic arcade high-score screens.
 
@@ -579,7 +579,7 @@ A running game is sent to `POST /api/games` as chunks: chunk 0 when it starts, a
 
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
-The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `name` (optional), `levels` and `final` (the final chunk only). It rejects unknown fields and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429. A game is limited to 2880 chunks (24 hours at one chunk every 30 seconds); a chunk with `seq` 2880 or more gets 400.
+The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `name` (every chunk; required, and must not clean to empty), `levels` and `final` (the final chunk only). It rejects unknown fields and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429. A game is limited to 2880 chunks (24 hours at one chunk every 30 seconds); a chunk with `seq` 2880 or more gets 400.
 
 Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId` and `seq`) is ignored and still answered 201. A game is in one of three states:
 
@@ -589,7 +589,7 @@ Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId
 
 A game whose chunk 0 never arrives is never scored. A game whose record cannot be rebuilt or scored stays `playing` and the server logs the reason.
 
-The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only, and is NULL for quit games. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The final chunk's callsign overrides chunk 0's.
+The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only, and is NULL for quit games. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The game takes its callsign from whichever of its chunks arrives first.
 
 `GET /api/scores` returns the top 10 finished games with a score above 0 of the current scoring version, ranked by server score, then earliest received. Each entry has `score`, `wpm`, `at` and, when named, `name`.
 

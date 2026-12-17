@@ -48,10 +48,10 @@ describe('server', () => {
 const firstChunk = () => chunksFor(sampleGameRecord())[0];
 // Chunks for one game: chunk 0 opens each level with its first event, the tick sends events up to splitAt in
 // each level, and the final chunk closes the game with the rest.
-const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', finalName = name, reason = 'over', splitAt = 2 } = {}) => {
+const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', reason = 'over', splitAt = 2 } = {}) => {
   const chunker = new GameChunker({ gameId, playedAt: Date.now(), scoringVersion: 'v1', name });
   const through = (count) => ({ ...record, levels: record.levels.map((level) => ({ ...level, events: level.events.slice(0, count) })) });
-  return [chunker.start(through(1)), chunker.tick(through(splitAt)), chunker.final(record, reason, finalName)];
+  return [chunker.start(through(1)), chunker.tick(through(splitAt)), chunker.final(record, reason)];
 };
 const postChunkAt = (baseUrl, ip, chunk, sentAt = Date.now()) => fetch(`${baseUrl}/api/games`, {
   method: 'POST', body: chunkRequestBody(chunk, sentAt), headers: { 'cf-connecting-ip': ip },
@@ -166,7 +166,7 @@ describe('server: games', () => {
   });
 
   it('finishes when chunks arrive out of order', async () => {
-    const [start, tick, final] = chunksFor(sampleGameRecord(), { finalName: 'W1AW' });
+    const [start, tick, final] = chunksFor(sampleGameRecord(), { name: 'W1AW' });
     const ip = nextAddress();
     const statuses = [];
     for (const chunk of [final, start, tick]) statuses.push((await postChunk(chunk, ip)).status);
@@ -179,7 +179,7 @@ describe('server: games', () => {
   });
 
   it('finishes when chunk 0 arrives last', async () => {
-    const [start, tick, final] = chunksFor(sampleGameRecord(), { finalName: 'W1AW' });
+    const [start, tick, final] = chunksFor(sampleGameRecord(), { name: 'W1AW' });
     const ip = nextAddress();
     for (const chunk of [tick, final, start]) expect((await postChunk(chunk, ip)).status).toBe(201);
 
@@ -207,6 +207,7 @@ describe('server: games', () => {
     const [row] = readGames();
     expect(row.state).toBe('playing');
     expect(row.score).toBeNull();
+    expect(row.name).toBe('K1ABC');
     expect(readChunks().map((c) => c.seq)).toEqual([1, 2]);
   });
 
@@ -222,7 +223,7 @@ describe('server: games', () => {
 
   it('does not rename or rescore a carried game when a final chunk names its id', async () => {
     seedFinishedGame('scores-1', 'W1AW', 'v1');
-    const [, , final] = chunksFor(sampleGameRecord(), { gameId: 'scores-1', finalName: 'VANDAL' });
+    const [, , final] = chunksFor(sampleGameRecord(), { gameId: 'scores-1', name: 'VANDAL' });
     expect((await postChunk(final)).status).toBe(201);
 
     const [row] = readGames();
@@ -349,6 +350,10 @@ describe('server: games', () => {
       ['utcOffsetMinutes out of range', 0, (b) => { b.utcOffsetMinutes = 900; }],
       ['fractional utcOffsetMinutes', 0, (b) => { b.utcOffsetMinutes = 1.5; }],
       ['non-string name', 0, (b) => { b.name = 5; }],
+      ['chunk 0 without name', 0, (b) => { delete b.name; }],
+      ['tick without name', 1, (b) => { delete b.name; }],
+      ['final without name', 2, (b) => { delete b.name; }],
+      ['name that cleans to nothing', 0, (b) => { b.name = '!!'; }],
       ['negative seq', 0, (b) => { b.seq = -1; }],
       ['fractional seq', 1, (b) => { b.seq = 1.5; }],
       ['chunk 0 without scoringVersion', 0, (b) => { delete b.scoringVersion; }],

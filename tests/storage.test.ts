@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { retireOldScaleScores } from '../src/ui/storage';
+import { isOnboarded, retireOldScaleScores } from '../src/ui/storage';
 
 const OLD_SCORES = 'dit-dahsteroids.highscores.v1';
 const ONBOARDED = 'dit-dahsteroids.onboarded.v1';
@@ -39,5 +39,26 @@ describe('retireOldScaleScores', () => {
     const store = mapStore({ ...kept, [OLD_SCORES]: '[]' });
     retireOldScaleScores(store);
     for (const [k, v] of Object.entries(kept)) expect(store.entries.get(k)).toBe(v);
+  });
+});
+
+describe('isOnboarded', () => {
+  const CALLSIGN = 'dit-dahsteroids.callsign.v1';
+
+  it('is true once onboarded with a callsign', () => {
+    expect(isOnboarded(mapStore({ [ONBOARDED]: '1', [CALLSIGN]: 'K1ABC' }))).toBe(true);
+  });
+
+  it('is true for an earlier profile that has a callsign', () => {
+    expect(isOnboarded(mapStore({ 'dit-dahsteroids.config.v1': '{}', [CALLSIGN]: 'K1ABC' }))).toBe(true);
+  });
+
+  it('is false without a callsign, even when onboarded or holding earlier profile data', () => {
+    expect(isOnboarded(mapStore({ [ONBOARDED]: '1' }))).toBe(false);
+    expect(isOnboarded(mapStore({ 'dit-dahsteroids.config.v1': '{}', 'dit-dahsteroids.highscores.v2': '[]' }))).toBe(false);
+  });
+
+  it('is false when the stored callsign cleans to nothing', () => {
+    expect(isOnboarded(mapStore({ [ONBOARDED]: '1', [CALLSIGN]: '!!' }))).toBe(false);
   });
 });
