@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
-import { createSentryReporter, readSentryConfig } from './sentry.mjs';
+import { createSentryReporter, readSentryConfig, RELAY_POST_TIMEOUT_MS } from './sentry.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dbPath = resolve(process.env.DB_PATH ?? './data/scores.db');
@@ -17,6 +17,7 @@ const sentry = sentryConfig === null ? null : createSentryReporter({
   relayUrl: sentryConfig.relayUrl,
   release: packageVersion,
   post: fetch,
+  relayTimeoutMs: RELAY_POST_TIMEOUT_MS,
 });
 
 const server = createApp({

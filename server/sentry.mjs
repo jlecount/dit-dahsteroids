@@ -25,12 +25,17 @@ export function envelopeDsn(envelope) {
   }
 }
 
+/** How long the server waits for Relay to answer one posted envelope before it gives up on that post. */
+export const RELAY_POST_TIMEOUT_MS = 5000;
+
 /**
  * Builds the reporter the server uses to send events to Relay and to forward browser envelopes.
- * `post(url, init)` resolves to `{ status }`; production passes `fetch`.
+ * `post(url, init)` resolves to a Response; production passes `fetch`. A post that has not been answered
+ * within `relayTimeoutMs` is aborted and rejects.
  * captureException and captureMessage never throw and do not wait for Relay. A failed delivery is logged.
  */
-export function createSentryReporter({ dsn, relayUrl, release, post }) {
+export function createSentryReporter({ dsn, relayUrl, release, post, relayTimeoutMs }) {
+  if (!(Number.isFinite(relayTimeoutMs) && relayTimeoutMs > 0)) throw new Error('relayTimeoutMs must be a positive number');
   const { publicKey, projectId } = parseSentryDsn(dsn);
   const envelopeUrl = `${relayUrl.replace(/\/+$/, '')}/api/${projectId}/envelope/`;
   const headers = {
@@ -38,10 +43,16 @@ export function createSentryReporter({ dsn, relayUrl, release, post }) {
     'X-Sentry-Auth': `Sentry sentry_version=7, sentry_key=${publicKey}, sentry_client=dit-dahsteroids/${release}`,
   };
 
-  /** Posts an envelope to Relay and resolves to Relay's status. Rejects when Relay cannot be reached. */
+  /**
+   * Posts an envelope to Relay and resolves to Relay's status. Rejects when Relay cannot be reached or does not
+   * answer within relayTimeoutMs. The response body is read to the end so the connection is released.
+   */
   async function forward(envelope) {
-    const { status } = await post(envelopeUrl, { method: 'POST', headers, body: envelope });
-    return status;
+    const response = await post(envelopeUrl, {
+      method: 'POST', headers, body: envelope, signal: AbortSignal.timeout(relayTimeoutMs),
+    });
+    await response.arrayBuffer();
+    return response.status;
   }
 
   const envelopeFor = (event) => [

@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,11 +17,20 @@ const recordingPost = (status = 200) => {
   const calls = [];
   const post = async (url, init) => {
     calls.push({ url, init });
-    return { status };
+    return new Response(null, { status });
   };
   return { calls, post };
 };
-const reporterWith = (post) => createSentryReporter({ dsn: DSN, relayUrl: RELAY, release: RELEASE, post });
+const reporterWith = (post) => createSentryReporter({ dsn: DSN, relayUrl: RELAY, release: RELEASE, post, relayTimeoutMs: 5000 });
+// A stub Relay that accepts connections and never answers. Close it with `close`, which also drops the held sockets.
+const neverAnsweringRelay = async () => {
+  const relay = createServer(() => {});
+  await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${relay.address().port}`,
+    close: () => new Promise((r) => { relay.closeAllConnections(); relay.close(r); }),
+  };
+};
 // The third line of an envelope holds the event payload.
 const eventOf = (call) => JSON.parse(call.init.body.split('\n')[2]);
 const envelopeFor = (dsn) => `${JSON.stringify({ dsn })}\n${JSON.stringify({ type: 'event' })}\n{}`;
@@ -96,6 +106,11 @@ describe('createSentryReporter', () => {
     });
   });
 
+  it('throws when relayTimeoutMs is not a positive number', () => {
+    const { post } = recordingPost();
+    expect(() => createSentryReporter({ dsn: DSN, relayUrl: RELAY, release: RELEASE, post })).toThrow('relayTimeoutMs must be a positive number');
+  });
+
   it('captureMessage posts a message event with the given level', () => {
     const { calls, post } = recordingPost();
     reporterWith(post).captureMessage('score mismatch for game g1', 'warning');
@@ -156,6 +171,20 @@ describe('server: Sentry routes', () => {
     await withServer({ sentry }, async ({ base }) => {
       expect((await postEnvelope(base, envelopeFor(DSN))).status).toBe(502);
     });
+  });
+
+  it('POST /api/sentry returns 502 when Relay does not answer within the timeout', async () => {
+    const relay = await neverAnsweringRelay();
+    try {
+      const sentry = createSentryReporter({ dsn: DSN, relayUrl: relay.url, release: RELEASE, post: fetch, relayTimeoutMs: 100 });
+      await withServer({ sentry }, async ({ base }) => {
+        const started = Date.now();
+        expect((await postEnvelope(base, envelopeFor(DSN))).status).toBe(502);
+        expect(Date.now() - started).toBeLessThan(5000);
+      });
+    } finally {
+      await relay.close();
+    }
   });
 
   it('POST /api/sentry has its own rate limit bucket', async () => {
