@@ -329,3 +329,26 @@ describe('stats', () => {
     });
   });
 });
+
+describe('admin page routes', () => {
+  it('GET and HEAD serve the admin page at /admin and /admin/', async () => {
+    await withServer({}, async ({ base }) => {
+      for (const path of ['/admin', '/admin/']) {
+        const get = await fetch(base + path);
+        expect(get.status).toBe(200);
+        expect(get.headers.get('cache-control')).toBe('no-cache');
+        expect(await get.text()).toContain('<h1>admin</h1>');
+        const head = await fetch(base + path, { method: 'HEAD' });
+        expect(head.status).toBe(200);
+        expect(head.headers.get('content-type')).toContain('text/html');
+        expect(await head.text()).toBe('');
+      }
+    });
+  });
+
+  it('/admin.html is not served', async () => {
+    await withServer({}, async ({ base }) => {
+      expect((await fetch(`${base}/admin.html`)).status).toBe(404);
+    });
+  });
+});

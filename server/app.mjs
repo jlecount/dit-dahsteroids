@@ -441,15 +441,15 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   /** GET /admin and /admin/api/*, and POST /admin/* handlers. Every admin POST must carry X-Admin-Request: 1, which a cross-site form cannot send. */
   async function admin(req, res, url) {
     if (req.method === 'POST' && req.headers['x-admin-request'] !== '1') return json(res, 400, { error: 'missing X-Admin-Request' });
-    if (req.method === 'GET' && url.pathname === '/admin') return serveAdminPage(res);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/admin' || url.pathname === '/admin/')) return serveAdminPage(req, res);
     if (req.method === 'GET' && url.pathname === '/admin/api/stats') return json(res, 200, adminStatsResponse());
     if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
     return json(res, 404, { error: 'not found' });
   }
 
-  async function serveAdminPage(res) {
+  async function serveAdminPage(req, res) {
     const body = await readFile(join(distDir, 'admin.html'));
-    return send(res, 200, body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+    return send(res, 200, req.method === 'HEAD' ? undefined : body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
   }
 
   const adminStatsResponse = () => ({
@@ -481,11 +481,14 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     return json(res, 200, { ok: true });
   }
 
+  /** Paths under the admin router. /admin.html is included so that it answers 404 rather than falling through to static files. */
+  const isAdminRoute = (path) => path === '/admin' || path.startsWith('/admin/') || path === '/admin.html';
+
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const path = url.pathname;
     const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, games: db.prepare('SELECT COUNT(*) n FROM games').get().n, maintenance: maintenance.isUp() }))
-      : path === '/admin' || path.startsWith('/admin/') ? admin(req, res, url)
+      : isAdminRoute(path) ? admin(req, res, url)
       : path.startsWith('/api/') ? api(req, res, path)
       : serveStatic(req, res, path);
     run.catch((e) => {
