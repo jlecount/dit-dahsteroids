@@ -70,7 +70,7 @@ services:
 networks:
   backend:
     internal: true   # no route out; only app, cloudflared and relay are on it
-  egress: {}         # ordinary bridge so cloudflared can reach Cloudflare
+  egress: {}         # bridge so cloudflared can reach Cloudflare and relay can reach Sentry
 
 volumes:
   scores:
