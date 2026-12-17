@@ -249,6 +249,20 @@ describe('stats', () => {
     });
   });
 
+  it('playingNow and the maintenance check count the same active games', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 60_000 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 80_000 });
+      const stats = await getStats(base);
+      const res = await postMaint(base, '?only_if_idle=true');
+      expect(stats.playingNow).toBe(2);
+      expect(res.status).toBe(424);
+      expect(await res.json()).toEqual({ active: 2 });
+    });
+  });
+
   it('counts unique IPs per day and by country', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();

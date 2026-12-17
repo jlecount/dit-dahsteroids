@@ -7,7 +7,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
-import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS, ACTIVE_WITHIN_MS } from './maintenance.mjs';
+import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
 import { adminStats } from './adminStats.mjs';
 import { envelopeDsn } from './sentry.mjs';
 
@@ -453,7 +453,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   }
 
   const adminStatsResponse = () => ({
-    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, activeWithinMs: ACTIVE_WITHIN_MS }),
+    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS }),
     maintenance: { up: maintenance.isUp(), since: maintenance.since() },
     sentryIssuesUrl,
   });

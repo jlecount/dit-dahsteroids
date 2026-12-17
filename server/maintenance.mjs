@@ -6,6 +6,12 @@
 export const ACTIVE_WITHIN_MS = 75_000;
 export const MAINTENANCE_RETRY_AFTER_SECONDS = 60;
 
+/** Number of playing games with a chunk within ACTIVE_WITHIN_MS of `now`. Used by the maintenance check and the admin stats. */
+export function countActiveGames(db, now) {
+  return db.prepare(`SELECT COUNT(*) AS n FROM games
+    WHERE state = 'playing' AND last_chunk_at >= ?`).get(now - ACTIVE_WITHIN_MS).n;
+}
+
 export const MAINTENANCE_PAGE_HTML = `<!doctype html>
 <html lang="en">
 <head>
@@ -36,8 +42,6 @@ export function createMaintenance(db) {
   const readSince = db.prepare('SELECT since FROM maintenance WHERE id = 1');
   const insertSince = db.prepare('INSERT OR IGNORE INTO maintenance (id, since) VALUES (1, ?)');
   const deleteFlag = db.prepare('DELETE FROM maintenance WHERE id = 1');
-  const countActive = db.prepare(`SELECT COUNT(*) AS n FROM games
-    WHERE state = 'playing' AND last_chunk_at >= ?`);
 
   return {
     /** True while the page is up. */
@@ -49,6 +53,6 @@ export function createMaintenance(db) {
     /** Takes the page down. Does nothing when it is already down. */
     dismiss: () => { deleteFlag.run(); },
     /** Number of playing games with a chunk within ACTIVE_WITHIN_MS of `now`. */
-    activeGameCount: (now) => countActive.get(now - ACTIVE_WITHIN_MS).n,
+    activeGameCount: (now) => countActiveGames(db, now),
   };
 }

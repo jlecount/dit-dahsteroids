@@ -1,6 +1,7 @@
 // Read-only statistics over the games table for the /admin page.
 // Owns the definitions of started, finished, quit, abandoned, playing-now, unique IPs, countries and settings
 // as written in the build spec (section 5). Does not write to the database.
+import { countActiveGames } from './maintenance.mjs';
 
 const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 30;
@@ -20,17 +21,16 @@ function series(days, rowsByDay, field) {
 /**
  * Statistics for the admin page at server time `now`.
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ now: number, abandonedAfterMs: number, activeWithinMs: number }} times
+ * @param {{ now: number, abandonedAfterMs: number }} times
  */
-export function adminStats(db, { now, abandonedAfterMs, activeWithinMs }) {
+export function adminStats(db, { now, abandonedAfterMs }) {
   const days = utcDays(now);
   const windowStart = Date.parse(`${days[0]}T00:00:00Z`);
   const windowEnd = windowStart + WINDOW_DAYS * DAY_MS;
   const inWindow = [windowStart, windowEnd];
   const dayOf = "strftime('%Y-%m-%d', played_at / 1000, 'unixepoch')";
 
-  const playingNow = db.prepare(`SELECT COUNT(*) AS n FROM games
-    WHERE state = 'playing' AND last_chunk_at >= ?`).get(now - activeWithinMs).n;
+  const playingNow = countActiveGames(db, now);
 
   const perDay = db.prepare(`SELECT ${dayOf} AS day,
       COUNT(*) AS started,
