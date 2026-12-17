@@ -120,18 +120,18 @@ function barRect(x: number, y: number, width: number, height: number, colorVar: 
 }
 
 /**
- * Stacked bars: one column per day, one segment per series in order from the bottom, scaled to
- * niceAxisMax of the largest day total. Each non-zero segment is a rect with a title "<label> <day>: <value>".
+ * Stacked bars: one column per bucket, one segment per series in order from the bottom, scaled to
+ * niceAxisMax of the largest bucket total. Each non-zero segment is a rect with a title "<label> <bucket label>: <value>".
  * `name` is the chart's accessible name.
  */
-export function stackedBarsSvg(days: string[], series: ChartSeries[], name: string): string {
-  const slot = days.length === 0 ? VIEW_WIDTH : VIEW_WIDTH / days.length;
+export function stackedBarsSvg(labels: string[], series: ChartSeries[], name: string): string {
+  const slot = labels.length === 0 ? VIEW_WIDTH : VIEW_WIDTH / labels.length;
   const barWidth = slot * (1 - GAP_RATIO);
-  const axisMax = niceAxisMax(Math.max(0, ...bucketTotals(days.length, series)));
+  const axisMax = niceAxisMax(Math.max(0, ...bucketTotals(labels.length, series)));
   const scale = axisMax > 0 ? VIEW_HEIGHT / axisMax : 0;
 
   const rects: string[] = [];
-  days.forEach((day, i) => {
+  labels.forEach((label, i) => {
     const x = i * slot + (slot - barWidth) / 2;
     let stackTop = VIEW_HEIGHT;
     for (const s of series) {
@@ -139,10 +139,10 @@ export function stackedBarsSvg(days: string[], series: ChartSeries[], name: stri
       if (value === 0) continue;
       const height = value * scale;
       stackTop -= height;
-      rects.push(barRect(x, stackTop, barWidth, height, s.colorVar, `${s.label} ${day}: ${value}`));
+      rects.push(barRect(x, stackTop, barWidth, height, s.colorVar, `${s.label} ${label}: ${value}`));
     }
   });
-  return `${svgOpen(name)}${chartFrame(days.length)}${rects.join('')}</svg>`;
+  return `${svgOpen(name)}${chartFrame(labels.length)}${rects.join('')}</svg>`;
 }
 
 /**

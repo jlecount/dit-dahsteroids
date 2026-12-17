@@ -33,7 +33,7 @@ describe('stackedBarsSvg', () => {
     expect(svg).toMatch(/^<svg/);
   });
 
-  it('escapes series labels and days in titles', () => {
+  it('escapes series labels and bucket labels in titles', () => {
     const svg = stackedBarsSvg(['<d>'], [{ label: '<x>', values: [1], colorVar: 'a' }], 'Games');
     expect(svg).toContain('<title>&lt;x&gt; &lt;d&gt;: 1</title>');
     expect(svg).not.toContain('<x>');

@@ -309,7 +309,7 @@ describe('stats', () => {
     });
   });
 
-  it('counts started, finished, quit and abandoned per day', async () => {
+  it('counts started, finished, quit and abandoned per bucket', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();
       seedGame(dbPath, { state: 'finished', playedAt: now });
@@ -351,7 +351,7 @@ describe('stats', () => {
     });
   });
 
-  it('counts unique IPs per day and by country', async () => {
+  it('counts unique IPs per bucket and by country', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();
       seedGame(dbPath, { state: 'finished', playedAt: now, ip: 'a', country: 'DE' });
