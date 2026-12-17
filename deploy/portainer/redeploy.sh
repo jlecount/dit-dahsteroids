@@ -32,7 +32,7 @@ base="${PORTAINER_URL%/}/api"
 site="${SITE_URL%/}"
 curl_opts=(--silent --show-error --fail-with-body -H "X-API-Key: ${PORTAINER_API_KEY}")
 [[ "${PORTAINER_INSECURE:-}" == "1" ]] && curl_opts+=(--insecure)
-site_opts=(--silent --show-error -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}"
+site_opts=(--silent --show-error --max-time 20 -H "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}"
   -H "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}" -H "X-Admin-Request: 1")
 maintenance_up=0
 
@@ -104,7 +104,7 @@ wait_for_idle_and_put_up_maintenance() {
         active=$(jq -r '.active' <<<"$body") || fail "unexpected 424 body: $body"
         echo "waiting: $active game(s) active"
         ;;
-      404)
+      404|405)
         fail "server has no maintenance page yet; rerun with SKIP_MAINTENANCE=1"
         ;;
       *)

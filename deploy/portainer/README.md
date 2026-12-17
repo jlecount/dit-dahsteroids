@@ -77,7 +77,7 @@ maintenance page dismissed
 
 If step 4 or 5 fails, the maintenance page stays up and the script prints the dismiss command with the variable names unexpanded. Run that command, after setting the variables, to take the page down. Check `curl $SITE_URL/healthz`: `"maintenance":true` means the page is up.
 
-If step 3 gets 404, the server has no maintenance page. Rerun with `SKIP_MAINTENANCE=1`.
+If step 3 gets 404 or 405, the server has no maintenance page. Rerun with `SKIP_MAINTENANCE=1`.
 
 ## Troubleshooting
 
