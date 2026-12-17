@@ -7,7 +7,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
-import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
+import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS, ACTIVE_WITHIN_MS } from './maintenance.mjs';
+import { adminStats } from './adminStats.mjs';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
@@ -400,12 +401,26 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     }
   }
 
-  /** POST /admin/* handlers. Every admin POST must carry X-Admin-Request: 1, which a cross-site form cannot send. */
+  /** GET /admin and /admin/api/*, and POST /admin/* handlers. Every admin POST must carry X-Admin-Request: 1, which a cross-site form cannot send. */
   async function admin(req, res, url) {
     if (req.method === 'POST' && req.headers['x-admin-request'] !== '1') return json(res, 400, { error: 'missing X-Admin-Request' });
+    if (req.method === 'GET' && url.pathname === '/admin') return serveAdminPage(res);
+    if (req.method === 'GET' && url.pathname === '/admin/api/stats') return json(res, 200, adminStatsResponse());
     if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
     return json(res, 404, { error: 'not found' });
   }
+
+  async function serveAdminPage(res) {
+    const body = await readFile(join(distDir, 'admin.html'));
+    return send(res, 200, body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+  }
+
+  // Sentry is wired in a later change; until then the admin page has no issues link.
+  const adminStatsResponse = () => ({
+    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, activeWithinMs: ACTIVE_WITHIN_MS }),
+    maintenance: { up: maintenance.isUp(), since: maintenance.since() },
+    sentryIssuesUrl: null,
+  });
 
   const MAINTENANCE_PARAMS = ['only_if_idle', 'dismiss'];
   /** Rules from spec section 3: only the value 'true' is accepted, each parameter at most once, and never both. */

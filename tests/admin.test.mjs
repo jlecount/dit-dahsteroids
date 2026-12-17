@@ -199,3 +199,104 @@ describe('maintenance', () => {
     }
   });
 });
+
+describe('stats', () => {
+  const DAY = 86_400_000;
+  const sqlValue = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
+  // Inserts one games row. Only the columns given are set; every other column takes its default.
+  const seedGame = (dbPath, row) => {
+    const cols = { game_id: randomUUID(), received_at: row.playedAt, client_played_at: row.playedAt, ...toColumns(row) };
+    execSql(dbPath, `INSERT INTO games (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).map(sqlValue).join(', ')})`);
+  };
+  const toColumns = ({ state, playedAt, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm }) => ({
+    state, played_at: playedAt, last_chunk_at: lastChunkAt ?? null, ip: ip ?? null, country: country ?? null,
+    mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null, hints: hints ?? null, wpm: wpm ?? null,
+  });
+  const getStats = async (base) => (await fetch(`${base}/admin/api/stats`)).json();
+  const today = () => new Date().toISOString().slice(0, 10);
+  const zeros = (n = 30) => new Array(n).fill(0);
+
+  it('returns 30 zero-filled UTC days on an empty database', async () => {
+    await withServer({}, async ({ base }) => {
+      const stats = await getStats(base);
+      expect(stats.days).toHaveLength(30);
+      expect(stats.days.at(-1)).toBe(today());
+      expect(stats.days[0] < stats.days[1]).toBe(true);
+      expect(stats.playingNow).toBe(0);
+      expect(stats.gamesPerDay).toEqual({ started: zeros(), finished: zeros(), quit: zeros(), abandoned: zeros() });
+      expect(stats.uniqueIpsPerDay).toEqual(zeros());
+      expect(stats.countries).toEqual([]);
+      expect(stats.settings.wpm).toEqual([]);
+    });
+  });
+
+  it('counts started, finished, quit and abandoned per day', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      seedGame(dbPath, { state: 'finished', playedAt: now });
+      seedGame(dbPath, { state: 'quit', playedAt: now });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 11 * 60_000 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now });
+      seedGame(dbPath, { state: 'finished', playedAt: now - 31 * DAY });
+      const stats = await getStats(base);
+      const last = 29;
+      expect(stats.gamesPerDay.started[last]).toBe(4);
+      expect(stats.gamesPerDay.finished[last]).toBe(1);
+      expect(stats.gamesPerDay.quit[last]).toBe(1);
+      expect(stats.gamesPerDay.abandoned[last]).toBe(1);
+      expect(stats.playingNow).toBe(1);
+      expect(stats.gamesPerDay.started.reduce((a, b) => a + b, 0)).toBe(4);
+    });
+  });
+
+  it('counts unique IPs per day and by country', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      seedGame(dbPath, { state: 'finished', playedAt: now, ip: 'a', country: 'DE' });
+      seedGame(dbPath, { state: 'finished', playedAt: now, ip: 'a', country: 'DE' });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, ip: 'b', country: null });
+      const stats = await getStats(base);
+      expect(stats.uniqueIpsPerDay[29]).toBe(2);
+      expect(stats.countries).toEqual([{ country: 'DE', uniqueIps: 1 }, { country: 'unknown', uniqueIps: 1 }]);
+    });
+  });
+
+  it('counts settings over finished and quit games only', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      seedGame(dbPath, { state: 'finished', playedAt: now, mode: 'receive', difficulty: 'medium', progressive: 1, hints: 2, wpm: 22 });
+      seedGame(dbPath, { state: 'quit', playedAt: now, mode: 'send', difficulty: null, progressive: 0, hints: 0, wpm: 18 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, mode: 'receive' });
+      const { settings } = await getStats(base);
+      expect(settings.mode).toEqual({ receive: 1, send: 1 });
+      expect(settings.difficulty).toEqual({ medium: 1, unknown: 1 });
+      expect(settings.progressive).toEqual({ on: 1, off: 1, unknown: 0 });
+      expect(settings.hints).toEqual({ used: 1, none: 1 });
+      expect(settings.wpm).toEqual([{ from: 15, count: 1 }, { from: 20, count: 1 }]);
+    });
+  });
+
+  it('GET /admin/api/stats includes maintenance state', async () => {
+    await withServer({}, async ({ base }) => {
+      expect((await getStats(base)).maintenance).toEqual({ up: false, since: null });
+      await postMaint(base, '');
+      const { maintenance, sentryIssuesUrl } = await getStats(base);
+      expect(maintenance.up).toBe(true);
+      expect(typeof maintenance.since).toBe('number');
+      expect(sentryIssuesUrl).toBeNull();
+    });
+  });
+
+  it('GET /admin serves admin.html, also while maintenance is up', async () => {
+    await withServer({}, async ({ base }) => {
+      const before = await fetch(`${base}/admin`);
+      expect(before.status).toBe(200);
+      expect(before.headers.get('cache-control')).toBe('no-cache');
+      expect(await before.text()).toContain('<h1>admin</h1>');
+      await postMaint(base, '');
+      const during = await fetch(`${base}/admin`);
+      expect(during.status).toBe(200);
+      expect(await during.text()).toContain('<h1>admin</h1>');
+    });
+  });
+});
