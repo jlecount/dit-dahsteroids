@@ -14,6 +14,7 @@ interface AdminStats {
     progressive: { on: number; off: number; unknown: number };
     hints: { used: number; none: number };
     wpm: { from: number; count: number }[];
+    wpmBucketWidth: number;
   };
 }
 
@@ -23,7 +24,6 @@ interface AdminStatsResponse extends AdminStats {
 }
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
-const WPM_BUCKET_WIDTH = 5;
 
 function requiredElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -89,11 +89,11 @@ function renderDayRange(days: string[]): void {
 }
 
 /** "10–35 WPM, 5 per bar" for the buckets shown, or '' when there are none. */
-function wpmRangeText(buckets: { from: number }[]): string {
+function wpmRangeText(buckets: { from: number }[], bucketWidth: number): string {
   if (buckets.length === 0) return '';
   const lowest = buckets[0].from;
-  const highest = buckets[buckets.length - 1].from + WPM_BUCKET_WIDTH;
-  return `${lowest}–${highest} WPM, ${WPM_BUCKET_WIDTH} per bar`;
+  const highest = buckets[buckets.length - 1].from + bucketWidth;
+  return `${lowest}–${highest} WPM, ${bucketWidth} per bar`;
 }
 
 function renderCharts(stats: AdminStats): void {
@@ -110,14 +110,16 @@ function renderCharts(stats: AdminStats): void {
   requiredElement<HTMLDivElement>('ips-chart').innerHTML = barsSvg(
     days, uniqueIpsPerDay, 'ips', 'Unique IPs per day',
   );
-  const wpmBuckets = zeroFilledBuckets(settings.wpm, WPM_BUCKET_WIDTH);
+  const wpmBucketWidth = settings.wpmBucketWidth;
+  if (!Number.isInteger(wpmBucketWidth) || wpmBucketWidth < 1) throw new Error('stats response has no wpmBucketWidth');
+  const wpmBuckets = zeroFilledBuckets(settings.wpm, wpmBucketWidth);
   requiredElement<HTMLDivElement>('settings-wpm-chart').innerHTML = barsSvg(
-    wpmBuckets.map((bucket) => `${bucket.from}–${bucket.from + WPM_BUCKET_WIDTH} WPM`),
+    wpmBuckets.map((bucket) => `${bucket.from}–${bucket.from + wpmBucketWidth} WPM`),
     wpmBuckets.map((bucket) => bucket.count),
     'wpm',
     'Finished and quit games by CW speed',
   );
-  requiredElement<HTMLParagraphElement>('settings-wpm-range').textContent = wpmRangeText(wpmBuckets);
+  requiredElement<HTMLParagraphElement>('settings-wpm-range').textContent = wpmRangeText(wpmBuckets, wpmBucketWidth);
   renderOutcomeLegend();
 }
 

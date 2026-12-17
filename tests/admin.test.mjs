@@ -263,6 +263,15 @@ describe('stats', () => {
     });
   });
 
+  it('reports the WPM bucket width the histogram is built from', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      seedGame(dbPath, { state: 'finished', playedAt: Date.now(), wpm: 23.4 });
+      const stats = await getStats(base);
+      expect(stats.settings.wpm).toEqual([{ from: 20, count: 1 }]);
+      expect(stats.settings.wpmBucketWidth).toBe(5);
+    });
+  });
+
   it('counts unique IPs per day and by country', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();

@@ -81,6 +81,7 @@ export function adminStats(db, { now, abandonedAfterMs }) {
       progressive: { on: progressive.on, off: progressive.off, unknown: progressive.unknown },
       hints: { used: hints.used, none: hints.none },
       wpm,
+      wpmBucketWidth: WPM_BUCKET,
     },
   };
 }
