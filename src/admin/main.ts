@@ -1,27 +1,8 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
-import { barsSvg, dayTicks, dayTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from './charts';
-
-interface AdminStats {
-  days: string[];
-  playingNow: number;
-  gamesPerDay: { started: number[]; finished: number[]; quit: number[]; abandoned: number[] };
-  uniqueIpsPerDay: number[];
-  countries: { country: string; uniqueIps: number }[];
-  settings: {
-    mode: Record<string, number>;
-    difficulty: Record<string, number>;
-    progressive: { on: number; off: number; unknown: number };
-    hints: { used: number; none: number };
-    wpm: { from: number; count: number }[];
-    wpmBucketWidth: number;
-  };
-}
-
-interface AdminStatsResponse extends AdminStats {
-  maintenance: { up: boolean; since: number | null };
-  sentryIssuesUrl: string | null;
-}
+import { barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from './charts';
+import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
+import type { AdminStatsResponse, StatsBucket, StatsRange } from './statsTypes';
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
 
@@ -39,6 +20,11 @@ const maintenanceSince = requiredElement<HTMLElement>('maintenance-since');
 const putUpButton = requiredElement<HTMLButtonElement>('put-up');
 const dismissButton = requiredElement<HTMLButtonElement>('dismiss');
 const sentryLink = requiredElement<HTMLAnchorElement>('sentry-link');
+const rangeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.range-picker button'));
+
+/** The range key the page shows, as typed by the URL or the picker. The server validates it and answers 400 when unknown. */
+let currentRange: string = rangeFromSearch(location.search);
+let latestStatsRequest = 0;
 
 function setStatus(message: string): void {
   statusLine.textContent = message;
@@ -120,17 +106,19 @@ function renderOutcomeLegend(): void {
   );
 }
 
-function renderDayRange(days: string[]): void {
-  const text = days.length === 0 ? '' : `${days[0]} → ${days[days.length - 1]} UTC`;
-  requiredElement<HTMLSpanElement>('games-range').textContent = text;
-  requiredElement<HTMLSpanElement>('ips-range').textContent = text;
-}
-
 /**
  * Fills a .plot container with a title, y-axis labels for 0, half and the top of the axis, the chart SVG,
- * and day ticks under it. `largest` is the largest value the SVG scales to; the axis top is niceAxisMax of it.
+ * and bucket ticks under it. `largest` is the largest value the SVG scales to; the axis top is niceAxisMax of it.
  */
-function renderDayPlot(container: HTMLElement, title: string, swatch: string, svg: string, largest: number, days: string[]): void {
+function renderBucketPlot(
+  container: HTMLElement,
+  title: string,
+  swatch: string,
+  svg: string,
+  largest: number,
+  range: StatsRange,
+  buckets: StatsBucket[],
+): void {
   const axisMax = niceAxisMax(largest);
 
   const heading = document.createElement('div');
@@ -161,9 +149,9 @@ function renderDayPlot(container: HTMLElement, title: string, swatch: string, sv
   const xAxis = document.createElement('div');
   xAxis.className = 'plot-x';
   xAxis.setAttribute('aria-hidden', 'true');
-  xAxis.append(...dayTicks(days).map((tick) => {
+  xAxis.append(...bucketTicks(range, buckets).map((tick) => {
     const label = document.createElement('span');
-    label.style.left = `${((tick.index + 0.5) / days.length) * 100}%`;
+    label.style.left = `${((tick.index + 0.5) / buckets.length) * 100}%`;
     label.textContent = tick.label;
     return label;
   }));
@@ -182,50 +170,63 @@ function wpmRangeText(buckets: { from: number }[], bucketWidth: number): string 
   return `${lowest}–${highest} WPM, ${bucketWidth} per row`;
 }
 
-function renderCharts(stats: AdminStats): void {
-  const { days, gamesPerDay, uniqueIpsPerDay } = stats;
-  renderDayRange(days);
-  renderDayPlot(
+function renderCharts(stats: AdminStatsResponse): void {
+  const { range, bucket, buckets, gamesPerBucket, uniqueIpsPerBucket } = stats;
+  const unit = bucketUnitText(bucket);
+  const labels = buckets.map((entry) => entry.label);
+  const windowText = rangeWindowText(range, buckets, Date.now());
+
+  requiredElement('games-heading').textContent = `Games / ${unit}`;
+  requiredElement('ips-heading').textContent = `Unique IPs / ${unit}`;
+  requiredElement('games-range').textContent = windowText;
+  requiredElement('ips-range').textContent = windowText;
+
+  renderBucketPlot(
     requiredElement('games-started-chart'), 'Started', 'var(--started)',
-    barsSvg(days, gamesPerDay.started, 'started', 'Games started per day'),
-    Math.max(0, ...gamesPerDay.started), days,
+    barsSvg(labels, gamesPerBucket.started, 'started', `Games started per ${unit}`),
+    Math.max(0, ...gamesPerBucket.started), range, buckets,
   );
   const outcomes = [
-    { label: 'finished', values: gamesPerDay.finished, colorVar: 'finished' },
-    { label: 'quit', values: gamesPerDay.quit, colorVar: 'quit' },
-    { label: 'abandoned', values: gamesPerDay.abandoned, colorVar: 'abandoned' },
+    { label: 'finished', values: gamesPerBucket.finished, colorVar: 'finished' },
+    { label: 'quit', values: gamesPerBucket.quit, colorVar: 'quit' },
+    { label: 'abandoned', values: gamesPerBucket.abandoned, colorVar: 'abandoned' },
   ];
-  renderDayPlot(
+  renderBucketPlot(
     requiredElement('games-outcome-chart'), 'Finished · quit · abandoned', 'var(--finished)',
-    stackedBarsSvg(days, outcomes, 'Games finished, quit and abandoned per day'),
-    Math.max(0, ...dayTotals(days, outcomes)), days,
+    stackedBarsSvg(labels, outcomes, `Games finished, quit and abandoned per ${unit}`),
+    Math.max(0, ...bucketTotals(labels.length, outcomes)), range, buckets,
   );
-  renderDayPlot(
+  renderBucketPlot(
     requiredElement('ips-chart'), 'Unique IPs', 'var(--ips)',
-    barsSvg(days, uniqueIpsPerDay, 'ips', 'Unique IPs per day'),
-    Math.max(0, ...uniqueIpsPerDay), days,
+    barsSvg(labels, uniqueIpsPerBucket, 'ips', `Unique IPs per ${unit}`),
+    Math.max(0, ...uniqueIpsPerBucket), range, buckets,
   );
   renderOutcomeLegend();
 }
 
-function renderKpis(stats: AdminStats): void {
-  const { gamesPerDay, uniqueIpsPerDay } = stats;
-  const started = sum(gamesPerDay.started);
-  const finished = sum(gamesPerDay.finished);
+function renderKpis(stats: AdminStatsResponse): void {
+  const { range, bucket, gamesPerBucket, uniqueIpsPerBucket, today, players } = stats;
+  const started = sum(gamesPerBucket.started);
+  const finished = sum(gamesPerBucket.finished);
+  requiredElement('kpi-started-label').textContent = `Started · ${range}`;
   requiredElement('kpi-started').textContent = String(started);
-  requiredElement('kpi-started-today').textContent = `${gamesPerDay.started.at(-1) ?? 0} today`;
+  requiredElement('kpi-started-today').textContent = `${today.started} today`;
+  requiredElement('kpi-finished-label').textContent = `Finished · ${range}`;
   requiredElement('kpi-finished').textContent = String(finished);
   requiredElement('kpi-finished-share').textContent = `${percent(finished, started)} of started`;
-  requiredElement('kpi-ips-today').textContent = String(uniqueIpsPerDay.at(-1) ?? 0);
-  requiredElement('kpi-ips-peak').textContent = `peak ${Math.max(0, ...uniqueIpsPerDay)} / day`;
+  requiredElement('kpi-ips-today').textContent = String(today.uniqueIps);
+  requiredElement('kpi-ips-peak').textContent = `peak ${Math.max(0, ...uniqueIpsPerBucket)} / ${bucketUnitText(bucket)}`;
+  requiredElement('kpi-players-label').textContent = `Players · ${range}`;
+  requiredElement('kpi-players').textContent = String(players.length);
+  requiredElement('kpi-players-new').textContent = `${players.filter((player) => player.isNew).length} new`;
 }
 
-function renderCountries(countries: AdminStats['countries']): void {
+function renderCountries(countries: AdminStatsResponse['countries']): void {
   const list = requiredElement<HTMLUListElement>('countries');
   meterRows(list, countries.map((entry): [string, number] => [entry.country, entry.uniqueIps]));
 }
 
-function renderSettings(settings: AdminStats['settings']): void {
+function renderSettings(settings: AdminStatsResponse['settings']): void {
   meterRows(requiredElement('settings-mode'), Object.entries(settings.mode));
   meterRows(requiredElement('settings-difficulty'), Object.entries(settings.difficulty));
   meterRows(requiredElement('settings-progressive'), [
@@ -271,18 +272,48 @@ function render(stats: AdminStatsResponse): void {
   renderSentryLink(stats.sentryIssuesUrl);
   renderKpis(stats);
   renderCharts(stats);
+  requiredElement('countries-note').textContent = `unique IPs, ${stats.range}`;
   renderCountries(stats.countries);
+  requiredElement('settings-note').textContent = `finished and quit games, ${stats.range}`;
   renderSettings(stats.settings);
   requiredElement('loaded-at').textContent = `loaded ${utcMinute(Date.now())}`;
 }
 
 async function loadStats(): Promise<void> {
-  const response = await fetch('/admin/api/stats', { cache: 'no-store' });
+  const request = ++latestStatsRequest;
+  const response = await fetch(`/admin/api/stats?range=${encodeURIComponent(currentRange)}`, { cache: 'no-store' });
+  if (request !== latestStatsRequest) return;
   if (!response.ok) {
     setStatus(`Could not load stats: HTTP ${response.status}`);
     return;
   }
-  render((await response.json()) as AdminStatsResponse);
+  const stats = (await response.json()) as AdminStatsResponse;
+  if (request !== latestStatsRequest) return;
+  setStatus('');
+  render(stats);
+}
+
+function reportStatsFailure(error: unknown): void {
+  setStatus(`Could not load stats: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+function rangeOfButton(button: HTMLButtonElement): string {
+  const range = button.dataset.range;
+  if (range === undefined) throw new Error('range picker button is missing data-range');
+  return range;
+}
+
+function markPressedRangeButton(): void {
+  for (const button of rangeButtons) {
+    button.setAttribute('aria-pressed', String(rangeOfButton(button) === currentRange));
+  }
+}
+
+function selectRange(range: string): void {
+  currentRange = range;
+  history.replaceState(null, '', '?range=' + currentRange);
+  markPressedRangeButton();
+  loadStats().catch(reportStatsFailure);
 }
 
 async function postMaintenance(url: string): Promise<void> {
@@ -307,9 +338,11 @@ function setPending(pending: boolean): void {
   dismissButton.disabled = pending;
 }
 
+for (const button of rangeButtons) {
+  button.addEventListener('click', () => selectRange(rangeOfButton(button)));
+}
 putUpButton.addEventListener('click', () => void postMaintenance('/admin/maintenance_page'));
 dismissButton.addEventListener('click', () => void postMaintenance('/admin/maintenance_page?dismiss=true'));
 
-loadStats().catch((error: unknown) => {
-  setStatus(`Could not load stats: ${error instanceof Error ? error.message : String(error)}`);
-});
+markPressedRangeButton();
+loadStats().catch(reportStatsFailure);
