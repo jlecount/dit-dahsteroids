@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barsSvg, stackedBarsSvg, zeroFilledBuckets } from '../src/admin/charts';
+import { barsSvg, dayTicks, dayTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from '../src/admin/charts';
 
 const countRects = (svg: string) => (svg.match(/<rect /g) ?? []).length;
 
@@ -72,5 +72,59 @@ describe('zeroFilledBuckets', () => {
 
   it('keeps a single bucket as it is', () => {
     expect(zeroFilledBuckets([{ from: 40, count: 7 }], 5)).toEqual([{ from: 40, count: 7 }]);
+  });
+});
+
+describe('niceAxisMax', () => {
+  it('is 0 when there is no data', () => {
+    expect(niceAxisMax(0)).toBe(0);
+  });
+
+  it('rounds up to 1, 2 or 5 times a power of ten', () => {
+    expect([1, 2, 3, 6, 11, 20, 21, 480].map(niceAxisMax)).toEqual([1, 2, 5, 10, 20, 20, 50, 500]);
+  });
+});
+
+describe('dayTotals', () => {
+  it('sums the series for each day', () => {
+    expect(dayTotals(['a', 'b'], [
+      { label: 'x', values: [1, 0], colorVar: 'x' },
+      { label: 'y', values: [2, 3], colorVar: 'y' },
+    ])).toEqual([3, 3]);
+  });
+});
+
+describe('dayTicks', () => {
+  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 10, 17 + i)).toISOString().slice(0, 10));
+
+  it('marks every seventh day counting back from the last', () => {
+    expect(dayTicks(days).map((tick) => tick.index)).toEqual([1, 8, 15, 22, 29]);
+  });
+
+  it('labels a tick with the UTC month and day', () => {
+    expect(dayTicks(days).at(-1)).toEqual({ index: 29, label: 'Dec 16' });
+  });
+
+  it('returns no ticks for no days', () => {
+    expect(dayTicks([])).toEqual([]);
+  });
+});
+
+describe('chart scale and timeline', () => {
+  it('scales bars to the rounded axis maximum', () => {
+    // max 3 rounds to an axis of 5, so a 3 is 3/5 of the 120-unit view height.
+    expect(barsSvg(['a', 'b'], [3, 0], 'ips', 'IPs')).toContain('height="72.00"');
+  });
+
+  it('marks a baseline slot for every label, including zero values', () => {
+    const svg = barsSvg(['a', 'b', 'c'], [0, 0, 1], 'ips', 'IPs');
+    const slots = svg.match(/<path class="chart-slots" d="([^"]*)"/);
+    expect(slots).not.toBeNull();
+    expect((slots![1].match(/M/g) ?? []).length).toBe(3);
+  });
+
+  it('draws gridlines on an empty stacked chart', () => {
+    const svg = stackedBarsSvg(['a'], [{ label: 'x', values: [0], colorVar: 'x' }], 'Games');
+    expect(svg).toContain('class="chart-grid"');
   });
 });

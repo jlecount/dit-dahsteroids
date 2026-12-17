@@ -3,6 +3,7 @@
 ## 1.0.0
 
 - `/admin` shows games, players, WPM and speed histograms for the last 30 UTC days, games playing now, and a link to Sentry. Serve it behind Cloudflare Access.
+- `/admin` uses the game's colors and font: summary tiles, a 30-day timeline per chart with axes and date ticks, and count rows with bars and percentages.
 - A maintenance page can be put up and dismissed from `/admin` or `POST /admin/maintenance_page`. While it is up, pages and `/api/*` return 503 with `Retry-After: 60`; games in progress queue their chunks and retry.
 - Browser and server errors go to Sentry through a Sentry Relay container. Errors and unhandled rejections only: no sessions, tracing or replay.
 - The server requires `SENTRY_DSN` (a DSN, or `off`); with a DSN it also requires `SENTRY_ISSUES_URL` (https) and `SENTRY_RELAY_URL`. It refuses to start otherwise.
