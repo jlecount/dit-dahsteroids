@@ -8,7 +8,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
-import { adminStats } from './adminStats.mjs';
+import { adminStats, STATS_RANGES } from './adminStats.mjs';
 import { envelopeDsn } from './sentry.mjs';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
@@ -438,7 +438,12 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     if (isPageRead && url.pathname === '/admin') return serveAdminPage(req, res);
     // The page's asset URLs are relative (vite base './'): at /admin/ they would resolve under /admin/assets/.
     if (isPageRead && url.pathname === '/admin/') return send(res, 301, undefined, { Location: '/admin' });
-    if (req.method === 'GET' && url.pathname === '/admin/api/stats') return json(res, 200, adminStatsResponse());
+    if (req.method === 'GET' && url.pathname === '/admin/api/stats') {
+      const ranges = url.searchParams.getAll('range');
+      const range = ranges.length === 0 ? '7d' : ranges[0];
+      if (ranges.length > 1 || !Object.hasOwn(STATS_RANGES, range)) return json(res, 400, { error: 'bad range' });
+      return json(res, 200, adminStatsResponse(range));
+    }
     if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
     return json(res, 404, { error: 'not found' });
   }
@@ -448,8 +453,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     return send(res, 200, req.method === 'HEAD' ? undefined : body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
   }
 
-  const adminStatsResponse = () => ({
-    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS }),
+  const adminStatsResponse = (range) => ({
+    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, range }),
     maintenance: { up: maintenance.isUp(), since: maintenance.since() },
     sentryIssuesUrl,
   });

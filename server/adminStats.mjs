@@ -1,46 +1,70 @@
 // Read-only statistics over the games table for the /admin page.
 // Owns the definitions of started, finished, quit, abandoned, playing-now, unique IPs, countries and settings
-// as written in the build spec (section 5). Does not write to the database.
+// as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
+// Does not write to the database.
 import { countActiveGames } from './maintenance.mjs';
 
 const DAY_MS = 86_400_000;
-const WINDOW_DAYS = 30;
+const HOUR_MS = 3_600_000;
 const WPM_BUCKET = 5;
 
-/** The UTC dates 'YYYY-MM-DD' of the last 30 days, oldest first, ending with the UTC day of `now`. */
-function utcDays(now) {
-  const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
-  return Array.from({ length: WINDOW_DAYS }, (_, i) => new Date(todayStart - (WINDOW_DAYS - 1 - i) * DAY_MS).toISOString().slice(0, 10));
+/**
+ * Time ranges accepted by the stats API. Each range is a window of `count` buckets of `bucketMs` milliseconds,
+ * ending with the bucket that contains the request time. Buckets are aligned to the Unix epoch.
+ */
+export const STATS_RANGES = {
+  '1d': { bucket: 'hour', bucketMs: HOUR_MS, count: 24 },
+  '3d': { bucket: '3h', bucketMs: 3 * HOUR_MS, count: 24 },
+  '7d': { bucket: 'day', bucketMs: DAY_MS, count: 7 },
+  '30d': { bucket: 'day', bucketMs: DAY_MS, count: 30 },
+  '90d': { bucket: 'day', bucketMs: DAY_MS, count: 90 },
+};
+
+/** The buckets of a range at server time `now`, oldest first. Labels are UTC. */
+function rangeBuckets({ bucket, bucketMs, count }, now) {
+  const lastStart = Math.floor(now / bucketMs) * bucketMs;
+  return Array.from({ length: count }, (_, i) => {
+    const start = lastStart - (count - 1 - i) * bucketMs;
+    const iso = new Date(start).toISOString();
+    return { start, label: bucket === 'day' ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00` };
+  });
 }
 
-/** Maps each day to the value a per-day query returned for it, or 0 when the day had no rows. */
-function series(days, rowsByDay, field) {
-  return days.map((day) => rowsByDay.get(day)?.[field] ?? 0);
+/** Maps each bucket index to the value a per-bucket query returned for it, or 0 when the bucket had no rows. */
+function series(count, rowsByIndex, field) {
+  return Array.from({ length: count }, (_, i) => rowsByIndex.get(i)?.[field] ?? 0);
 }
 
 /**
- * Statistics for the admin page at server time `now`.
+ * Statistics for the admin page at server time `now`, over the window of the requested range.
+ * `today` always covers the current UTC day and does not depend on the range.
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ now: number, abandonedAfterMs: number }} times
+ * @param {{ now: number, abandonedAfterMs: number, range: string }} options
  */
-export function adminStats(db, { now, abandonedAfterMs }) {
-  const days = utcDays(now);
-  const windowStart = Date.parse(`${days[0]}T00:00:00Z`);
-  const windowEnd = windowStart + WINDOW_DAYS * DAY_MS;
+export function adminStats(db, { now, abandonedAfterMs, range }) {
+  if (!Object.hasOwn(STATS_RANGES, range)) throw new Error(`unknown range: ${range}`);
+  const spec = STATS_RANGES[range];
+  const buckets = rangeBuckets(spec, now);
+  const windowStart = buckets[0].start;
+  const windowEnd = windowStart + spec.bucketMs * spec.count;
   const inWindow = [windowStart, windowEnd];
-  const dayOf = "strftime('%Y-%m-%d', played_at / 1000, 'unixepoch')";
+
+  const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
+  const todayRow = db.prepare(`SELECT COUNT(*) AS started, COUNT(DISTINCT ip) AS uniqueIps
+    FROM games WHERE played_at >= ? AND played_at < ?`).get(todayStart, todayStart + DAY_MS);
 
   const playingNow = countActiveGames(db, now);
 
-  const perDay = db.prepare(`SELECT ${dayOf} AS day,
+  // Bound JS numbers are REAL in node:sqlite, so the division is cast: truncation is the floor for offsets at or after the window start.
+  const perBucket = db.prepare(`SELECT CAST((played_at - ?) / ? AS INTEGER) AS bucket,
       COUNT(*) AS started,
       SUM(state = 'finished') AS finished,
       SUM(state = 'quit') AS quit,
       SUM(state = 'playing' AND last_chunk_at < ?) AS abandoned,
       COUNT(DISTINCT ip) AS uniqueIps
     FROM games WHERE played_at >= ? AND played_at < ?
-    GROUP BY day`).all(now - abandonedAfterMs, ...inWindow);
-  const rowsByDay = new Map(perDay.map((row) => [row.day, row]));
+    GROUP BY bucket`).all(windowStart, spec.bucketMs, now - abandonedAfterMs, ...inWindow);
+  const rowsByIndex = new Map(perBucket.map((row) => [row.bucket, row]));
 
   const countries = db.prepare(`SELECT COALESCE(country, 'unknown') AS country, COUNT(DISTINCT ip) AS uniqueIps
     FROM games WHERE played_at >= ? AND played_at < ?
@@ -65,15 +89,18 @@ export function adminStats(db, { now, abandonedAfterMs }) {
     GROUP BY from_wpm ORDER BY from_wpm ASC`).all(...inWindow).map((row) => ({ from: row.from_wpm, count: row.count }));
 
   return {
-    days,
+    range,
+    bucket: spec.bucket,
+    buckets,
     playingNow,
-    gamesPerDay: {
-      started: series(days, rowsByDay, 'started'),
-      finished: series(days, rowsByDay, 'finished'),
-      quit: series(days, rowsByDay, 'quit'),
-      abandoned: series(days, rowsByDay, 'abandoned'),
+    gamesPerBucket: {
+      started: series(spec.count, rowsByIndex, 'started'),
+      finished: series(spec.count, rowsByIndex, 'finished'),
+      quit: series(spec.count, rowsByIndex, 'quit'),
+      abandoned: series(spec.count, rowsByIndex, 'abandoned'),
     },
-    uniqueIpsPerDay: series(days, rowsByDay, 'uniqueIps'),
+    uniqueIpsPerBucket: series(spec.count, rowsByIndex, 'uniqueIps'),
+    today: { started: todayRow.started, uniqueIps: todayRow.uniqueIps },
     countries: countries.map((row) => ({ country: row.country, uniqueIps: row.uniqueIps })),
     settings: {
       mode: countBy("COALESCE(mode, 'unknown')"),

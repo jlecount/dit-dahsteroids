@@ -218,21 +218,91 @@ describe('stats', () => {
     state, played_at: playedAt, last_chunk_at: lastChunkAt ?? null, ip: ip ?? null, country: country ?? null,
     mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null, hints: hints ?? null, wpm: wpm ?? null,
   });
-  const getStats = async (base) => (await fetch(`${base}/admin/api/stats`)).json();
+  const getStats = async (base, range) => (await fetch(`${base}/admin/api/stats${range ? `?range=${range}` : ''}`)).json();
+  const HOUR = 3_600_000;
   const today = () => new Date().toISOString().slice(0, 10);
-  const zeros = (n = 30) => new Array(n).fill(0);
+  const zeros = (n = 7) => new Array(n).fill(0);
 
-  it('returns 30 zero-filled UTC days on an empty database', async () => {
+  it('defaults to 7 zero-filled daily buckets ending today', async () => {
     await withServer({}, async ({ base }) => {
       const stats = await getStats(base);
-      expect(stats.days).toHaveLength(30);
-      expect(stats.days.at(-1)).toBe(today());
-      expect(stats.days[0] < stats.days[1]).toBe(true);
+      expect(stats.range).toBe('7d');
+      expect(stats.bucket).toBe('day');
+      expect(stats.buckets).toHaveLength(7);
+      expect(stats.buckets.at(-1).label).toBe(today());
+      expect(stats.buckets[1].start - stats.buckets[0].start).toBe(DAY);
+      expect(stats.gamesPerBucket).toEqual({ started: zeros(7), finished: zeros(7), quit: zeros(7), abandoned: zeros(7) });
+      expect(stats.uniqueIpsPerBucket).toEqual(zeros(7));
+      expect(stats.today).toEqual({ started: 0, uniqueIps: 0 });
       expect(stats.playingNow).toBe(0);
-      expect(stats.gamesPerDay).toEqual({ started: zeros(), finished: zeros(), quit: zeros(), abandoned: zeros() });
-      expect(stats.uniqueIpsPerDay).toEqual(zeros());
       expect(stats.countries).toEqual([]);
       expect(stats.settings.wpm).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['1d', 'hour', 24, HOUR, /^\d{4}-\d\d-\d\d \d\d:00$/],
+    ['3d', '3h', 24, 3 * HOUR, /^\d{4}-\d\d-\d\d (00|03|06|09|12|15|18|21):00$/],
+    ['7d', 'day', 7, DAY, /^\d{4}-\d\d-\d\d$/],
+    ['30d', 'day', 30, DAY, /^\d{4}-\d\d-\d\d$/],
+    ['90d', 'day', 90, DAY, /^\d{4}-\d\d-\d\d$/],
+  ])('range %s has %s buckets, the last containing now', async (range, bucket, count, size, labelPattern) => {
+    await withServer({}, async ({ base }) => {
+      const before = Date.now();
+      const stats = await getStats(base, range);
+      expect(stats.range).toBe(range);
+      expect(stats.bucket).toBe(bucket);
+      expect(stats.buckets).toHaveLength(count);
+      stats.buckets.forEach((b, i) => {
+        expect(b.label).toMatch(labelPattern);
+        if (i > 0) expect(b.start - stats.buckets[i - 1].start).toBe(size);
+      });
+      const last = stats.buckets.at(-1);
+      expect(last.start).toBeLessThanOrEqual(before);
+      expect(last.start + size).toBeGreaterThan(before);
+    });
+  });
+
+  it.each(['1d', '3d', '7d', '30d', '90d'])('range %s counts a game at the window start and not one just before it', async (range) => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const windowStart = (await getStats(base, range)).buckets[0].start;
+      seedGame(dbPath, { state: 'finished', playedAt: windowStart });
+      seedGame(dbPath, { state: 'finished', playedAt: windowStart - 1 });
+      const stats = await getStats(base, range);
+      expect(stats.gamesPerBucket.started[0]).toBe(1);
+      expect(stats.gamesPerBucket.started.reduce((a, b) => a + b, 0)).toBe(1);
+    });
+  });
+
+  it.each(['?range=bad', '?range=', '?range=7D', '?range=7d&range=7d', '?range=1w'])('rejects %s with 400', async (query) => {
+    await withServer({}, async ({ base }) => {
+      const res = await fetch(`${base}/admin/api/stats${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'bad range' });
+    });
+  });
+
+  it('countries and settings follow the range', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      seedGame(dbPath, { state: 'finished', playedAt: Date.now() - 2 * DAY, ip: 'a', country: 'DE', mode: 'receive' });
+      const narrow = await getStats(base, '1d');
+      expect(narrow.countries).toEqual([]);
+      expect(narrow.settings.mode).toEqual({});
+      const wide = await getStats(base, '7d');
+      expect(wide.countries).toEqual([{ country: 'DE', uniqueIps: 1 }]);
+      expect(wide.settings.mode).toEqual({ receive: 1 });
+    });
+  });
+
+  it('today counts the current UTC day whatever the range', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const todayStart = Math.floor(Date.now() / DAY) * DAY;
+      seedGame(dbPath, { state: 'finished', playedAt: todayStart, ip: 'a' });
+      seedGame(dbPath, { state: 'finished', playedAt: Date.now(), ip: 'b' });
+      seedGame(dbPath, { state: 'finished', playedAt: todayStart - 1, ip: 'c' });
+      for (const range of ['1d', '90d']) {
+        expect((await getStats(base, range)).today).toEqual({ started: 2, uniqueIps: 2 });
+      }
     });
   });
 
@@ -245,13 +315,13 @@ describe('stats', () => {
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now });
       seedGame(dbPath, { state: 'finished', playedAt: now - 31 * DAY });
       const stats = await getStats(base);
-      const last = 29;
-      expect(stats.gamesPerDay.started[last]).toBe(4);
-      expect(stats.gamesPerDay.finished[last]).toBe(1);
-      expect(stats.gamesPerDay.quit[last]).toBe(1);
-      expect(stats.gamesPerDay.abandoned[last]).toBe(1);
+      const last = 6;
+      expect(stats.gamesPerBucket.started[last]).toBe(4);
+      expect(stats.gamesPerBucket.finished[last]).toBe(1);
+      expect(stats.gamesPerBucket.quit[last]).toBe(1);
+      expect(stats.gamesPerBucket.abandoned[last]).toBe(1);
       expect(stats.playingNow).toBe(1);
-      expect(stats.gamesPerDay.started.reduce((a, b) => a + b, 0)).toBe(4);
+      expect(stats.gamesPerBucket.started.reduce((a, b) => a + b, 0)).toBe(4);
     });
   });
 
@@ -285,7 +355,7 @@ describe('stats', () => {
       seedGame(dbPath, { state: 'finished', playedAt: now, ip: 'a', country: 'DE' });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, ip: 'b', country: null });
       const stats = await getStats(base);
-      expect(stats.uniqueIpsPerDay[29]).toBe(2);
+      expect(stats.uniqueIpsPerBucket[6]).toBe(2);
       expect(stats.countries).toEqual([{ country: 'DE', uniqueIps: 1 }, { country: 'unknown', uniqueIps: 1 }]);
     });
   });
