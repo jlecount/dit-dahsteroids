@@ -53,13 +53,13 @@ services:
       - no-new-privileges:true
 
   # Sentry Relay in proxy mode. The only path from the app to Sentry: the app posts to relay, and
-  # relay forwards to sentry.io. Config: docker/relay/config.yml.
+  # relay forwards to sentry.io. Config: docker/relay/config.yml, built into the image by docker/relay/Dockerfile.
   relay:
-    image: getsentry/relay:26.4.0
+    build:
+      context: relay
+    image: dit-dahsteroids-relay:latest
     command: run
     restart: unless-stopped
-    volumes:
-      - ./relay:/work/.relay:ro
     # backend so the app can reach it; egress so it can reach Sentry.
     networks: [backend, egress]
     read_only: true

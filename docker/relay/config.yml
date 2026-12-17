@@ -1,5 +1,5 @@
 # Relay in proxy mode: forwards envelopes to Sentry without processing or credentials.
-# Mounted read-only at /work/.relay/ in the getsentry/relay image.
+# Copied to /work/.relay/ in the image built by docker/relay/Dockerfile.
 relay:
   mode: proxy
   upstream: https://sentry.io/
