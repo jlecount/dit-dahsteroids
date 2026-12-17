@@ -69,7 +69,7 @@ services:
 
 networks:
   backend:
-    internal: true   # no route out; only app <-> cloudflared
+    internal: true   # no route out; only app, cloudflared and relay are on it
   egress: {}         # ordinary bridge so cloudflared can reach Cloudflare
 
 volumes:

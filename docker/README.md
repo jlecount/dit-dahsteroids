@@ -6,7 +6,7 @@ Everything needed to build and run the game with its shared leaderboard. Run eve
 |---|---|
 | `Dockerfile` | Builds the game, then a small Node image that serves it and the score API. |
 | `Dockerfile.dockerignore` | Keeps `node_modules`, docs, tests and so on out of the build context. |
-| `docker-compose.yml` | The real deployment: the app plus a Cloudflare Tunnel. |
+| `docker-compose.yml` | The real deployment: the app, a Cloudflare Tunnel and Sentry Relay. |
 | `docker-compose.local.yml` | Local testing override: the app only, on `http://localhost:8080`. |
 | `relay/config.yml` | Sentry Relay config (proxy mode), mounted into the `relay` container. |
 | `.env.example` | Template for `docker/.env`, which is gitignored. |
@@ -56,7 +56,7 @@ The server also reads `PORT` (8080) and `DB_PATH` (`/data/scores.db`). The image
 
 ## Sentry
 
-Server and browser errors go to Sentry through the `relay` container (Sentry Relay in proxy mode, pinned to `getsentry/relay:26.4.0`). The app has no route to the internet; only `relay` does, and it forwards to `sentry.io` only.
+Server and browser errors go to Sentry through the `relay` container (Sentry Relay in proxy mode, pinned to `getsentry/relay:26.4.0`). The app has no route to the internet. Only `relay` and `cloudflared` are on `egress`; Relay's upstream is `https://sentry.io/`.
 
 - `relay` runs in the real deployment and is parked behind a profile in the local override.
 - Config: `relay/config.yml`. The container mounts it read-only and needs no credentials in proxy mode.
