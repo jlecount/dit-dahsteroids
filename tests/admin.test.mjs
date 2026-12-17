@@ -152,6 +152,12 @@ describe('maintenance', () => {
       const scores = await fetch(`${base}/api/scores`);
       expect(scores.status).toBe(503);
       expect(await scores.json()).toEqual({ error: 'maintenance' });
+      const clientConfig = await fetch(`${base}/api/client-config`);
+      expect(clientConfig.status).toBe(503);
+      expect(clientConfig.headers.get('retry-after')).toBe('60');
+      const sentryTunnel = await fetch(`${base}/api/sentry`, { method: 'POST', body: 'envelope' });
+      expect(sentryTunnel.status).toBe(503);
+      expect(sentryTunnel.headers.get('retry-after')).toBe('60');
     });
   });
 
