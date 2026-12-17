@@ -2,8 +2,6 @@
 
 import type { BucketUnit, StatsBucket, StatsRange } from './statsTypes';
 
-export const STATS_RANGES: readonly StatsRange[] = ['1d', '3d', '7d', '30d', '90d'];
-
 const DEFAULT_RANGE = '7d';
 
 const BUCKET_UNIT_TEXT: Record<BucketUnit, string> = {
