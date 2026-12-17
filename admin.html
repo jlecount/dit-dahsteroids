@@ -186,6 +186,9 @@
     .plot-x { position: relative; grid-column: 2; height: 22px; color: var(--dim); font-size: 11px; }
     .plot-x span { position: absolute; top: 5px; transform: translateX(-50%); white-space: nowrap; }
     .plot-x span::before { content: ''; position: absolute; left: 50%; top: -5px; height: 4px; border-left: 1px solid var(--edge); }
+    /* The last tick is today, at the right edge: anchor its label's right end to the tick so it stays inside the panel. */
+    .plot-x span:last-child { transform: translateX(-100%); }
+    .plot-x span:last-child::before { left: auto; right: 0; }
     .chart { width: 100%; height: 100%; display: block; overflow: visible; }
     .chart-grid { stroke: var(--edge-faint); stroke-width: 1; stroke-dasharray: 3 4; fill: none; }
     .chart-baseline { stroke: var(--edge); stroke-width: 1; fill: none; }
