@@ -264,18 +264,24 @@ function render(stats: AdminStatsResponse): void {
   requiredElement('loaded-at').textContent = `loaded ${utcMinute(Date.now())}`;
 }
 
+/** Loads and renders the stats for `currentRange`. A request superseded by a newer one renders and reports nothing. */
 async function loadStats(): Promise<void> {
   const request = ++latestStatsRequest;
-  const response = await fetch(`/admin/api/stats?range=${encodeURIComponent(currentRange)}`, { cache: 'no-store' });
-  if (request !== latestStatsRequest) return;
-  if (!response.ok) {
-    setStatus(`Could not load stats: HTTP ${response.status}`);
-    return;
+  try {
+    const response = await fetch(`/admin/api/stats?range=${encodeURIComponent(currentRange)}`, { cache: 'no-store' });
+    if (request !== latestStatsRequest) return;
+    if (!response.ok) {
+      setStatus(`Could not load stats: HTTP ${response.status}`);
+      return;
+    }
+    const stats = (await response.json()) as AdminStatsResponse;
+    if (request !== latestStatsRequest) return;
+    setStatus('');
+    render(stats);
+  } catch (error: unknown) {
+    if (request !== latestStatsRequest) return;
+    throw error;
   }
-  const stats = (await response.json()) as AdminStatsResponse;
-  if (request !== latestStatsRequest) return;
-  setStatus('');
-  render(stats);
 }
 
 function reportStatsFailure(error: unknown): void {
