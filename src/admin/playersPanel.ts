@@ -68,7 +68,10 @@ function drawChart(stats: AdminStats): void {
   const width = plotArea.clientWidth;
   const height = plotArea.clientHeight;
   plotArea.innerHTML = lineChartSvg(width, height, series, `Games per ${bucketUnitText(stats.bucket)} by player`);
-  if (series.length === 0) plotArea.append(textElement('div', 'plot-empty', 'SELECT PLAYERS BELOW'));
+  if (series.length === 0) {
+    const emptyMessage = stats.players.length === 0 ? 'NO PLAYERS IN RANGE' : 'SELECT PLAYERS BELOW';
+    plotArea.append(textElement('div', 'plot-empty', emptyMessage));
+  }
 
   const tip = document.createElement('div');
   tip.className = 'tip';
