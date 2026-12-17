@@ -47,11 +47,11 @@ const tableHead = requiredElement<HTMLTableRowElement>('players-head');
 const tableRows = requiredElement<HTMLTableSectionElement>('players-rows');
 const unnamedNote = requiredElement<HTMLParagraphElement>('players-unnamed');
 
-let current: { stats: AdminStats; now: number } | null = null;
+let renderedStats: { stats: AdminStats; now: number } | null = null;
 let selection: PlayerSelection = new Map();
 let sortKey: PlayerSortKey = 'activeBuckets';
 let sortDirection: SortDirection = 'descending';
-let drawn: DrawnChart | null = null;
+let drawnChart: DrawnChart | null = null;
 
 /** The selected players as chart lines, in selection order. */
 function selectedSeries(stats: AdminStats): ChartSeries[] {
@@ -80,7 +80,7 @@ function drawChart(stats: AdminStats): void {
 
   const cursor = plotArea.querySelector<SVGLineElement>('line.cursor');
   if (cursor === null) throw new Error('line chart SVG has no cursor line');
-  drawn = { series, buckets: stats.buckets, width, cursor, tip };
+  drawnChart = { series, buckets: stats.buckets, width, cursor, tip };
 
   const axisMax = lineChartAxisMax(series);
   const yLabels: [number, string][] = [[100, '0'], [0, String(axisMax)]];
@@ -100,15 +100,15 @@ function moveCursor(cursor: SVGLineElement, x: number): void {
 }
 
 function hideTooltip(): void {
-  if (drawn === null) return;
-  drawn.tip.hidden = true;
-  moveCursor(drawn.cursor, HIDDEN_CURSOR_X);
+  if (drawnChart === null) return;
+  drawnChart.tip.hidden = true;
+  moveCursor(drawnChart.cursor, HIDDEN_CURSOR_X);
 }
 
 /** Moves the cursor to the bucket under the pointer and fills the tooltip with each selected player's count there. */
 function showTooltipAt(clientX: number): void {
-  if (drawn === null || drawn.series.length === 0) return;
-  const { series, buckets, width, cursor, tip } = drawn;
+  if (drawnChart === null || drawnChart.series.length === 0) return;
+  const { series, buckets, width, cursor, tip } = drawnChart;
   const bucketCount = buckets.length;
   const left = plotArea.getBoundingClientRect().left;
   const index = Math.min(bucketCount - 1, Math.max(0, Math.floor(((clientX - left) / width) * bucketCount)));
@@ -233,8 +233,8 @@ function renderTableRows(stats: AdminStats, now: number): void {
 
 /** Draws everything that depends on the selection, the sort, or the width of the chart. */
 function redraw(): void {
-  if (current === null) return;
-  const { stats, now } = current;
+  if (renderedStats === null) return;
+  const { stats, now } = renderedStats;
   drawChart(stats);
   renderChips(selectedSeries(stats));
   renderTableHead(stats);
@@ -243,7 +243,7 @@ function redraw(): void {
 
 /** Renders the Players panel for a stats response. `now` is the epoch-millisecond time used to word "last seen". */
 export function renderPlayers(stats: AdminStats, now: number): void {
-  current = { stats, now };
+  renderedStats = { stats, now };
   selection = reconcileSelection(selection, stats.players);
 
   requiredElement('players-count').textContent = `${stats.players.length} players`;

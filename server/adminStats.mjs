@@ -39,13 +39,13 @@ function series(count, rowsByIndex, field) {
  * Per-callsign figures for the players panel over `inWindow = [start, end)`, one entry per non-empty name that
  * played in the window, sorted by name ascending.
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ inWindow: number[], spec: { bucketMs: number, count: number }, windowStart: number }} window
+ * @param {{ inWindow: number[], rangeSpec: { bucketMs: number, count: number }, windowStart: number }} window
  */
-function playerRows(db, { inWindow, spec, windowStart }) {
+function playerRows(db, { inWindow, rangeSpec, windowStart }) {
   const perBucketRows = db.prepare(`SELECT name, CAST((played_at - ?) / ? AS INTEGER) AS bucket,
       COUNT(*) AS games, COALESCE(SUM(duration_seconds), 0) AS seconds
     FROM games WHERE played_at >= ? AND played_at < ? AND name IS NOT NULL AND name <> ''
-    GROUP BY name, bucket`).all(windowStart, spec.bucketMs, ...inWindow);
+    GROUP BY name, bucket`).all(windowStart, rangeSpec.bucketMs, ...inWindow);
 
   const activeNamesSql = "SELECT DISTINCT name FROM games WHERE played_at >= ? AND played_at < ? AND name <> ''";
   const allTimeByName = new Map(db.prepare(`SELECT name, COUNT(*) AS gamesAll, MIN(played_at) AS firstSeen, MAX(played_at) AS lastSeen
@@ -59,7 +59,7 @@ function playerRows(db, { inWindow, spec, windowStart }) {
 
   const playerByName = new Map();
   for (const row of perBucketRows) {
-    if (!playerByName.has(row.name)) playerByName.set(row.name, { perBucket: new Array(spec.count).fill(0), seconds: 0 });
+    if (!playerByName.has(row.name)) playerByName.set(row.name, { perBucket: new Array(rangeSpec.count).fill(0), seconds: 0 });
     const player = playerByName.get(row.name);
     player.perBucket[row.bucket] = row.games;
     player.seconds += row.seconds;
@@ -93,10 +93,10 @@ function playerRows(db, { inWindow, spec, windowStart }) {
  */
 export function adminStats(db, { now, abandonedAfterMs, range }) {
   if (!Object.hasOwn(STATS_RANGES, range)) throw new Error(`unknown range: ${range}`);
-  const spec = STATS_RANGES[range];
-  const buckets = rangeBuckets(spec, now);
+  const rangeSpec = STATS_RANGES[range];
+  const buckets = rangeBuckets(rangeSpec, now);
   const windowStart = buckets[0].start;
-  const windowEnd = windowStart + spec.bucketMs * spec.count;
+  const windowEnd = windowStart + rangeSpec.bucketMs * rangeSpec.count;
   const inWindow = [windowStart, windowEnd];
 
   const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
@@ -113,7 +113,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
       SUM(state = 'playing' AND last_chunk_at < ?) AS abandoned,
       COUNT(DISTINCT ip) AS uniqueIps
     FROM games WHERE played_at >= ? AND played_at < ?
-    GROUP BY bucket`).all(windowStart, spec.bucketMs, now - abandonedAfterMs, ...inWindow);
+    GROUP BY bucket`).all(windowStart, rangeSpec.bucketMs, now - abandonedAfterMs, ...inWindow);
   const rowsByIndex = new Map(perBucket.map((row) => [row.bucket, row]));
 
   const countries = db.prepare(`SELECT COALESCE(country, 'unknown') AS country, COUNT(DISTINCT ip) AS uniqueIps
@@ -121,7 +121,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     GROUP BY COALESCE(country, 'unknown')
     ORDER BY uniqueIps DESC, country ASC`).all(...inWindow);
 
-  const players = playerRows(db, { inWindow, spec, windowStart });
+  const players = playerRows(db, { inWindow, rangeSpec, windowStart });
   const unnamedGames = db.prepare(`SELECT COUNT(*) AS n FROM games
     WHERE played_at >= ? AND played_at < ? AND (name IS NULL OR name = '')`).get(...inWindow).n;
 
@@ -144,16 +144,16 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
 
   return {
     range,
-    bucket: spec.bucket,
+    bucket: rangeSpec.bucket,
     buckets,
     playingNow,
     gamesPerBucket: {
-      started: series(spec.count, rowsByIndex, 'started'),
-      finished: series(spec.count, rowsByIndex, 'finished'),
-      quit: series(spec.count, rowsByIndex, 'quit'),
-      abandoned: series(spec.count, rowsByIndex, 'abandoned'),
+      started: series(rangeSpec.count, rowsByIndex, 'started'),
+      finished: series(rangeSpec.count, rowsByIndex, 'finished'),
+      quit: series(rangeSpec.count, rowsByIndex, 'quit'),
+      abandoned: series(rangeSpec.count, rowsByIndex, 'abandoned'),
     },
-    uniqueIpsPerBucket: series(spec.count, rowsByIndex, 'uniqueIps'),
+    uniqueIpsPerBucket: series(rangeSpec.count, rowsByIndex, 'uniqueIps'),
     players,
     unnamedGames,
     today: { started: todayRow.started, uniqueIps: todayRow.uniqueIps },
