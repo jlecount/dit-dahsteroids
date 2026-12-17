@@ -115,7 +115,11 @@ function showTooltipAt(clientX: number): void {
   const cursorX = ((index + 0.5) * width) / bucketCount;
   moveCursor(cursor, cursorX);
 
-  const countAt = (line: ChartSeries): number => line.values[index] ?? 0;
+  const countAt = (line: ChartSeries): number => {
+    const count = line.values[index];
+    if (count === undefined) throw new Error(`no bucket at index ${index}`);
+    return count;
+  };
   const rows = [...series].sort((a, b) => countAt(b) - countAt(a)).map((line) => {
     const row = document.createElement('div');
     const name = document.createElement('i');
@@ -124,7 +128,9 @@ function showTooltipAt(clientX: number): void {
     row.append(name, textElement('span', '', String(countAt(line))));
     return row;
   });
-  tip.replaceChildren(textElement('b', '', buckets[index]?.label ?? ''), ...rows);
+  const bucket = buckets[index];
+  if (bucket === undefined) throw new Error(`no bucket at index ${index}`);
+  tip.replaceChildren(textElement('b', '', bucket.label), ...rows);
   tip.hidden = false;
 
   const tipLeft = cursorX + TOOLTIP_OFFSET;
