@@ -246,6 +246,67 @@
     #settings-hints { --meter: var(--ips); }
     #settings-wpm { --meter: var(--wpm); }
 
+    /* Players panel: line chart, selection chips, sortable table. */
+    .line-plot .plot-y, .line-plot .plot-area { height: 200px; }
+    .line-plot .plot-area { cursor: crosshair; }
+    .chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .chart .dot { stroke: #000; stroke-width: 1; }
+    .chart .cursor { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 2 3; }
+    .tip {
+      position: absolute;
+      top: 4px;
+      pointer-events: none;
+      z-index: 2;
+      background: #000;
+      border: 1px solid var(--edge);
+      padding: 6px 9px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .tip b { color: var(--gold); font-weight: normal; letter-spacing: .1em; }
+    .tip div { display: flex; gap: 10px; justify-content: space-between; }
+    .tip i { font-style: normal; }
+    .tip i::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--swatch); }
+    .legend button.chip { background: transparent; color: var(--fg); border: 1px solid var(--edge-faint); font-weight: normal; padding: 2px 8px; letter-spacing: 0; }
+    .legend button.chip::before { content: ''; display: inline-block; width: 10px; height: 3px; margin-right: 6px; vertical-align: 3px; background: var(--swatch); }
+    .legend button.chip::after { content: ' ×'; color: var(--dim); }
+
+    .players-wrap { max-height: 520px; overflow: auto; margin-top: 18px; border-top: 1px dashed var(--edge-faint); }
+    table.players { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .players th {
+      position: sticky;
+      top: 0;
+      background: #021a12;
+      z-index: 1;
+      color: var(--dim);
+      font-weight: normal;
+      font-size: 11px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      text-align: right;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--edge);
+      cursor: pointer;
+      user-select: none;
+      white-space: nowrap;
+    }
+    .players th.text, .players td.text { text-align: left; }
+    .players th[aria-sort] { color: var(--gold); }
+    .players th[aria-sort="descending"]::after { content: ' ↓'; }
+    .players th[aria-sort="ascending"]::after { content: ' ↑'; }
+    .players td { padding: 6px 10px; text-align: right; border-bottom: 1px solid rgba(31, 168, 106, .12); white-space: nowrap; }
+    .players tbody tr { cursor: pointer; }
+    .players tbody tr:hover { background: rgba(31, 168, 106, .1); }
+    .players tr.selected td { background: rgba(31, 168, 106, .16); }
+    .players td.sel { width: 26px; }
+    .players td.sel span { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--edge); }
+    .players tr.selected td.sel span { background: var(--swatch); border-color: var(--swatch); }
+    .players td.callsign { color: var(--fg); font-weight: bold; letter-spacing: .06em; }
+    .players td.days { color: var(--gold); font-weight: bold; }
+    .players td.dim { color: var(--dim); }
+    .days-bar { display: inline-block; height: 6px; background: var(--gold); opacity: .55; margin-right: 8px; vertical-align: 1px; }
+    .new-tag { font-size: 10px; color: #000; background: var(--gold); padding: 0 4px; margin-left: 6px; letter-spacing: .1em; font-weight: bold; vertical-align: 1px; }
+
     @media (max-width: 700px) {
       main { padding: 14px 12px 28px; }
       .topbar { padding: 8px 12px; }
@@ -344,6 +405,29 @@
         </section>
       </div>
     </div>
+
+    <section class="panel" aria-labelledby="players-heading">
+      <div class="panel-head">
+        <h2 id="players-heading">Players</h2>
+        <span class="note" id="players-count"></span>
+        <span class="note" id="players-note"></span>
+      </div>
+      <div class="plot line-plot">
+        <div class="plot-grid">
+          <div class="plot-y" id="players-y" aria-hidden="true"></div>
+          <div class="plot-area" id="players-area"></div>
+          <div class="plot-x" id="players-x" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="legend" id="players-chips"></div>
+      <div class="players-wrap">
+        <table class="players">
+          <thead><tr id="players-head"></tr></thead>
+          <tbody id="players-rows"></tbody>
+        </table>
+      </div>
+      <p class="note" id="players-unnamed"></p>
+    </section>
 
     <section class="panel" aria-labelledby="settings-heading">
       <div class="panel-head">

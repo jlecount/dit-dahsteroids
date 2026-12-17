@@ -1,6 +1,7 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
 import { barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from './charts';
+import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
 import type { AdminStatsResponse, StatsBucket, StatsRange } from './statsTypes';
 
@@ -274,6 +275,7 @@ function render(stats: AdminStatsResponse): void {
   renderCharts(stats);
   requiredElement('countries-note').textContent = `unique IPs, ${stats.range}`;
   renderCountries(stats.countries);
+  renderPlayers(stats, Date.now());
   requiredElement('settings-note').textContent = `finished and quit games, ${stats.range}`;
   renderSettings(stats.settings);
   requiredElement('loaded-at').textContent = `loaded ${utcMinute(Date.now())}`;
