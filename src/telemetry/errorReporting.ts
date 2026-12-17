@@ -9,6 +9,7 @@ export type BrowserOptionsSubset = {
   tunnel: './api/sentry';
   sendDefaultPii: false;
   tracesSampleRate: 0;
+  integrations: <Integration extends { name: string }>(defaults: Integration[]) => Integration[];
 };
 
 export type ErrorReportingDeps = {
@@ -16,6 +17,11 @@ export type ErrorReportingDeps = {
   init: (options: BrowserOptionsSubset) => void;
   warn: (message: string) => void;
 };
+
+/** Removes the per-page-load session that @sentry/browser adds by default, so only errors and rejections are sent. */
+function withoutBrowserSessions<Integration extends { name: string }>(defaults: Integration[]): Integration[] {
+  return defaults.filter((integration) => integration.name !== 'BrowserSession');
+}
 
 type ClientConfig = { sentryDsn: string | null; release: string | null };
 
@@ -61,6 +67,7 @@ export async function startErrorReporting(deps: ErrorReportingDeps): Promise<'on
     tunnel: './api/sentry',
     sendDefaultPii: false,
     tracesSampleRate: 0,
+    integrations: withoutBrowserSessions,
   });
   return 'on';
 }

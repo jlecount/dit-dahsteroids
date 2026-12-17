@@ -26,8 +26,19 @@ describe('startErrorReporting', () => {
       tunnel: './api/sentry',
       sendDefaultPii: false,
       tracesSampleRate: 0,
+      integrations: expect.any(Function),
     });
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('drops the BrowserSession integration so only errors and rejections are sent', async () => {
+    const { deps, init } = depsWith(async () => okResponse(SENTRY_CONFIG));
+
+    await startErrorReporting(deps);
+
+    const { integrations } = init.mock.calls[0][0];
+    const defaults = [{ name: 'BrowserSession' }, { name: 'GlobalHandlers' }, { name: 'Dedupe' }];
+    expect(integrations(defaults).map((integration) => integration.name)).toEqual(['GlobalHandlers', 'Dedupe']);
   });
 
   it('stays off without a warning when the server says Sentry is off', async () => {
