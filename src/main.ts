@@ -22,12 +22,15 @@ import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBo
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
 import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { startErrorReportingInBrowser } from './telemetry/errorReporting';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
 const SOURCE_URL = 'https://github.com/jlecount/dit-dahsteroids';
 
 const WORLD = { width: 1280, height: 720 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+startErrorReportingInBrowser();
 
 let config: Config = loadConfig();
 retireOldScaleScores();
