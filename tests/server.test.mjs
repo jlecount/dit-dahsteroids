@@ -502,6 +502,7 @@ describe('server: interim scores', () => {
       state: 'finished',
       ip: null,
       last_chunk_at: null,
+      country: null,
     }]);
     expect(check.prepare('SELECT COUNT(*) AS n FROM scores').get().n).toBe(2);
     check.close();

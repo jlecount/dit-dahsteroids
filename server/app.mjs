@@ -162,8 +162,15 @@ const GAMES_COLUMNS_SQL = `
     record TEXT,
     state TEXT NOT NULL CHECK (state IN ('playing','finished','quit')),
     ip TEXT,
-    last_chunk_at INTEGER`;
+    last_chunk_at INTEGER,
+    country TEXT`;
 const GAMES_RANK_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC) WHERE state = 'finished'`;
+
+/** Adds the country column to a games table created before it existed. */
+function addCountryColumnIfMissing(db) {
+  const columns = db.prepare('PRAGMA table_info(games)').all().map((c) => c.name);
+  if (!columns.includes('country')) db.exec('ALTER TABLE games ADD COLUMN country TEXT');
+}
 
 /**
  * Rebuilds a games table created before the state column existed. Every row in it is a finished game.
@@ -201,6 +208,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     PRIMARY KEY (game_id, seq)
   );
   ${GAMES_RANK_INDEX_SQL};`);
+  addCountryColumnIfMissing(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
   // This runs on every startup, so a scores-<id> row deleted from games is re-inserted unless its scores row is also deleted.
@@ -214,8 +222,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   // A chunk whose (game_id, seq) is already stored is ignored, so a resent chunk changes nothing.
   const insertChunk = db.prepare('INSERT OR IGNORE INTO game_chunks (game_id, seq, body, received_at) VALUES (?, ?, ?, ?)');
   const insertPlayingGame = db.prepare(`INSERT OR IGNORE INTO games (
-    game_id, state, ip, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
-  ) VALUES (?, 'playing', ?, ?, ?, ?, ?, ?)`);
+    game_id, state, ip, country, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
+  ) VALUES (?, 'playing', ?, ?, ?, ?, ?, ?, ?)`);
   const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
   const setScoringVersion = db.prepare("UPDATE games SET scoring_version = ? WHERE game_id = ? AND state = 'playing'");
   const setNameIfUnset = db.prepare("UPDATE games SET name = ? WHERE game_id = ? AND name IS NULL AND state = 'playing'");
@@ -246,6 +254,13 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       if (h) return String(h).trim();
     }
     return req.socket.remoteAddress ?? 'unknown';
+  };
+
+  // The two-letter country Cloudflare derives from the client address. Only trusted behind the proxy.
+  const countryOf = (req) => {
+    if (!trustProxy) return null;
+    const h = String(req.headers['cf-ipcountry'] ?? '').trim();
+    return h === '' ? null : h;
   };
 
   function send(res, status, body, headers = {}) {
@@ -311,7 +326,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   }
 
   /** Stores one validated game chunk and settles its game, in one transaction. */
-  function ingestChunk(body, ip) {
+  function ingestChunk(body, ip, country) {
     const now = Date.now();
     db.exec('BEGIN');
     try {
@@ -322,7 +337,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       }
       // Shifts the client's start time by the delay between sending and receipt, which is the client clock's error.
       const playedAt = Math.round(body.playedAt + (now - body.sentAt));
-      insertPlayingGame.run(body.gameId, ip, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
+      insertPlayingGame.run(body.gameId, ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
       touchGame.run(now, body.gameId);
       const name = cleanName(body.name);
       if (body.seq === 0) {
@@ -346,7 +361,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
       const problem = chunkProblem(body);
       if (problem !== null) return json(res, 400, { error: problem });
-      ingestChunk(body, clientIp(req));
+      ingestChunk(body, clientIp(req), countryOf(req));
       return json(res, 201, { ok: true });
     }
     if (path === '/api/scores' && req.method === 'GET') {
