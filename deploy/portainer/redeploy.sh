@@ -97,10 +97,11 @@ wait_for_idle_and_put_up_maintenance() {
     case "$code" in
       200)
         maintenance_up=1
+        trap 'fail "interrupted"' INT TERM HUP
         return 0
         ;;
       424)
-        active=$(jq -r '.active' <<<"$body")
+        active=$(jq -r '.active' <<<"$body") || fail "unexpected 424 body: $body"
         echo "waiting: $active game(s) active"
         ;;
       404)
@@ -144,8 +145,8 @@ if [[ "${SKIP_MAINTENANCE:-0}" != "1" ]]; then
 fi
 
 echo "Redeploying '$PORTAINER_STACK_NAME' (id=$id) from $(jq -r .GitConfig.ReferenceName <<<"$stack")"
-curl "${curl_opts[@]}" -X PUT -H 'Content-Type: application/json' -d "$body" \
-  "$base/stacks/$id/git/redeploy?endpointId=$endpoint" >/dev/null || fail "redeploy request failed"
+out=$(curl "${curl_opts[@]}" -X PUT -H 'Content-Type: application/json' -d "$body" \
+  "$base/stacks/$id/git/redeploy?endpointId=$endpoint") || fail "redeploy request failed: $out"
 echo "Done."
 
 wait_for_healthz
