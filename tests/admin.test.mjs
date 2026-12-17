@@ -1,6 +1,8 @@
+import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
+import { chunkRequestBody } from '../src/training/chunkQueue.ts';
 import { chunksFor, execSql, postChunkAt, readRows, startServer, stopServer, tempDbPath, withServer } from './fixtures/serverHarness.mjs';
 
 describe('country', () => {
@@ -66,7 +68,7 @@ describe('maintenance', () => {
   });
 
   it('only_if_idle returns 424 with the active count and changes nothing', async () => {
-    await withServer({}, async ({ base, dbPath }) => {
+    await withServer({}, async ({ base }) => {
       const [first] = chunksFor(sampleGameRecord());
       await postChunkAt(base, '6.6.6.1', first);
       const res = await postMaint(base, '?only_if_idle=true');
@@ -97,6 +99,14 @@ describe('maintenance', () => {
     });
   });
 
+  it('only_if_idle on an already-up page with no active game returns 200', async () => {
+    await withServer({}, async ({ base }) => {
+      await postMaint(base, '');
+      expect((await postMaint(base, '?only_if_idle=true')).status).toBe(200);
+      expect((await health(base)).maintenance).toBe(true);
+    });
+  });
+
   it('dismiss takes the page down, and returns 200 when it was not up', async () => {
     await withServer({}, async ({ base }) => {
       expect((await postMaint(base, '?dismiss=true')).status).toBe(200);
@@ -111,6 +121,7 @@ describe('maintenance', () => {
       expect((await postMaint(base, '?x=1')).status).toBe(400);
       expect((await postMaint(base, '?only_if_idle=yes')).status).toBe(400);
       expect((await postMaint(base, '?dismiss=true&only_if_idle=true')).status).toBe(400);
+      expect((await postMaint(base, '?dismiss=true&dismiss=true')).status).toBe(400);
       expect((await health(base)).maintenance).toBe(false);
     });
   });
@@ -150,6 +161,28 @@ describe('maintenance', () => {
       expect((await fetch(`${base}/assets/a.js`)).status).toBe(200);
       expect((await fetch(`${base}/healthz`)).status).toBe(200);
       expect((await postMaint(base, '?dismiss=true')).status).toBe(200);
+    });
+  });
+
+  it('a chunk whose body is still arriving when the page goes up is not stored', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const [first] = chunksFor(sampleGameRecord());
+      const payload = Buffer.from(chunkRequestBody(first, Date.now()));
+      const half = Math.floor(payload.length / 2);
+      const url = new URL(`${base}/api/games`);
+      const req = http.request({
+        host: url.hostname, port: url.port, path: url.pathname, method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': payload.length, 'cf-connecting-ip': '7.7.7.1' },
+      });
+      const response = new Promise((resolve, reject) => { req.on('response', resolve); req.on('error', reject); });
+      req.write(payload.subarray(0, half));
+      await new Promise((r) => setTimeout(r, 100));
+      expect((await postMaint(base, '?only_if_idle=true')).status).toBe(200);
+      req.end(payload.subarray(half));
+      const res = await response;
+      res.resume();
+      expect(res.statusCode).toBe(503);
+      expect(readRows(dbPath, 'SELECT COUNT(*) AS n FROM game_chunks')).toEqual([{ n: 0 }]);
     });
   });
 
