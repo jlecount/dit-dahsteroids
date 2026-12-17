@@ -91,3 +91,8 @@ it('formats last seen and time played', () => {
   expect(durationText(3725)).toBe('1h 02m');
   expect(utcDateText(Date.UTC(2026, 0, 5, 23))).toBe('2026-01-05');
 });
+
+it('reads a last-seen time on a later UTC day than now as today', () => {
+  const now = Date.UTC(2026, 11, 15, 23, 58);
+  expect(lastSeenText(Date.UTC(2026, 11, 16, 0, 3), now)).toBe('today');
+});

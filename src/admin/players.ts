@@ -106,8 +106,8 @@ export const sortPlayers = (
 
 /** Whole UTC days between the last-seen time and now, worded as today, yesterday or N days ago. */
 export const lastSeenText = (lastSeen: number, now: number): string => {
-  const days = Math.floor(now / MS_PER_UTC_DAY) - Math.floor(lastSeen / MS_PER_UTC_DAY);
-  if (days < 0) throw new Error(`last seen ${lastSeen} is after now ${now}`);
+  // The server and the browser clocks differ, so lastSeen can fall on a later UTC day than now.
+  const days = Math.max(0, Math.floor(now / MS_PER_UTC_DAY) - Math.floor(lastSeen / MS_PER_UTC_DAY));
   if (days === 0) return 'today';
   if (days === 1) return 'yesterday';
   return `${days} days ago`;
