@@ -1,17 +1,12 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
 import { barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from './charts';
+import { requiredElement, textElement, tickLabelElement } from './dom';
 import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
 import type { AdminStatsResponse, StatsBucket, StatsRange } from './statsTypes';
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
-
-function requiredElement<T extends HTMLElement>(id: string): T {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`admin.html is missing #${id}`);
-  return element as T;
-}
 
 const statusLine = requiredElement<HTMLDivElement>('status');
 const playingNow = requiredElement<HTMLElement>('playing-now');
@@ -29,13 +24,6 @@ let latestStatsRequest = 0;
 
 function setStatus(message: string): void {
   statusLine.textContent = message;
-}
-
-function textElement(tag: string, className: string, text: string): HTMLElement {
-  const element = document.createElement(tag);
-  element.className = className;
-  element.textContent = text;
-  return element;
 }
 
 function sum(values: number[]): number {
@@ -150,12 +138,7 @@ function renderBucketPlot(
   const xAxis = document.createElement('div');
   xAxis.className = 'plot-x';
   xAxis.setAttribute('aria-hidden', 'true');
-  xAxis.append(...bucketTicks(range, buckets).map((tick) => {
-    const label = document.createElement('span');
-    label.style.left = `${((tick.index + 0.5) / buckets.length) * 100}%`;
-    label.textContent = tick.label;
-    return label;
-  }));
+  xAxis.append(...bucketTicks(range, buckets).map((tick) => tickLabelElement(tick, buckets.length)));
 
   const grid = document.createElement('div');
   grid.className = 'plot-grid';

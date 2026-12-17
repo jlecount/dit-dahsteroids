@@ -1,6 +1,7 @@
 // Renders the Players panel (line chart with hover tooltip, chips, sortable table, footnote) into admin.html.
 // Holds the panel's selection and sort state across renders.
 import { bucketTicks, lineChartAxisMax, lineChartSvg, type ChartSeries } from './charts';
+import { requiredElement, textElement, tickLabelElement } from './dom';
 import { activeColumnLabel, bucketUnitText } from './range';
 import {
   MAX_SELECTED,
@@ -38,19 +39,6 @@ interface DrawnChart {
   tip: HTMLDivElement;
 }
 
-function requiredElement<T extends HTMLElement>(id: string): T {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`admin.html is missing #${id}`);
-  return element as T;
-}
-
-function elementWithText(tag: string, text: string, className = ''): HTMLElement {
-  const element = document.createElement(tag);
-  if (className !== '') element.className = className;
-  element.textContent = text;
-  return element;
-}
-
 const plotArea = requiredElement<HTMLDivElement>('players-area');
 const yAxis = requiredElement<HTMLDivElement>('players-y');
 const xAxis = requiredElement<HTMLDivElement>('players-x');
@@ -80,7 +68,7 @@ function drawChart(stats: AdminStats): void {
   const width = plotArea.clientWidth;
   const height = plotArea.clientHeight;
   plotArea.innerHTML = lineChartSvg(width, height, series, `Games per ${bucketUnitText(stats.bucket)} by player`);
-  if (series.length === 0) plotArea.append(elementWithText('div', 'SELECT PLAYERS BELOW', 'plot-empty'));
+  if (series.length === 0) plotArea.append(textElement('div', 'plot-empty', 'SELECT PLAYERS BELOW'));
 
   const tip = document.createElement('div');
   tip.className = 'tip';
@@ -95,16 +83,12 @@ function drawChart(stats: AdminStats): void {
   const yLabels: [number, string][] = [[100, '0'], [0, String(axisMax)]];
   if (axisMax % 2 === 0) yLabels.push([50, String(axisMax / 2)]);
   yAxis.replaceChildren(...yLabels.map(([top, text]) => {
-    const label = elementWithText('span', text);
+    const label = textElement('span', '', text);
     label.style.top = `${top}%`;
     return label;
   }));
 
-  xAxis.replaceChildren(...bucketTicks(stats.range, stats.buckets).map((tick) => {
-    const label = elementWithText('span', tick.label);
-    label.style.left = `${((tick.index + 0.5) / stats.buckets.length) * 100}%`;
-    return label;
-  }));
+  xAxis.replaceChildren(...bucketTicks(stats.range, stats.buckets).map((tick) => tickLabelElement(tick, stats.buckets.length)));
 }
 
 function moveCursor(cursor: SVGLineElement, x: number): void {
@@ -134,10 +118,10 @@ function showTooltipAt(clientX: number): void {
     const name = document.createElement('i');
     name.style.setProperty('--swatch', `var(--${line.colorVar})`);
     name.textContent = line.label;
-    row.append(name, elementWithText('span', String(countAt(line))));
+    row.append(name, textElement('span', '', String(countAt(line))));
     return row;
   });
-  tip.replaceChildren(elementWithText('b', buckets[index]?.label ?? ''), ...rows);
+  tip.replaceChildren(textElement('b', '', buckets[index]?.label ?? ''), ...rows);
   tip.hidden = false;
 
   const tipLeft = cursorX + TOOLTIP_OFFSET;
@@ -187,7 +171,7 @@ function sortByColumn(key: PlayerSortKey): void {
 
 function renderTableHead(stats: AdminStats): void {
   tableHead.replaceChildren(...playerColumns(stats).map((column) => {
-    const header = elementWithText('th', column.label, column.textual ? 'text' : '');
+    const header = textElement('th', column.textual ? 'text' : '', column.label);
     if (column.key === sortKey) header.setAttribute('aria-sort', sortDirection);
     header.addEventListener('click', () => sortByColumn(column.key));
     return header;
@@ -210,25 +194,25 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
   swatchCell.className = 'sel';
   swatchCell.append(document.createElement('span'));
 
-  const callsignCell = elementWithText('td', player.name, 'text callsign');
-  if (player.isNew) callsignCell.append(elementWithText('span', 'NEW', 'new-tag'));
+  const callsignCell = textElement('td', 'text callsign', player.name);
+  if (player.isNew) callsignCell.append(textElement('span', 'new-tag', 'NEW'));
 
   const bar = document.createElement('span');
   bar.className = 'days-bar';
   bar.style.width = `${(player.activeBuckets / stats.buckets.length) * ACTIVE_BAR_MAX_WIDTH}px`;
-  const activeCell = elementWithText('td', '', 'days');
+  const activeCell = textElement('td', 'days', '');
   activeCell.prepend(bar, String(player.activeBuckets));
 
   row.append(
     swatchCell,
     callsignCell,
     activeCell,
-    elementWithText('td', String(player.games)),
-    elementWithText('td', String(player.gamesAll)),
-    elementWithText('td', utcDateText(player.firstSeen), 'dim'),
-    elementWithText('td', lastSeenText(player.lastSeen, now)),
-    elementWithText('td', durationText(player.secondsPlayed)),
-    elementWithText('td', player.country ?? '–', 'text'),
+    textElement('td', '', String(player.games)),
+    textElement('td', '', String(player.gamesAll)),
+    textElement('td', 'dim', utcDateText(player.firstSeen)),
+    textElement('td', '', lastSeenText(player.lastSeen, now)),
+    textElement('td', '', durationText(player.secondsPlayed)),
+    textElement('td', 'text', player.country ?? '–'),
   );
   return row;
 }
