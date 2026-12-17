@@ -51,9 +51,10 @@ function playerRows(db, { inWindow, spec, windowStart }) {
   const allTimeByName = new Map(db.prepare(`SELECT name, COUNT(*) AS gamesAll, MIN(played_at) AS firstSeen, MAX(played_at) AS lastSeen
     FROM games WHERE name IN (${activeNamesSql}) GROUP BY name`).all(...inWindow).map((row) => [row.name, row]));
 
-  // Rows sharing the latest played_at for a name come back in an unspecified order; the last one wins.
-  const countryByName = new Map(db.prepare(`SELECT name, country FROM games g
-    WHERE played_at = (SELECT MAX(played_at) FROM games WHERE name = g.name) AND name IN (${activeNamesSql})`)
+  // A single MAX() with bare columns takes each bare value from the row holding that maximum. When several games
+  // share a name's latest played_at, the country comes from one of them, and SQLite does not define which.
+  const countryByName = new Map(db.prepare(`SELECT name, country, MAX(played_at) AS lastPlayedAt FROM games
+    WHERE name IN (${activeNamesSql}) GROUP BY name`)
     .all(...inWindow).map((row) => [row.name, row.country]));
 
   const playerByName = new Map();
