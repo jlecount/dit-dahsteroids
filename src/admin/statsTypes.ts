@@ -1,0 +1,49 @@
+// Shape of GET /admin/api/stats, shared by the admin page modules.
+
+export type StatsRange = '1d' | '3d' | '7d' | '30d' | '90d';
+
+export type BucketUnit = 'hour' | '3h' | 'day';
+
+export interface StatsBucket {
+  start: number;
+  label: string;
+}
+
+export interface PlayerStats {
+  name: string;
+  perBucket: number[];
+  activeBuckets: number;
+  games: number;
+  gamesAll: number;
+  firstSeen: number;
+  lastSeen: number;
+  secondsPlayed: number;
+  country: string | null;
+  isNew: boolean;
+}
+
+export interface AdminStats {
+  range: StatsRange;
+  bucket: BucketUnit;
+  buckets: StatsBucket[];
+  playingNow: number;
+  gamesPerBucket: { started: number[]; finished: number[]; quit: number[]; abandoned: number[] };
+  uniqueIpsPerBucket: number[];
+  today: { started: number; uniqueIps: number };
+  countries: { country: string; uniqueIps: number }[];
+  settings: {
+    mode: Record<string, number>;
+    difficulty: Record<string, number>;
+    progressive: { on: number; off: number; unknown: number };
+    hints: { used: number; none: number };
+    wpm: { from: number; count: number }[];
+    wpmBucketWidth: number;
+  };
+  players: PlayerStats[];
+  unnamedGames: number;
+}
+
+export interface AdminStatsResponse extends AdminStats {
+  maintenance: { up: boolean; since: number | null };
+  sentryIssuesUrl: string | null;
+}

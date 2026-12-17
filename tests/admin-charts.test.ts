@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { barsSvg, dayTicks, dayTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from '../src/admin/charts';
+import {
+  barsSvg, bucketTicks, bucketTotals, lineChartAxisMax, lineChartSvg, niceAxisMax, stackedBarsSvg, zeroFilledBuckets,
+} from '../src/admin/charts';
+import type { StatsBucket } from '../src/admin/statsTypes';
 
 const countRects = (svg: string) => (svg.match(/<rect /g) ?? []).length;
+
+const hourBuckets = (lastLabel: string, count: number, stepHours: number): StatsBucket[] => {
+  const last = Date.parse(`${lastLabel.replace(' ', 'T')}:00Z`);
+  return Array.from({ length: count }, (_, i) => {
+    const start = last - (count - 1 - i) * stepHours * 3_600_000;
+    const iso = new Date(start).toISOString();
+    return { start, label: stepHours >= 24 ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00` };
+  });
+};
 
 describe('stackedBarsSvg', () => {
   it('draws one rect per non-zero value with a title', () => {
@@ -85,28 +97,68 @@ describe('niceAxisMax', () => {
   });
 });
 
-describe('dayTotals', () => {
-  it('sums the series for each day', () => {
-    expect(dayTotals(['a', 'b'], [
+describe('bucketTotals', () => {
+  it('sums the series for each bucket', () => {
+    expect(bucketTotals(2, [
       { label: 'x', values: [1, 0], colorVar: 'x' },
       { label: 'y', values: [2, 3], colorVar: 'y' },
     ])).toEqual([3, 3]);
   });
 });
 
-describe('dayTicks', () => {
-  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2026, 10, 17 + i)).toISOString().slice(0, 10));
-
-  it('marks every seventh day counting back from the last', () => {
-    expect(dayTicks(days).map((tick) => tick.index)).toEqual([1, 8, 15, 22, 29]);
+describe('bucketTicks', () => {
+  it('1d: every 4 hours back from the last, as HH:00', () => {
+    const ticks = bucketTicks('1d', hourBuckets('2026-12-16 22:00', 24, 1));
+    expect(ticks.map((t) => t.index)).toEqual([3, 7, 11, 15, 19, 23]);
+    expect(ticks[0].label).toBe('02:00');
+    expect(ticks.at(-1)!.label).toBe('22:00');
   });
 
-  it('labels a tick with the UTC month and day', () => {
-    expect(dayTicks(days).at(-1)).toEqual({ index: 29, label: 'Dec 16' });
+  it('3d: once per day back from the last block, as Mon D HH:00', () => {
+    const ticks = bucketTicks('3d', hourBuckets('2026-12-16 21:00', 24, 3));
+    expect(ticks).toEqual([
+      { index: 7, label: 'Dec 14 21:00' }, { index: 15, label: 'Dec 15 21:00' }, { index: 23, label: 'Dec 16 21:00' },
+    ]);
   });
 
-  it('returns no ticks for no days', () => {
-    expect(dayTicks([])).toEqual([]);
+  it.each([['7d', 7, 7], ['30d', 30, 5], ['90d', 90, 7]] as const)('%s: %i days give %i ticks ending on the last day', (range, days, tickCount) => {
+    const ticks = bucketTicks(range, hourBuckets('2026-12-16 00:00', days, 24));
+    expect(ticks).toHaveLength(tickCount);
+    expect(ticks.at(-1)).toEqual({ index: days - 1, label: 'Dec 16' });
+  });
+
+  it('returns no ticks for no buckets', () => {
+    expect(bucketTicks('7d', [])).toEqual([]);
+  });
+});
+
+describe('lineChartSvg', () => {
+  const lines = [
+    { label: 'ALPHA', values: [0, 2], colorVar: 'started' },
+    { label: 'B<R>', values: [1, 1], colorVar: 'quit' },
+  ];
+
+  it('draws one polyline per line, scaled to the axis', () => {
+    const svg = lineChartSvg(100, 50, lines, 'Games per player');
+    expect((svg.match(/<polyline /g) ?? []).length).toBe(2);
+    expect(svg).toContain('points="25.00,50.00 75.00,0.00"');
+    expect(lineChartAxisMax(lines)).toBe(2);
+  });
+
+  it('draws a dot for each non-zero value only', () => {
+    expect((lineChartSvg(100, 50, lines, 'x').match(/<circle /g) ?? []).length).toBe(3);
+  });
+
+  it('escapes labels and the accessible name', () => {
+    const svg = lineChartSvg(100, 50, lines, 'a<b>');
+    expect(svg).toContain('<title>B&lt;R&gt;</title>');
+    expect(svg).toContain('aria-label="a&lt;b&gt;"');
+    expect(svg).not.toContain('B<R>');
+  });
+
+  it('uses an axis of 1 and draws no lines when there are none', () => {
+    expect(lineChartAxisMax([])).toBe(1);
+    expect(lineChartSvg(100, 50, [], 'x')).not.toContain('<polyline');
   });
 });
 
