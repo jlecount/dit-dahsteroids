@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Admin</title>
+  <style>
+    :root {
+      --bg: #f7f7f5;
+      --fg: #1b1b1b;
+      --muted: #6b6b6b;
+      --rule: #d8d8d4;
+      --started: #3b6ea8;
+      --finished: #3d8b5a;
+      --quit: #c28a2c;
+      --abandoned: #a8584f;
+      --ips: #6a5aa8;
+      --wpm: #3b8ea8;
+      --danger: #a8301f;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #161816;
+        --fg: #e8e8e4;
+        --muted: #9a9a94;
+        --rule: #3a3d3a;
+        --started: #7aa8d8;
+        --finished: #6cc08a;
+        --quit: #e0b060;
+        --abandoned: #d88a80;
+        --ips: #a898e0;
+        --wpm: #6cc0d8;
+        --danger: #f08070;
+        color-scheme: dark;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #161816;
+      --fg: #e8e8e4;
+      --muted: #9a9a94;
+      --rule: #3a3d3a;
+      --started: #7aa8d8;
+      --finished: #6cc08a;
+      --quit: #e0b060;
+      --abandoned: #d88a80;
+      --ips: #a898e0;
+      --wpm: #6cc0d8;
+      --danger: #f08070;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--fg);
+      font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+    }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    h2 { font-size: 15px; margin: 0 0 8px; }
+    section { border-top: 1px solid var(--rule); padding: 14px 0; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+    .muted { color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; margin-top: 6px; }
+    .legend span::before {
+      content: '';
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 4px;
+      background: var(--swatch);
+    }
+    button {
+      font: inherit;
+      padding: 6px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      background: var(--bg);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    a { color: var(--fg); }
+    .chart { width: 100%; height: 120px; display: block; }
+    .chart text { fill: var(--muted); font-size: 11px; }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 720px) { .grid { grid-template-columns: 1fr 1fr; } }
+    ul { list-style: none; padding: 0; margin: 0; }
+    li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+    #status { color: var(--danger); min-height: 1.4em; }
+    #status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Admin</h1>
+
+  <section class="row" aria-label="Server state">
+    <div>Playing now: <strong id="playing-now">…</strong></div>
+    <div>Maintenance: <strong id="maintenance-state">…</strong> <span class="muted" id="maintenance-since"></span></div>
+    <div class="row">
+      <button id="put-up" type="button">Put up</button>
+      <button id="dismiss" type="button">Dismiss</button>
+    </div>
+    <a id="sentry-link" href="#" target="_blank" rel="noopener" hidden>Errors → Sentry ↗</a>
+  </section>
+  <div id="status" role="alert"></div>
+
+  <section aria-labelledby="games-heading">
+    <h2 id="games-heading">Games / day <span class="muted">(UTC, last 30 days)</span></h2>
+    <div class="muted">Started</div>
+    <div id="games-started-chart"></div>
+    <div class="muted">Finished · quit · abandoned</div>
+    <div id="games-outcome-chart"></div>
+    <div class="legend" id="games-legend"></div>
+  </section>
+
+  <section aria-labelledby="ips-heading">
+    <h2 id="ips-heading">Unique IPs / day</h2>
+    <div id="ips-chart"></div>
+  </section>
+
+  <section aria-labelledby="countries-heading">
+    <h2 id="countries-heading">Countries <span class="muted">(unique IPs, 30 days)</span></h2>
+    <ul id="countries"></ul>
+  </section>
+
+  <section aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Settings <span class="muted">(finished and quit games, 30 days)</span></h2>
+    <div class="grid">
+      <div>
+        <h2>Mode</h2><ul id="settings-mode"></ul>
+        <h2>Difficulty</h2><ul id="settings-difficulty"></ul>
+        <h2>Progressive</h2><ul id="settings-progressive"></ul>
+        <h2>Hints</h2><ul id="settings-hints"></ul>
+      </div>
+      <div>
+        <h2>CW speed (WPM)</h2>
+        <div id="settings-wpm-chart"></div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="/src/admin/main.ts"></script>
+</body>
+</html>
