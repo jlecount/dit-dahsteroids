@@ -14,7 +14,12 @@ services:
     environment:
       # The port is reachable directly here, so client IP headers must not be trusted.
       TRUST_PROXY: "0"
+      SENTRY_DSN: "off"
+    # Drops the base file's dependency on relay, which is parked below.
+    depends_on: !reset []
 
-  # Park the tunnel behind a profile nobody enables, so only docker-compose.yml starts it.
+  # Park the tunnel and Relay behind a profile nobody enables, so only docker-compose.yml starts them.
   cloudflared:
+    profiles: [never]
+  relay:
     profiles: [never]

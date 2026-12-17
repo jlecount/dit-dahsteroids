@@ -1,0 +1,7 @@
+# Relay in proxy mode: forwards envelopes to Sentry without processing or credentials.
+# Mounted read-only at /work/.relay/ in the getsentry/relay image.
+relay:
+  mode: proxy
+  upstream: https://sentry.io/
+  host: 0.0.0.0
+  port: 3000

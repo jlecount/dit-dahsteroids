@@ -14,6 +14,12 @@ services:
       # tunnel that sets CF-Connecting-IP or X-Forwarded-For. If you publish the port directly,
       # set TRUST_PROXY=0 (docker-compose.local.yml does), or clients could spoof their address.
       TRUST_PROXY: "${TRUST_PROXY:-1}"
+      # Empty values make the server refuse to start, unless SENTRY_DSN is "off".
+      SENTRY_DSN: "${SENTRY_DSN-}"
+      SENTRY_ISSUES_URL: "${SENTRY_ISSUES_URL-}"
+      SENTRY_RELAY_URL: http://relay:3000
+    depends_on:
+      - relay
     volumes:
       - scores:/data
     # No published port: the cloudflared service below is the only way in. To test locally without
@@ -41,6 +47,21 @@ services:
     networks: [backend, egress]
     environment:
       TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  # Sentry Relay in proxy mode. The only path from the app to Sentry: the app posts to relay, and
+  # relay forwards to sentry.io. Config: docker/relay/config.yml.
+  relay:
+    image: getsentry/relay:26.4.0
+    command: run
+    restart: unless-stopped
+    volumes:
+      - ./relay:/work/.relay:ro
+    # backend so the app can reach it; egress so it can reach Sentry.
+    networks: [backend, egress]
     read_only: true
     cap_drop: [ALL]
     security_opt:

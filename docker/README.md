@@ -8,6 +8,7 @@ Everything needed to build and run the game with its shared leaderboard. Run eve
 | `Dockerfile.dockerignore` | Keeps `node_modules`, docs, tests and so on out of the build context. |
 | `docker-compose.yml` | The real deployment: the app plus a Cloudflare Tunnel. |
 | `docker-compose.local.yml` | Local testing override: the app only, on `http://localhost:8080`. |
+| `relay/config.yml` | Sentry Relay config (proxy mode), mounted into the `relay` container. |
 | `.env.example` | Template for `docker/.env`, which is gitignored. |
 
 ## Start locally
@@ -48,8 +49,17 @@ Set these in `docker/.env`. Compose reads that file automatically.
 |---|---|---|---|
 | `TUNNEL_TOKEN` | Yes, for the real deployment | none | Cloudflare Tunnel token. Without it `cloudflared` exits. Not needed locally. |
 | `TRUST_PROXY` | No | `1` | `1` means the server takes the client address from `CF-Connecting-IP` or `X-Forwarded-For` for its rate limit. Correct behind the tunnel. Use `0` if you publish the port yourself; the local override already does. |
+| `SENTRY_DSN` | Yes | none | Sentry DSN, or `off` to disable error reporting. The server refuses to start when it is empty. The local override sets `off`. |
+| `SENTRY_ISSUES_URL` | Yes, unless `SENTRY_DSN` is `off` | none | `https` link to the Sentry issues page, used by `/admin`. |
 
 The server also reads `PORT` (8080) and `DB_PATH` (`/data/scores.db`). The image sets both, so you shouldn't need to change them.
+
+## Sentry
+
+Server and browser errors go to Sentry through the `relay` container (Sentry Relay in proxy mode, pinned to `getsentry/relay:26.4.0`). The app has no route to the internet; only `relay` does, and it forwards to `sentry.io` only.
+
+- `relay` runs in the real deployment and is parked behind a profile in the local override.
+- Config: `relay/config.yml`. The container mounts it read-only and needs no credentials in proxy mode.
 
 ## Useful commands
 
