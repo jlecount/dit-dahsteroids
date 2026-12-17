@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- `/admin` has a time range picker (1d, 3d, 7d, 30d, 90d; default 7d), kept in the page URL as `?range=`. 1d is hourly, 3d is in 3-hour blocks, the others are daily. Playing now, Maintenance, Unique IPs · today and "N today" do not change with the range.
+- `/admin` has a Players panel and tile: games per bucket for up to 6 selected callsigns, and a sortable table of every callsign that played in the range, with active buckets, games, first and last seen, time played and country.
+- `GET /admin/api/stats` takes `?range=` and returns 400 for any other value. `days`, `gamesPerDay` and `uniqueIpsPerDay` are replaced by `buckets`, `gamesPerBucket` and `uniqueIpsPerBucket`; `today`, `players` and `unnamedGames` are added.
+
 ## 1.1.0
 
 - A callsign is required before play. Players without one, including earlier players, go through the setup intro first; Settings will not clear it.
