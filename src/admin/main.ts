@@ -1,6 +1,6 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Charts come from charts.ts as escaped SVG; all other text is set with textContent.
-import { barsSvg, stackedBarsSvg } from './charts';
+import { barsSvg, stackedBarsSvg, zeroFilledBuckets } from './charts';
 
 interface AdminStats {
   days: string[];
@@ -82,19 +82,32 @@ function renderOutcomeLegend(): void {
   );
 }
 
+function renderDayRange(days: string[]): void {
+  const text = days.length === 0 ? '' : `${days[0]} to ${days[days.length - 1]} (UTC)`;
+  requiredElement<HTMLParagraphElement>('games-range').textContent = text;
+  requiredElement<HTMLParagraphElement>('ips-range').textContent = text;
+}
+
 function renderCharts(stats: AdminStats): void {
   const { days, gamesPerDay, uniqueIpsPerDay, settings } = stats;
-  requiredElement<HTMLDivElement>('games-started-chart').innerHTML = barsSvg(days, gamesPerDay.started, 'started');
+  renderDayRange(days);
+  requiredElement<HTMLDivElement>('games-started-chart').innerHTML = barsSvg(
+    days, gamesPerDay.started, 'started', 'Games started per day',
+  );
   requiredElement<HTMLDivElement>('games-outcome-chart').innerHTML = stackedBarsSvg(days, [
     { label: 'finished', values: gamesPerDay.finished, colorVar: 'finished' },
     { label: 'quit', values: gamesPerDay.quit, colorVar: 'quit' },
     { label: 'abandoned', values: gamesPerDay.abandoned, colorVar: 'abandoned' },
-  ]);
-  requiredElement<HTMLDivElement>('ips-chart').innerHTML = barsSvg(days, uniqueIpsPerDay, 'ips');
+  ], 'Games finished, quit and abandoned per day');
+  requiredElement<HTMLDivElement>('ips-chart').innerHTML = barsSvg(
+    days, uniqueIpsPerDay, 'ips', 'Unique IPs per day',
+  );
+  const wpmBuckets = zeroFilledBuckets(settings.wpm, WPM_BUCKET_WIDTH);
   requiredElement<HTMLDivElement>('settings-wpm-chart').innerHTML = barsSvg(
-    settings.wpm.map((bucket) => `${bucket.from}–${bucket.from + WPM_BUCKET_WIDTH}`),
-    settings.wpm.map((bucket) => bucket.count),
+    wpmBuckets.map((bucket) => `${bucket.from}–${bucket.from + WPM_BUCKET_WIDTH} WPM`),
+    wpmBuckets.map((bucket) => bucket.count),
     'wpm',
+    'Finished and quit games by CW speed',
   );
   renderOutcomeLegend();
 }
@@ -118,9 +131,17 @@ function renderSettings(settings: AdminStats['settings']): void {
   ]);
 }
 
+/** The Sentry issues URL when it is an https URL, otherwise null. An unparseable URL throws. */
+function sentryHref(url: string | null): string | null {
+  if (url === null) return null;
+  const parsed = new URL(url);
+  return parsed.protocol === 'https:' ? parsed.href : null;
+}
+
 function renderSentryLink(url: string | null): void {
-  sentryLink.hidden = url === null;
-  sentryLink.href = url ?? '#';
+  const href = sentryHref(url);
+  sentryLink.hidden = href === null;
+  sentryLink.href = href ?? '#';
 }
 
 function render(stats: AdminStatsResponse): void {
@@ -151,6 +172,8 @@ async function postMaintenance(url: string): Promise<void> {
     }
     setStatus('');
     await loadStats();
+  } catch (error: unknown) {
+    setStatus(`Request failed: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     setPending(false);
   }

@@ -1,15 +1,21 @@
 // Inline SVG bar charts for the /admin page.
-// Owns the geometry and escaping of chart markup. Does not fetch data or touch the DOM.
+// Owns the geometry, escaping and accessible names of chart markup, and gap-filling of histogram buckets.
+// Does not fetch data or touch the DOM. Day ranges are rendered by the page, not inside the SVG, because
+// the SVG stretches to the container width and its text would stretch with it.
 
-const WIDTH = 600;
-const HEIGHT = 120;
-const LABEL_BAND = 16;
+const VIEW_WIDTH = 600;
+const VIEW_HEIGHT = 120;
 const GAP_RATIO = 0.25;
 
 export interface ChartSeries {
   label: string;
   values: number[];
   colorVar: string;
+}
+
+export interface WpmBucket {
+  from: number;
+  count: number;
 }
 
 function escapeHtml(text: string): string {
@@ -21,38 +27,28 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function svgOpen(): string {
-  return `<svg class="chart" viewBox="0 0 ${WIDTH} ${HEIGHT}" role="img">`;
+function svgOpen(name: string): string {
+  return `<svg class="chart" viewBox="0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(name)}">`;
 }
 
 function barRect(x: number, y: number, width: number, height: number, colorVar: string, title: string): string {
   return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${width.toFixed(2)}" height="${height.toFixed(2)}" fill="var(--${escapeHtml(colorVar)})"><title>${escapeHtml(title)}</title></rect>`;
 }
 
-function dayLabels(days: string[]): string {
-  if (days.length === 0) return '';
-  const label = (x: number, anchor: string, value: string) =>
-    `<text x="${x.toFixed(2)}" y="${HEIGHT - 2}" text-anchor="${anchor}">${escapeHtml(value)}</text>`;
-  const first = label(0, 'start', days[0]);
-  return days.length === 1 ? first : first + label(WIDTH, 'end', days[days.length - 1]);
-}
-
 /**
  * Stacked bars: one column per day, one segment per series in order from the bottom.
- * Each non-zero segment is a rect with a title "<label> <day>: <value>".
+ * Each non-zero segment is a rect with a title "<label> <day>: <value>". `name` is the chart's accessible name.
  */
-export function stackedBarsSvg(days: string[], series: ChartSeries[]): string {
-  const slot = days.length === 0 ? WIDTH : WIDTH / days.length;
+export function stackedBarsSvg(days: string[], series: ChartSeries[], name: string): string {
+  const slot = days.length === 0 ? VIEW_WIDTH : VIEW_WIDTH / days.length;
   const barWidth = slot * (1 - GAP_RATIO);
-  const plotHeight = HEIGHT - LABEL_BAND;
-  const totals = days.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
-  const maxTotal = Math.max(0, ...totals);
-  const scale = maxTotal > 0 ? plotHeight / maxTotal : 0;
+  const maxTotal = Math.max(0, ...days.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)));
+  const scale = maxTotal > 0 ? VIEW_HEIGHT / maxTotal : 0;
 
   const rects: string[] = [];
   days.forEach((day, i) => {
     const x = i * slot + (slot - barWidth) / 2;
-    let stackTop = plotHeight;
+    let stackTop = VIEW_HEIGHT;
     for (const s of series) {
       const value = s.values[i] ?? 0;
       if (value === 0) continue;
@@ -61,16 +57,15 @@ export function stackedBarsSvg(days: string[], series: ChartSeries[]): string {
       rects.push(barRect(x, stackTop, barWidth, height, s.colorVar, `${s.label} ${day}: ${value}`));
     }
   });
-  return `${svgOpen()}${rects.join('')}${dayLabels(days)}</svg>`;
+  return `${svgOpen(name)}${rects.join('')}</svg>`;
 }
 
-/** Single-series bars: one column per label, titled "<label>: <value>". */
-export function barsSvg(labels: string[], values: number[], colorVar: string): string {
-  const slot = labels.length === 0 ? WIDTH : WIDTH / labels.length;
+/** Single-series bars: one column per label, titled "<label>: <value>". `name` is the chart's accessible name. */
+export function barsSvg(labels: string[], values: number[], colorVar: string, name: string): string {
+  const slot = labels.length === 0 ? VIEW_WIDTH : VIEW_WIDTH / labels.length;
   const barWidth = slot * (1 - GAP_RATIO);
-  const plotHeight = HEIGHT - LABEL_BAND;
   const maxValue = Math.max(0, ...values);
-  const scale = maxValue > 0 ? plotHeight / maxValue : 0;
+  const scale = maxValue > 0 ? VIEW_HEIGHT / maxValue : 0;
 
   const rects: string[] = [];
   labels.forEach((label, i) => {
@@ -78,7 +73,24 @@ export function barsSvg(labels: string[], values: number[], colorVar: string): s
     if (value === 0) return;
     const height = value * scale;
     const x = i * slot + (slot - barWidth) / 2;
-    rects.push(barRect(x, plotHeight - height, barWidth, height, colorVar, `${label}: ${value}`));
+    rects.push(barRect(x, VIEW_HEIGHT - height, barWidth, height, colorVar, `${label}: ${value}`));
   });
-  return `${svgOpen()}${rects.join('')}${dayLabels(labels)}</svg>`;
+  return `${svgOpen(name)}${rects.join('')}</svg>`;
+}
+
+/**
+ * Buckets from the lowest to the highest `from` in steps of `bucketWidth`, with count 0 for buckets the input
+ * does not contain, so a gap in the histogram shows as an empty slot. Returns [] for no input.
+ */
+export function zeroFilledBuckets(buckets: WpmBucket[], bucketWidth: number): WpmBucket[] {
+  if (buckets.length === 0) return [];
+  const counts = new Map(buckets.map((bucket) => [bucket.from, bucket.count]));
+  const froms = buckets.map((bucket) => bucket.from);
+  const lowest = Math.min(...froms);
+  const highest = Math.max(...froms);
+  const filled: WpmBucket[] = [];
+  for (let from = lowest; from <= highest; from += bucketWidth) {
+    filled.push({ from, count: counts.get(from) ?? 0 });
+  }
+  return filled;
 }

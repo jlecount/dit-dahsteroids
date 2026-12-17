@@ -84,7 +84,7 @@
     button:disabled { opacity: 0.5; cursor: default; }
     a { color: var(--fg); }
     .chart { width: 100%; height: 120px; display: block; }
-    .chart text { fill: var(--muted); font-size: 11px; }
+    .axis { font-size: 13px; margin: 4px 0 0; }
     .grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
     @media (min-width: 720px) { .grid { grid-template-columns: 1fr 1fr; } }
     ul { list-style: none; padding: 0; margin: 0; }
@@ -114,11 +114,13 @@
     <div class="muted">Finished · quit · abandoned</div>
     <div id="games-outcome-chart"></div>
     <div class="legend" id="games-legend"></div>
+    <p class="muted axis" id="games-range"></p>
   </section>
 
   <section aria-labelledby="ips-heading">
     <h2 id="ips-heading">Unique IPs / day</h2>
     <div id="ips-chart"></div>
+    <p class="muted axis" id="ips-range"></p>
   </section>
 
   <section aria-labelledby="countries-heading">
