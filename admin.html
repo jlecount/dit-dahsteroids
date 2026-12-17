@@ -302,6 +302,8 @@
     .players td.sel span { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--edge); }
     .players tr.selected td.sel span { background: var(--swatch); border-color: var(--swatch); }
     .players td.callsign { color: var(--fg); font-weight: bold; letter-spacing: .06em; }
+    .players td.callsign a { color: inherit; text-decoration: underline dotted var(--edge); text-underline-offset: 3px; }
+    .players td.callsign a:hover { color: var(--mode); text-decoration-style: solid; }
     .players td.days { color: var(--gold); font-weight: bold; }
     .players td.dim { color: var(--dim); }
     .days-bar { display: inline-block; height: 6px; background: var(--gold); opacity: .55; margin-right: 8px; vertical-align: 1px; }

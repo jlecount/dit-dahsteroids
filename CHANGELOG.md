@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Hovering a row in the `/admin` players table shows the callsign's last and first game in the browser's local time, and the IPs and countries it played from in the range, with games from each.
+- Callsigns with a 1–2 letter prefix, one digit and a 1–3 letter suffix link to their QRZ.com page, opening in a new tab. Following the link does not toggle the row's chart line.
+- `GET /admin/api/stats` adds `ips` and `countries` to each player.
+
 ## 1.2.0
 
 - `/admin` has a time range picker (1d, 3d, 7d, 30d, 90d; default 7d), kept in the page URL as `?range=`. 1d is hourly, 3d is in 3-hour blocks, the others are daily. Playing now, Maintenance, Unique IPs · today and "N today" do not change with the range.

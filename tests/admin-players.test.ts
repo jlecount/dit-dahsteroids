@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSelection, durationText, lastSeenText, PLAYER_COLOR_VARS, reconcileSelection, sortPlayers, toggleSelection,
-  utcDateText,
+  defaultSelection, durationText, lastSeenText, localTimeText, PLAYER_COLOR_VARS, playerDetailText, qrzUrl,
+  reconcileSelection, sortPlayers, toggleSelection, utcDateText,
 } from '../src/admin/players';
 import type { PlayerStats } from '../src/admin/statsTypes';
 
@@ -16,6 +16,8 @@ const player = (name: string, overrides: Partial<PlayerStats> = {}): PlayerStats
   secondsPlayed: 0,
   country: null,
   isNew: false,
+  ips: [],
+  countries: [],
   ...overrides,
 });
 
@@ -95,4 +97,54 @@ it('formats last seen and time played', () => {
 it('reads a last-seen time on a later UTC day than now as today', () => {
   const now = Date.UTC(2026, 11, 15, 23, 58);
   expect(lastSeenText(Date.UTC(2026, 11, 16, 0, 3), now)).toBe('today');
+});
+
+describe('qrzUrl', () => {
+  it('links callsigns with a 1-2 letter prefix, one digit and a 1-3 letter suffix', () => {
+    for (const callsign of ['K1A', 'W1AW', 'K1ABC', 'AB1C', 'AB1CD', 'AB1CDE']) {
+      expect(qrzUrl(callsign)).toBe(`https://www.qrz.com/db/${callsign}`);
+    }
+  });
+
+  it('upper-cases a lower-case callsign', () => {
+    expect(qrzUrl('w1aw')).toBe('https://www.qrz.com/db/W1AW');
+  });
+
+  it('does not link other names', () => {
+    for (const name of ['ALPHA', 'ABC1DE', 'W12AB', 'W1ABCD', '1AB', 'W1AW/P', 'K 1AB', '']) {
+      expect(qrzUrl(name)).toBeNull();
+    }
+  });
+});
+
+describe('player detail text', () => {
+  it('formats a time in the given time zone with its abbreviation', () => {
+    expect(localTimeText(Date.UTC(2026, 11, 17, 16, 42), 'America/Los_Angeles')).toBe('2026-12-17 08:42 PST');
+    expect(localTimeText(Date.UTC(2026, 0, 5, 3, 7), 'UTC')).toBe('2026-01-05 03:07 UTC');
+  });
+
+  it('lists the last and first game in local time, then IPs and countries with game counts', () => {
+    const detail = playerDetailText(
+      player('W1AW', {
+        lastSeen: Date.UTC(2026, 11, 17, 16, 42),
+        firstSeen: Date.UTC(2026, 11, 1, 20, 0),
+        ips: [{ ip: '2.2.2.2', games: 2 }, { ip: '1.1.1.1', games: 1 }],
+        countries: [{ country: 'US', games: 3 }],
+      }),
+      '7d',
+      'America/Los_Angeles',
+    );
+    expect(detail).toBe([
+      'W1AW',
+      'Last game: 2026-12-17 08:42 PST',
+      'First game: 2026-12-01 12:00 PST',
+      'IPs · 7d: 2.2.2.2 (2), 1.1.1.1 (1)',
+      'Countries · 7d: US (3)',
+    ].join('\n'));
+  });
+
+  it('says none when the range has no IPs or countries', () => {
+    const detail = playerDetailText(player('ALPHA'), '1d', 'UTC');
+    expect(detail.split('\n').slice(3)).toEqual(['IPs · 1d: none', 'Countries · 1d: none']);
+  });
 });

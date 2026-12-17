@@ -7,6 +7,8 @@ import {
   MAX_SELECTED,
   lastSeenText,
   durationText,
+  playerDetailText,
+  qrzUrl,
   reconcileSelection,
   sortPlayers,
   toggleSelection,
@@ -23,6 +25,8 @@ const ACTIVE_BAR_MAX_WIDTH = 40;
 const TOOLTIP_OFFSET = 12;
 /** Position of the hidden cursor line, outside the plot. */
 const HIDDEN_CURSOR_X = -10;
+/** The browser's IANA time zone, used for the times in the row hover text. */
+const BROWSER_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 interface PanelColumn {
   key: PlayerSortKey;
@@ -187,6 +191,19 @@ function renderTableHead(stats: AdminStats): void {
   }));
 }
 
+/** A QRZ.com link opening in a new tab when the name is shaped like a callsign, otherwise the plain name. */
+function callsignElement(name: string): HTMLElement {
+  const href = qrzUrl(name);
+  if (href === null) return textElement('span', '', name);
+  const link = textElement('a', '', name) as HTMLAnchorElement;
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  // The row toggles the chart selection on click; following the link should not.
+  link.addEventListener('click', (event) => event.stopPropagation());
+  return link;
+}
+
 function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTableRowElement {
   const row = document.createElement('tr');
   const colorVar = selection.get(player.name);
@@ -194,6 +211,7 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
     row.className = 'selected';
     row.style.setProperty('--swatch', `var(--${colorVar})`);
   }
+  row.title = playerDetailText(player, stats.range, BROWSER_TIME_ZONE);
   row.addEventListener('click', () => {
     selection = toggleSelection(selection, player.name);
     redraw();
@@ -203,7 +221,8 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
   swatchCell.className = 'sel';
   swatchCell.append(document.createElement('span'));
 
-  const callsignCell = textElement('td', 'text callsign', player.name);
+  const callsignCell = textElement('td', 'text callsign', '');
+  callsignCell.append(callsignElement(player.name));
   if (player.isNew) callsignCell.append(textElement('span', 'new-tag', 'NEW'));
 
   const bar = document.createElement('span');

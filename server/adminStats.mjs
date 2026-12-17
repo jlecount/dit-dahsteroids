@@ -36,6 +36,26 @@ function series(count, rowsByIndex, field) {
 }
 
 /**
+ * For each named player in `inWindow = [start, end)`, the distinct non-null values of `column` with the number of
+ * games for each, most games first and ties by value ascending. `column` is one of the fixed names the callers pass.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {'ip' | 'country'} column
+ * @param {number[]} inWindow
+ * @returns {Map<string, { value: string, games: number }[]>}
+ */
+function groupedCounts(db, column, inWindow) {
+  const rows = db.prepare(`SELECT name, ${column} AS value, COUNT(*) AS games FROM games
+    WHERE played_at >= ? AND played_at < ? AND name <> '' AND ${column} IS NOT NULL
+    GROUP BY name, value ORDER BY name, games DESC, value ASC`).all(...inWindow);
+  const valuesByName = new Map();
+  for (const { name, value, games } of rows) {
+    if (!valuesByName.has(name)) valuesByName.set(name, []);
+    valuesByName.get(name).push({ value, games });
+  }
+  return valuesByName;
+}
+
+/**
  * Per-callsign figures for the players panel over `inWindow = [start, end)`, one entry per non-empty name that
  * played in the window, sorted by name ascending.
  * @param {import('node:sqlite').DatabaseSync} db
@@ -56,6 +76,9 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
   const countryByName = new Map(db.prepare(`SELECT name, country, MAX(played_at) AS lastPlayedAt FROM games
     WHERE name IN (${activeNamesSql}) GROUP BY name`)
     .all(...inWindow).map((row) => [row.name, row.country]));
+
+  const ipsByName = groupedCounts(db, 'ip', inWindow);
+  const countriesByName = groupedCounts(db, 'country', inWindow);
 
   const playerByName = new Map();
   for (const row of perBucketRows) {
@@ -80,6 +103,8 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
         secondsPlayed: Math.round(seconds),
         country: countryByName.get(name) ?? null,
         isNew: allTime.firstSeen >= windowStart,
+        ips: (ipsByName.get(name) ?? []).map(({ value, games: count }) => ({ ip: value, games: count })),
+        countries: (countriesByName.get(name) ?? []).map(({ value, games: count }) => ({ country: value, games: count })),
       };
     })
     .sort((a, b) => (a.name < b.name ? -1 : 1));

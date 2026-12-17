@@ -398,13 +398,30 @@ describe('stats', () => {
       expect(stats.unnamedGames).toBe(2);
       expect(stats.players[0]).toEqual({
         name: 'ALPHA', perBucket: [0, 0, 0, 1, 0, 0, 2], activeBuckets: 2, games: 3, gamesAll: 4,
-        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false,
+        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false, ips: [], countries: [
+          { country: 'US', games: 2 }, { country: 'DE', games: 1 },
+        ],
       });
       expect(stats.players[1]).toEqual({
         name: 'BRAVO', perBucket: [0, 0, 0, 0, 0, 0, 1], activeBuckets: 1, games: 1, gamesAll: 1,
-        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true,
+        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true, ips: [], countries: [],
       });
       expect((await getStats(base, '30d')).players.map((p) => p.name)).toEqual(['ALPHA', 'BRAVO', 'CHARLIE']);
+    });
+  });
+
+  it('lists the IPs a player used in the window with games from each, most games first', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now - 30 * DAY, ip: '9.9.9.9' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: '2.2.2.2' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: '1.1.1.1' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: now, ip: '2.2.2.2' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: now, ip: null });
+      seedGame(dbPath, { name: 'BRAVO', state: 'quit', playedAt: now, ip: '3.3.3.3' });
+      const { players } = await getStats(base, '7d');
+      expect(players[0].ips).toEqual([{ ip: '2.2.2.2', games: 2 }, { ip: '1.1.1.1', games: 1 }]);
+      expect(players[1].ips).toEqual([{ ip: '3.3.3.3', games: 1 }]);
     });
   });
 

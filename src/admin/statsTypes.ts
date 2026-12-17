@@ -20,6 +20,10 @@ export interface PlayerStats {
   secondsPlayed: number;
   country: string | null;
   isNew: boolean;
+  /** IPs used in the range with the games from each, most games first. */
+  ips: { ip: string; games: number }[];
+  /** Countries seen in the range with the games from each, most games first. */
+  countries: { country: string; games: number }[];
 }
 
 export interface AdminStats {

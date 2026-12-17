@@ -123,3 +123,43 @@ export const durationText = (seconds: number): string => {
 
 /** The UTC calendar date as YYYY-MM-DD. */
 export const utcDateText = (time: number): string => new Date(time).toISOString().slice(0, 10);
+
+/** Amateur radio callsign: 1–2 letter prefix, one digit, 1–3 letter suffix (1x1 through 2x3). */
+const CALLSIGN_PATTERN = /^[A-Z]{1,2}[0-9][A-Z]{1,3}$/i;
+
+/** The QRZ.com lookup URL for a name shaped like a callsign, otherwise null. */
+export const qrzUrl = (name: string): string | null =>
+  CALLSIGN_PATTERN.test(name) ? `https://www.qrz.com/db/${name.toUpperCase()}` : null;
+
+/** "YYYY-MM-DD HH:MM ZZZ" for an epoch-millisecond time in the given IANA time zone, 24-hour clock. */
+export const localTimeText = (time: number, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'short',
+  }).formatToParts(new Date(time));
+  const part = (type: Intl.DateTimeFormatPartTypes): string => {
+    const found = parts.find((entry) => entry.type === type);
+    if (found === undefined) throw new Error(`date format has no ${type} part`);
+    return found.value;
+  };
+  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')} ${part('timeZoneName')}`;
+};
+
+const countedList = (entries: { label: string; games: number }[]): string =>
+  entries.length === 0 ? 'none' : entries.map(({ label, games }) => `${label} (${games})`).join(', ');
+
+/** Hover text for a player row: callsign, last and first game in `timeZone`, and the range's IPs and countries. */
+export const playerDetailText = (player: PlayerStats, range: string, timeZone: string): string =>
+  [
+    player.name,
+    `Last game: ${localTimeText(player.lastSeen, timeZone)}`,
+    `First game: ${localTimeText(player.firstSeen, timeZone)}`,
+    `IPs · ${range}: ${countedList(player.ips.map(({ ip, games }) => ({ label: ip, games })))}`,
+    `Countries · ${range}: ${countedList(player.countries.map(({ country, games }) => ({ label: country, games })))}`,
+  ].join('\n');
