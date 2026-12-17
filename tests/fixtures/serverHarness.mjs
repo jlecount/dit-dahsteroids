@@ -1,6 +1,6 @@
 // Shared helpers for tests that run the server over HTTP. Each test gets its own database file.
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -10,13 +10,29 @@ import { chunkRequestBody } from '../../src/training/chunkQueue.ts';
 
 export const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-harness-')), 'db.sqlite');
 
+// Writes a minimal built game (dist/index.html and dist/assets/a.js) beside the database, then starts the server on it.
 export const startServer = async (dbPath, opts = {}) => {
-  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, ...opts });
+  const distDir = join(dbPath, '..', 'dist');
+  mkdirSync(join(distDir, 'assets'), { recursive: true });
+  writeFileSync(join(distDir, 'index.html'), '<!doctype html><title>game</title>');
+  writeFileSync(join(distDir, 'assets', 'a.js'), 'console.log("a");');
+  const server = createApp({ dbPath, distDir, trustProxy: true, ...opts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };
 
 export const stopServer = (server) => new Promise((r) => server.close(r));
+
+// Starts a server on a fresh database for the duration of run({ dbPath, base }), then stops it.
+export const withServer = async (options, run) => {
+  const dbPath = tempDbPath();
+  const { server, base } = await startServer(dbPath, options);
+  try {
+    await run({ dbPath, base });
+  } finally {
+    await stopServer(server);
+  }
+};
 
 // Chunks for one game: chunk 0 opens each level with its first event, the tick sends events up to splitAt in
 // each level, and the final chunk closes the game with the rest.

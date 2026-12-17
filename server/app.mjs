@@ -7,6 +7,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
+import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
@@ -209,6 +210,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   );
   ${GAMES_RANK_INDEX_SQL};`);
   addCountryColumnIfMissing(db);
+  const maintenance = createMaintenance(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
   // This runs on every startup, so a scores-<id> row deleted from games is re-inserted unless its scores row is also deleted.
@@ -268,6 +270,11 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     res.end(body);
   }
   const json = (res, status, obj) => send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  const retryAfter = { 'Retry-After': String(MAINTENANCE_RETRY_AFTER_SECONDS) };
+  const sendMaintenanceApi = (res) => send(res, 503, JSON.stringify({ error: 'maintenance' }),
+    { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...retryAfter });
+  const sendMaintenancePage = (req, res) => send(res, 503, req.method === 'HEAD' ? undefined : MAINTENANCE_PAGE_HTML,
+    { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', ...retryAfter });
 
   function readBody(req) {
     return new Promise((resolve, reject) => {
@@ -355,12 +362,15 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   }
 
   async function api(req, res, path) {
+    if (maintenance.isUp()) return sendMaintenanceApi(res);
     if (path === '/api/games' && req.method === 'POST') {
       if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
       let body;
       try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
       const problem = chunkProblem(body);
       if (problem !== null) return json(res, 400, { error: problem });
+      // Checked here, with no await between this check and the ingest, so no chunk is stored after maintenance is up.
+      if (maintenance.isUp()) return sendMaintenanceApi(res);
       ingestChunk(body, clientIp(req), countryOf(req));
       return json(res, 201, { ok: true });
     }
@@ -378,6 +388,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     if (file !== distDir && !file.startsWith(distDir + sep)) return send(res, 403, 'forbidden');
     try {
       if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+      if (extname(file) === '.html' && maintenance.isUp()) return sendMaintenancePage(req, res);
       const body = await readFile(file);
       const hashed = rel.includes(`${sep}assets${sep}`) || rel.startsWith(`${sep}assets${sep}`);
       return send(res, 200, req.method === 'HEAD' ? undefined : body, {
@@ -389,10 +400,43 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     }
   }
 
+  /** POST /admin/* handlers. Every admin POST must carry X-Admin-Request: 1, which a cross-site form cannot send. */
+  async function admin(req, res, url) {
+    if (req.method === 'POST' && req.headers['x-admin-request'] !== '1') return json(res, 400, { error: 'missing X-Admin-Request' });
+    if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
+    return json(res, 404, { error: 'not found' });
+  }
+
+  const MAINTENANCE_PARAMS = ['only_if_idle', 'dismiss'];
+  /** Rules from spec section 3: only the value 'true' is accepted, each parameter at most once, and never both. */
+  function maintenancePage(res, params) {
+    const keys = [...params.keys()];
+    const unknownOrBad = [...params.entries()].some(([k, v]) => !MAINTENANCE_PARAMS.includes(k) || v !== 'true');
+    if (unknownOrBad || new Set(keys).size !== keys.length) return json(res, 400, { error: 'bad request' });
+    const onlyIfIdle = params.has('only_if_idle');
+    const dismiss = params.has('dismiss');
+    if (onlyIfIdle && dismiss) return json(res, 400, { error: 'bad request' });
+
+    if (dismiss) {
+      maintenance.dismiss();
+      return json(res, 200, { ok: true });
+    }
+    // The active check and putUp run in this one synchronous step, so no chunk is handled between them.
+    if (onlyIfIdle) {
+      const active = maintenance.activeGameCount(Date.now());
+      if (active > 0) return json(res, 424, { active });
+    }
+    maintenance.putUp(Date.now());
+    return json(res, 200, { ok: true });
+  }
+
   const server = createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://x').pathname;
-    const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, games: db.prepare('SELECT COUNT(*) n FROM games').get().n }))
-      : path.startsWith('/api/') ? api(req, res, path) : serveStatic(req, res, path);
+    const url = new URL(req.url ?? '/', 'http://x');
+    const path = url.pathname;
+    const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, games: db.prepare('SELECT COUNT(*) n FROM games').get().n, maintenance: maintenance.isUp() }))
+      : path === '/admin' || path.startsWith('/admin/') ? admin(req, res, url)
+      : path.startsWith('/api/') ? api(req, res, path)
+      : serveStatic(req, res, path);
     run.catch(() => { if (!res.headersSent) send(res, 500, 'server error'); else res.end(); });
   });
   server.on('close', () => db.close());

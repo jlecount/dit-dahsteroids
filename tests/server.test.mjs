@@ -458,7 +458,7 @@ describe('server: games', () => {
   it('reports the stored game count on /healthz', async () => {
     await postGame();
     await postGame();
-    expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true, games: 2 });
+    expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true, games: 2, maintenance: false });
   });
 
   it('no longer accepts POST /api/scores', async () => {
