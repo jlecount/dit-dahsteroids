@@ -18,7 +18,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'dist/index.html'), '<h1>hi</h1>');
   writeFileSync(join(dir, 'dist/assets/a.js'), 'x');
   writeFileSync(join(dir, 'secret.txt'), 'nope');
-  server = createApp({ dbPath: join(dir, 'db.sqlite'), distDir: join(dir, 'dist'), trustProxy: true, rateLimitPerMin: 5 });
+  server = createApp({ dbPath: join(dir, 'db.sqlite'), distDir: join(dir, 'dist'), trustProxy: true, rateLimitPerMin: 5, sentry: null, sentryIssuesUrl: null });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -59,7 +59,7 @@ const postChunkAt = (baseUrl, ip, chunk, sentAt = Date.now()) => fetch(`${baseUr
 
 const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
 const startServer = async (dbPath) => {
-  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true });
+  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, sentry: null, sentryIssuesUrl: null });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };

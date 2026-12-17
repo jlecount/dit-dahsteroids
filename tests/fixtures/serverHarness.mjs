@@ -17,7 +17,7 @@ export const startServer = async (dbPath, opts = {}) => {
   writeFileSync(join(distDir, 'index.html'), '<!doctype html><title>game</title>');
   writeFileSync(join(distDir, 'assets', 'a.js'), 'console.log("a");');
   writeFileSync(join(distDir, 'admin.html'), '<!doctype html><title>admin</title><h1>admin</h1>');
-  const server = createApp({ dbPath, distDir, trustProxy: true, ...opts });
+  const server = createApp({ dbPath, distDir, trustProxy: true, sentry: null, sentryIssuesUrl: null, ...opts });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };

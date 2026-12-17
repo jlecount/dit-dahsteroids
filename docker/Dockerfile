@@ -13,6 +13,7 @@ RUN pnpm build
 FROM node:22-alpine
 ENV NODE_ENV=production PORT=8080 DB_PATH=/data/scores.db
 WORKDIR /app
+COPY package.json ./
 COPY server ./server
 # The server imports the scoring rules shared with the client.
 COPY shared ./shared

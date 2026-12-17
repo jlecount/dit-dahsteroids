@@ -9,6 +9,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS, ACTIVE_WITHIN_MS } from './maintenance.mjs';
 import { adminStats } from './adminStats.mjs';
+import { envelopeDsn } from './sentry.mjs';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
 export const TOP_N = 10;
@@ -196,8 +197,13 @@ function migrateGamesTableWithoutState(db) {
   }
 }
 
-/** @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number }} opts */
-export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60 }) {
+/**
+ * @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number,
+ *   sentry: import('./sentry.mjs').SentryReporter | null, sentryIssuesUrl: string | null }} opts
+ */
+export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60, sentry, sentryIssuesUrl }) {
+  if (sentry === undefined) throw new Error('createApp: sentry must be a reporter or null');
+  if (sentryIssuesUrl === undefined) throw new Error('createApp: sentryIssuesUrl must be a string or null');
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
   migrateGamesTableWithoutState(db);
@@ -242,14 +248,19 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     WHERE scoring_version = ? AND state = 'finished' AND score > 0
     ORDER BY score DESC, received_at ASC LIMIT ?`);
 
-  const hits = new Map(); // ip -> timestamps of recent POSTs
-  function limited(ip, now) {
-    const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
-    recent.push(now);
-    hits.set(ip, recent);
-    if (hits.size > 5000) for (const [k, v] of hits) if (v.every((t) => now - t >= 60_000)) hits.delete(k);
-    return recent.length > rateLimitPerMin;
-  }
+  // Each bucket counts the POSTs per client address in the last minute and reports whether this one is over the limit.
+  const rateLimiter = (perMin) => {
+    const hits = new Map(); // ip -> timestamps of recent POSTs
+    return (ip, now) => {
+      const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
+      recent.push(now);
+      hits.set(ip, recent);
+      if (hits.size > 5000) for (const [k, v] of hits) if (v.every((t) => now - t >= 60_000)) hits.delete(k);
+      return recent.length > perMin;
+    };
+  };
+  const chunksLimited = rateLimiter(rateLimitPerMin);
+  const sentryLimited = rateLimiter(rateLimitPerMin);
 
   const clientIp = (req) => {
     if (trustProxy) {
@@ -313,7 +324,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       problem = e.message;
     }
     if (problem !== null) {
-      console.error(`cannot rebuild game ${gameId}: ${problem}`);
+      const text = `cannot rebuild game ${gameId}: ${problem}`;
+      console.error(text);
+      sentry?.captureMessage(text, 'error');
       return;
     }
 
@@ -323,13 +336,17 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     }
     const score = scoreGameRecord(getScoringVersion(scoringVersion), record);
     if (!Number.isFinite(score)) {
-      console.error(`non-finite score for game ${gameId}: ${score}`);
+      const text = `non-finite score for game ${gameId}: ${score}`;
+      console.error(text);
+      sentry?.captureMessage(text, 'error');
       return;
     }
     finishGame.run('finished', score, finiteOrNull(record.finalScore), ...summaryOf(record), JSON.stringify(record), gameId);
     setReceivedAt.run(now, gameId);
     if (score !== record.finalScore) {
-      console.warn(`score mismatch for game ${gameId}: client ${record.finalScore} server ${score}`);
+      const text = `score mismatch for game ${gameId}: client ${record.finalScore} server ${score}`;
+      console.warn(text);
+      sentry?.captureMessage(text, 'warning');
     }
   }
 
@@ -365,7 +382,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   async function api(req, res, path) {
     if (maintenance.isUp()) return sendMaintenanceApi(res);
     if (path === '/api/games' && req.method === 'POST') {
-      if (limited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
+      if (chunksLimited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
       let body;
       try { body = JSON.parse(await readBody(req)); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
       const problem = chunkProblem(body);
@@ -378,7 +395,27 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     if (path === '/api/scores' && req.method === 'GET') {
       return json(res, 200, top.all(CURRENT_SCORING_VERSION, TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
     }
+    if (path === '/api/client-config' && req.method === 'GET') {
+      return json(res, 200, { sentryDsn: sentry?.dsn ?? null, release: sentry?.release ?? null });
+    }
+    if (path === '/api/sentry' && req.method === 'POST') return forwardSentryEnvelope(req, res);
     return json(res, 404, { error: 'not found' });
+  }
+
+  /** POST /api/sentry: forwards a browser envelope to Relay when its header names the configured DSN. */
+  async function forwardSentryEnvelope(req, res) {
+    if (sentry === null) return json(res, 503, { error: 'sentry off' });
+    if (sentryLimited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
+    let envelope;
+    try { envelope = await readBody(req); } catch (e) { return json(res, e.status ?? 400, { error: 'bad request' }); }
+    if (envelopeDsn(envelope) !== sentry.dsn) return json(res, 400, { error: 'wrong dsn' });
+    let relayStatus;
+    try {
+      relayStatus = await sentry.forward(envelope);
+    } catch {
+      return json(res, 502, { error: 'relay unreachable' });
+    }
+    return send(res, relayStatus, '');
   }
 
   async function serveStatic(req, res, path) {
@@ -415,11 +452,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     return send(res, 200, body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
   }
 
-  // Sentry is wired in a later change; until then the admin page has no issues link.
   const adminStatsResponse = () => ({
     ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, activeWithinMs: ACTIVE_WITHIN_MS }),
     maintenance: { up: maintenance.isUp(), since: maintenance.since() },
-    sentryIssuesUrl: null,
+    sentryIssuesUrl,
   });
 
   const MAINTENANCE_PARAMS = ['only_if_idle', 'dismiss'];
@@ -452,7 +488,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       : path === '/admin' || path.startsWith('/admin/') ? admin(req, res, url)
       : path.startsWith('/api/') ? api(req, res, path)
       : serveStatic(req, res, path);
-    run.catch(() => { if (!res.headersSent) send(res, 500, 'server error'); else res.end(); });
+    run.catch((e) => {
+      sentry?.captureException(e);
+      if (!res.headersSent) send(res, 500, 'server error'); else res.end();
+    });
   });
   server.on('close', () => db.close());
   return server;
