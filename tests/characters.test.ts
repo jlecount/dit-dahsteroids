@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHARACTER_POOLS, characterChoices, characterSetFor, cleanPool, kochLengthForIndex, presetPool } from '../src/ui/characters';
+import { CHARACTER_POOLS, characterChoices, characterSetFor, cleanPool, kochLengthForIndex, presetPool, selectCharacterSet, startingChoice, typeCustomCharacters } from '../src/ui/characters';
 import { DIGITS, LETTERS } from '../src/cw/alphabet';
 
 describe('character choices', () => {
@@ -68,5 +68,35 @@ describe('kochLengthForIndex', () => {
     expect(kochLengthForIndex(1)).toBe(2);
     expect(kochLengthForIndex(5)).toBe(6);
     expect(kochLengthForIndex(39)).toBe(40);
+  });
+});
+
+describe('custom characters are kept across set changes', () => {
+  it('starts with the saved custom characters', () => {
+    expect(startingChoice({ pool: LETTERS, kochLength: 2, customPool: ['A', 'B'] }).customPool).toEqual(['A', 'B']);
+  });
+
+  it('treats a current custom pool as the custom characters, so it wins over the saved ones', () => {
+    expect(startingChoice({ pool: ['Q', '?'], kochLength: 2, customPool: ['A', 'B'] }).customPool).toEqual(['Q', '?']);
+  });
+
+  it('switching to a preset keeps the custom characters', () => {
+    const custom = { pool: ['Q', '?'], kochLength: 3, customPool: ['Q', '?'] };
+    expect(selectCharacterSet(custom, 'letters')).toEqual({ pool: [...LETTERS], kochLength: 3, customPool: ['Q', '?'] });
+  });
+
+  it('switching back to Custom restores the custom characters', () => {
+    const letters = { pool: [...LETTERS], kochLength: 3, customPool: ['Q', '?'] };
+    expect(selectCharacterSet(letters, 'custom')).toEqual({ pool: ['Q', '?'], kochLength: 3, customPool: ['Q', '?'] });
+  });
+
+  it('switching to Custom with no custom characters keeps the current pool', () => {
+    const koch = { pool: ['K', 'M'], kochLength: 2, customPool: [] };
+    expect(selectCharacterSet(koch, 'custom')).toEqual({ pool: ['K', 'M'], kochLength: 2, customPool: [] });
+  });
+
+  it('typing in the Custom box sets both the pool and the custom characters', () => {
+    const letters = { pool: [...LETTERS], kochLength: 2, customPool: ['Q'] };
+    expect(typeCustomCharacters(letters, 'xy#')).toEqual({ pool: ['X', 'Y'], kochLength: 2, customPool: ['X', 'Y'] });
   });
 });

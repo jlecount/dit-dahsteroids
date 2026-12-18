@@ -7,7 +7,7 @@ import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
-import { characterChoices, characterSetFor, charactersPicker, type CharacterChoice } from './characters';
+import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
 
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
@@ -103,7 +103,7 @@ export function settingsPanel(
     const preset = getScoringVersion(CURRENT_SCORING_VERSION).presets[chosen as PresetDifficulty];
     for (const id of ARCADE_SLIDERS) setSlider(id, preset[id]);
   }));
-  let characters: CharacterChoice = { pool: [...config.pool], kochLength: config.kochLength };
+  let characters: CharacterChoice = startingChoice({ pool: config.pool, kochLength: config.kochLength, customPool: config.customPool });
   q('characters-slot').replaceWith(charactersPicker('settings-chars', characters, (chosen) => { characters = chosen; }));
   for (const r of el.querySelectorAll<HTMLInputElement>('input[type=range]')) {
     r.addEventListener('input', () => { q(r.id + '-v').textContent = r.value; });
@@ -114,7 +114,7 @@ export function settingsPanel(
     if (!callsign) { q('err').textContent = 'A callsign is required: letters, digits, / or -.'; return; }
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
-      mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool: characters.pool,
+      mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool: characters.pool, customPool: characters.customPool,
       wpm: n('wpm'), sidetone: n('sidetone'), volume: n('volume'), sfx: q<HTMLSelectElement>('sfx').value === 'on', sfxVolume: n('sfxVolume'), repeatGap: n('repeatGap'),
       sendWpm: n('sendWpm'), keyer: q<HTMLSelectElement>('keyer').value, paddleDevice: q<HTMLSelectElement>('device').value, paddleReverse: q<HTMLSelectElement>('reverse').value === 'yes',
       maxRepeats: config.maxRepeats, extraCharUnits: config.extraCharUnits, kochLength: characters.kochLength,
@@ -332,10 +332,10 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       // The picker does not re-render this step on change, so focus stays in the Custom box while typing.
       body: (s) => {
         draftPool = [...h.config().pool];
-        const start: CharacterChoice = { pool: h.config().pool, kochLength: h.config().kochLength };
+        const start: CharacterChoice = { pool: h.config().pool, kochLength: h.config().kochLength, customPool: h.config().customPool };
         return charactersPicker('ob-chars', start, (c) => {
           draftPool = c.pool;
-          if (c.pool.length > 0) h.onChange({ pool: c.pool, kochLength: c.kochLength });
+          if (c.pool.length > 0) h.onChange({ pool: c.pool, kochLength: c.kochLength, customPool: c.customPool });
           h.onLegend(s.legend?.() ?? '');
           syncNext();
         });

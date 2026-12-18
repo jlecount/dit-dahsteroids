@@ -9,10 +9,15 @@ import { KOCH_MIN_LENGTH, KOCH_ORDER, isKochPool, kochPool } from '../training/k
 
 export type CharacterSet = 'koch' | 'letters' | 'numbers' | 'lettersNumbers' | 'custom';
 
-/** The pool and Koch length the characters picker reports. The pool and kochLength stay in step for the Koch choice. */
+/**
+ * The pool, Koch length and custom characters the characters picker reports. The pool and
+ * kochLength stay in step for the Koch choice. customPool holds the characters last typed
+ * under Custom and is kept while a preset is chosen.
+ */
 export interface CharacterChoice {
   pool: string[];
   kochLength: number;
+  customPool: string[];
 }
 
 /** Fixed presets. The Koch course is not listed here because its pool depends on the saved length. */
@@ -65,18 +70,38 @@ export function kochLengthForIndex(index: number): number {
   return Math.max(KOCH_MIN_LENGTH, index + 1);
 }
 
+/** The picker's starting choice. A pool that matches no preset is the custom characters. */
+export function startingChoice(saved: CharacterChoice): CharacterChoice {
+  const customPool = characterSetFor(saved.pool, saved.kochLength) === 'custom' ? saved.pool : saved.customPool;
+  return { pool: [...saved.pool], kochLength: saved.kochLength, customPool: [...customPool] };
+}
+
+/** The choice after picking `set`. Custom restores the custom characters, or keeps the current pool when there are none. */
+export function selectCharacterSet(choice: CharacterChoice, set: CharacterSet): CharacterChoice {
+  const pool = set !== 'custom' ? presetPool(set, choice.kochLength)
+    : choice.customPool.length > 0 ? [...choice.customPool]
+    : [...choice.pool];
+  return { pool, kochLength: choice.kochLength, customPool: [...choice.customPool] };
+}
+
+/** The choice after typing `text` in the Custom box: the cleaned text is both the pool and the custom characters. */
+export function typeCustomCharacters(choice: CharacterChoice, text: string): CharacterChoice {
+  const pool = cleanPool(text);
+  return { pool, kochLength: choice.kochLength, customPool: [...pool] };
+}
+
 /**
  * Builds the characters fieldset. `choice` is the starting pool and Koch length. `onChange`
  * is called with the new choice whenever a radio, a Koch row button, or the Custom box
- * changes it. Picking a non-Koch choice keeps `kochLength`. The Custom box is not
- * rewritten while typing.
+ * changes it. Picking a non-Koch choice keeps `kochLength`. Picking Custom restores the
+ * custom characters. The Custom box is not rewritten while typing.
  */
 export function charactersPicker(
   name: string,
   initial: CharacterChoice,
   onChange: (choice: CharacterChoice) => void,
 ): HTMLElement {
-  let choice: CharacterChoice = { pool: [...initial.pool], kochLength: initial.kochLength };
+  let choice: CharacterChoice = startingChoice(initial);
 
   const customPane = document.createElement('div');
   const boxLabel = document.createElement('label');
@@ -91,7 +116,7 @@ export function charactersPicker(
   box.style.textTransform = 'uppercase';
   box.value = choice.pool.join('');
   box.addEventListener('input', () => {
-    choice = { pool: cleanPool(box.value), kochLength: choice.kochLength };
+    choice = typeCustomCharacters(choice, box.value);
     onChange(choice);
   });
 
@@ -110,7 +135,7 @@ export function charactersPicker(
     button.textContent = ch;
     button.addEventListener('click', () => {
       const kochLength = kochLengthForIndex(index);
-      choice = { pool: kochPool(kochLength), kochLength };
+      choice = { pool: kochPool(kochLength), kochLength, customPool: choice.customPool };
       box.value = choice.pool.join('');
       renderKochStart();
       onChange(choice);
@@ -135,7 +160,7 @@ export function charactersPicker(
     selected: characterSetFor(choice.pool, choice.kochLength),
     panes: { koch: kochPane, custom: customPane },
     onSelect: (set) => {
-      if (set !== 'custom') choice = { pool: presetPool(set, choice.kochLength), kochLength: choice.kochLength };
+      choice = selectCharacterSet(choice, set);
       box.value = choice.pool.join('');
       onChange(choice);
     },
