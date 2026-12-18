@@ -334,6 +334,17 @@ describe('stats', () => {
     });
   });
 
+  it('the bucket join uses a games.played_at index instead of scanning games once per bucket', async () => {
+    await withServer({}, async ({ dbPath }) => {
+      const indexes = readRows(dbPath, "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'games_played_at'");
+      expect(indexes).toEqual([{ name: 'games_played_at' }]);
+      const plan = readRows(dbPath, `EXPLAIN QUERY PLAN
+        WITH bucket_edges(i, s, e) AS (VALUES (0, 0, 1), (1, 1, 2))
+        SELECT b.i, COUNT(*) FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e GROUP BY b.i`);
+      expect(plan.map((row) => row.detail).join('\n')).toMatch(/USING (COVERING )?INDEX games_played_at/);
+    });
+  });
+
   it('checks the range before the zone', async () => {
     await withServer({}, async ({ base }) => {
       const res = await fetch(`${base}/admin/api/stats?range=bad`);

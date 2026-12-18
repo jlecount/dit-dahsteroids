@@ -174,6 +174,7 @@ const GAMES_COLUMNS_SQL = `
     paused INTEGER`;
 const GAMES_RANK_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC) WHERE state = 'finished'`;
 const GAMES_BOARD_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_board ON games (scoring_version, mode, difficulty, progressive, score DESC, received_at ASC) WHERE state = 'finished'`;
+const GAMES_PLAYED_AT_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_played_at ON games (played_at)`;
 
 /** Adds the country column to a games table created before it existed. */
 function addCountryColumnIfMissing(db) {
@@ -228,7 +229,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     PRIMARY KEY (game_id, seq)
   );
   ${GAMES_RANK_INDEX_SQL};
-  ${GAMES_BOARD_INDEX_SQL};`);
+  ${GAMES_BOARD_INDEX_SQL};
+  ${GAMES_PLAYED_AT_INDEX_SQL};`);
   addCountryColumnIfMissing(db);
   addPausedColumnIfMissing(db);
   const maintenance = createMaintenance(db);
