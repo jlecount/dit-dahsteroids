@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSelection, durationText, lastSeenText, localTimeText, PLAYER_COLOR_VARS, playerDetailText, qrzUrl,
-  reconcileSelection, sortPlayers, toggleSelection, utcDateText,
+  defaultSelection, durationText, lastSeenText, PLAYER_COLOR_VARS, playerDetailText, qrzUrl,
+  reconcileSelection, sortPlayers, toggleSelection,
 } from '../src/admin/players';
 import type { PlayerStats } from '../src/admin/statsTypes';
 
@@ -84,19 +84,26 @@ describe('sortPlayers', () => {
   });
 });
 
-it('formats last seen and time played', () => {
-  const now = Date.UTC(2026, 11, 16, 0, 5);
-  expect(lastSeenText(Date.UTC(2026, 11, 16, 0, 1), now)).toBe('today');
-  expect(lastSeenText(Date.UTC(2026, 11, 15, 23, 59), now)).toBe('yesterday');
-  expect(lastSeenText(Date.UTC(2026, 11, 12, 12), now)).toBe('4 days ago');
-  expect(durationText(0)).toBe('0h 00m');
-  expect(durationText(3725)).toBe('1h 02m');
-  expect(utcDateText(Date.UTC(2026, 0, 5, 23))).toBe('2026-01-05');
+describe('lastSeenText', () => {
+  const LA = 'America/Los_Angeles';
+  // 12:01 AM PST on Dec 18.
+  const now = Date.UTC(2026, 11, 18, 8, 1);
+
+  it('counts local calendar days between last seen and now', () => {
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 8, 0), now, LA)).toBe('today');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 7, 59), now, LA)).toBe('yesterday');
+    expect(lastSeenText(Date.UTC(2026, 11, 14, 12), now, LA)).toBe('4 days ago');
+  });
+
+  it('reads a last-seen time on a later local day than now as today', () => {
+    // 11:58 PM PST on Dec 17 is now; last seen is 1:00 AM PST on Dec 18.
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 9, 0), Date.UTC(2026, 11, 18, 7, 58), LA)).toBe('today');
+  });
 });
 
-it('reads a last-seen time on a later UTC day than now as today', () => {
-  const now = Date.UTC(2026, 11, 15, 23, 58);
-  expect(lastSeenText(Date.UTC(2026, 11, 16, 0, 3), now)).toBe('today');
+it('formats time played', () => {
+  expect(durationText(0)).toBe('0h 00m');
+  expect(durationText(3725)).toBe('1h 02m');
 });
 
 describe('qrzUrl', () => {
@@ -118,11 +125,6 @@ describe('qrzUrl', () => {
 });
 
 describe('player detail text', () => {
-  it('formats a time in the given time zone with its abbreviation', () => {
-    expect(localTimeText(Date.UTC(2026, 11, 17, 16, 42), 'America/Los_Angeles')).toBe('2026-12-17 08:42 PST');
-    expect(localTimeText(Date.UTC(2026, 0, 5, 3, 7), 'UTC')).toBe('2026-01-05 03:07 UTC');
-  });
-
   it('lists the last and first game in local time, then IPs and countries with game counts', () => {
     const detail = playerDetailText(
       player('W1AW', {
@@ -136,8 +138,8 @@ describe('player detail text', () => {
     );
     expect(detail).toBe([
       'W1AW',
-      'Last game: 2026-12-17 08:42 PST',
-      'First game: 2026-12-01 12:00 PST',
+      'Last game: 2026-12-17 8:42 AM PST',
+      'First game: 2026-12-01 12:00 PM PST',
       'IPs · 7d: 2.2.2.2 (2), 1.1.1.1 (1)',
       'Countries · 7d: US (3)',
     ].join('\n'));

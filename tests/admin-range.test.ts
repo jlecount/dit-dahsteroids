@@ -11,16 +11,18 @@ describe('rangeFromSearch', () => {
 });
 
 describe('rangeWindowText', () => {
+  const LA = 'America/Los_Angeles';
+  // 2:41 PM PST on Dec 16.
   const now = Date.UTC(2026, 11, 16, 22, 41);
 
-  it('names the day span for day ranges', () => {
-    const buckets: StatsBucket[] = [{ start: 0, label: '2026-12-10' }, { start: 1, label: '2026-12-16' }];
-    expect(rangeWindowText('7d', buckets, now)).toBe('2026-12-10 → 2026-12-16 UTC');
+  it('names the local day span for day ranges', () => {
+    const buckets: StatsBucket[] = [{ start: Date.UTC(2026, 11, 10, 8) }, { start: Date.UTC(2026, 11, 16, 8) }];
+    expect(rangeWindowText('7d', buckets, now, LA)).toBe('Dec 10 → Dec 16');
   });
 
-  it('names the hours for 1d and 3d', () => {
-    expect(rangeWindowText('1d', [], now)).toBe('last 24 hours, to 22:41 UTC');
-    expect(rangeWindowText('3d', [], now)).toBe('last 72 hours, to 22:41 UTC');
+  it('names the hours for 1d and 3d, in the given zone', () => {
+    expect(rangeWindowText('1d', [], now, LA)).toBe('last 24 hours, to 2:41 PM PST');
+    expect(rangeWindowText('3d', [], now, LA)).toBe('last 72 hours, to 2:41 PM PST');
   });
 });
 

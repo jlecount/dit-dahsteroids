@@ -1,5 +1,6 @@
 // Range keys of the admin page, the ?range= URL parameter, and range-dependent wording.
 
+import { clockText, monthDayText, zoneAbbreviationText } from './localTime';
 import type { BucketUnit, StatsBucket, StatsRange } from './statsTypes';
 
 const DEFAULT_RANGE = '7d';
@@ -29,16 +30,20 @@ export const bucketUnitText = (bucket: BucketUnit): string => BUCKET_UNIT_TEXT[b
 
 export const activeColumnLabel = (bucket: BucketUnit): string => ACTIVE_COLUMN_LABEL[bucket];
 
-/** Describes the time window a range covers: a rolling hour span for 1d and 3d, otherwise the first and last bucket labels. */
-export const rangeWindowText = (range: StatsRange, buckets: StatsBucket[], now: number): string => {
+/**
+ * Describes the time window a range covers, in `timeZone`: a rolling hour span ending at the current clock time for
+ * 1d and 3d, otherwise the local dates of the first and last bucket.
+ */
+export const rangeWindowText = (range: StatsRange, buckets: StatsBucket[], now: number, timeZone: string): string => {
   const hours = HOURS_WINDOW_TEXT[range];
-  const utcClock = new Date(now).toISOString().slice(11, 16);
-  if (hours !== undefined) return `last ${hours} hours, to ${utcClock} UTC`;
+  if (hours !== undefined) {
+    return `last ${hours} hours, to ${clockText(now, timeZone)} ${zoneAbbreviationText(now, timeZone)}`;
+  }
 
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
   if (first === undefined || last === undefined) {
     throw new Error(`range ${range} has no buckets to name its window`);
   }
-  return `${first.label} → ${last.label} UTC`;
+  return `${monthDayText(first.start, timeZone)} → ${monthDayText(last.start, timeZone)}`;
 };

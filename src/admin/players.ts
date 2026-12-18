@@ -1,5 +1,6 @@
 // Players panel logic: which players are selected and their colours, table sorting, and cell text. No DOM.
 
+import { dateTimeText, localDaysBetween } from './localTime';
 import type { PlayerStats } from './statsTypes';
 
 export const PLAYER_COLOR_VARS = ['started', 'finished', 'quit', 'abandoned', 'ips', 'wpm'] as const;
@@ -21,8 +22,6 @@ export type PlayerSortKey =
   | 'country';
 
 export type SortDirection = 'ascending' | 'descending';
-
-const MS_PER_UTC_DAY = 86_400_000;
 
 const compareNames = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -104,10 +103,10 @@ export const sortPlayers = (
     (a, b) => comparePrimary(a, b, key, direction, selection) || compareNames(a.name, b.name),
   );
 
-/** Whole UTC days between the last-seen time and now, worded as today, yesterday or N days ago. */
-export const lastSeenText = (lastSeen: number, now: number): string => {
-  // The server and the browser clocks differ, so lastSeen can fall on a later UTC day than now.
-  const days = Math.max(0, Math.floor(now / MS_PER_UTC_DAY) - Math.floor(lastSeen / MS_PER_UTC_DAY));
+/** Whole local calendar days in `timeZone` between the last-seen time and now, worded as today, yesterday or N days ago. */
+export const lastSeenText = (lastSeen: number, now: number, timeZone: string): string => {
+  // The server and the browser clocks differ, so lastSeen can fall on a later local day than now; that reads as today.
+  const days = Math.max(0, localDaysBetween(lastSeen, now, timeZone));
   if (days === 0) return 'today';
   if (days === 1) return 'yesterday';
   return `${days} days ago`;
@@ -121,35 +120,12 @@ export const durationText = (seconds: number): string => {
   return `${hours}h ${minutes}m`;
 };
 
-/** The UTC calendar date as YYYY-MM-DD. */
-export const utcDateText = (time: number): string => new Date(time).toISOString().slice(0, 10);
-
 /** Amateur radio callsign: 1–2 letter prefix, one digit, 1–3 letter suffix (1x1 through 2x3). */
 const CALLSIGN_PATTERN = /^[A-Z]{1,2}[0-9][A-Z]{1,3}$/i;
 
 /** The QRZ.com lookup URL for a name shaped like a callsign, otherwise null. */
 export const qrzUrl = (name: string): string | null =>
   CALLSIGN_PATTERN.test(name) ? `https://www.qrz.com/db/${name.toUpperCase()}` : null;
-
-/** "YYYY-MM-DD HH:MM ZZZ" for an epoch-millisecond time in the given IANA time zone, 24-hour clock. */
-export const localTimeText = (time: number, timeZone: string): string => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    timeZoneName: 'short',
-  }).formatToParts(new Date(time));
-  const part = (type: Intl.DateTimeFormatPartTypes): string => {
-    const found = parts.find((entry) => entry.type === type);
-    if (found === undefined) throw new Error(`date format has no ${type} part`);
-    return found.value;
-  };
-  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')} ${part('timeZoneName')}`;
-};
 
 const countedList = (entries: { label: string; games: number }[]): string =>
   entries.length === 0 ? 'none' : entries.map(({ label, games }) => `${label} (${games})`).join(', ');
@@ -158,8 +134,8 @@ const countedList = (entries: { label: string; games: number }[]): string =>
 export const playerDetailText = (player: PlayerStats, range: string, timeZone: string): string =>
   [
     player.name,
-    `Last game: ${localTimeText(player.lastSeen, timeZone)}`,
-    `First game: ${localTimeText(player.firstSeen, timeZone)}`,
+    `Last game: ${dateTimeText(player.lastSeen, timeZone)}`,
+    `First game: ${dateTimeText(player.firstSeen, timeZone)}`,
     `IPs · ${range}: ${countedList(player.ips.map(({ ip, games }) => ({ label: ip, games })))}`,
     `Countries · ${range}: ${countedList(player.countries.map(({ country, games }) => ({ label: country, games })))}`,
   ].join('\n');

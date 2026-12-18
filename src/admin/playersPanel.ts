@@ -1,7 +1,8 @@
 // Renders the Players panel (line chart with hover tooltip, chips, sortable table, footnote) into admin.html.
 // Holds the panel's selection and sort state across renders.
-import { bucketTicks, lineChartAxisMax, lineChartSvg, type ChartSeries } from './charts';
+import { bucketTicks, bucketTitleText, lineChartAxisMax, lineChartSvg, type ChartSeries } from './charts';
 import { requiredElement, textElement, tickLabelElement } from './dom';
+import { BROWSER_TIME_ZONE, dateText } from './localTime';
 import { activeColumnLabel, bucketUnitText } from './range';
 import {
   MAX_SELECTED,
@@ -12,12 +13,11 @@ import {
   reconcileSelection,
   sortPlayers,
   toggleSelection,
-  utcDateText,
   type PlayerSelection,
   type PlayerSortKey,
   type SortDirection,
 } from './players';
-import type { AdminStats, PlayerStats, StatsBucket } from './statsTypes';
+import type { AdminStats, PlayerStats, StatsBucket, StatsRange } from './statsTypes';
 
 /** Pixel width of the active-buckets bar when it is full. */
 const ACTIVE_BAR_MAX_WIDTH = 40;
@@ -25,8 +25,6 @@ const ACTIVE_BAR_MAX_WIDTH = 40;
 const TOOLTIP_OFFSET = 12;
 /** Position of the hidden cursor line, outside the plot. */
 const HIDDEN_CURSOR_X = -10;
-/** The browser's IANA time zone, used for the times in the row hover text. */
-const BROWSER_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 interface PanelColumn {
   key: PlayerSortKey;
@@ -37,6 +35,7 @@ interface PanelColumn {
 
 interface DrawnChart {
   series: ChartSeries[];
+  range: StatsRange;
   buckets: StatsBucket[];
   width: number;
   cursor: SVGLineElement;
@@ -84,7 +83,7 @@ function drawChart(stats: AdminStats): void {
 
   const cursor = plotArea.querySelector<SVGLineElement>('line.cursor');
   if (cursor === null) throw new Error('line chart SVG has no cursor line');
-  drawnChart = { series, buckets: stats.buckets, width, cursor, tip };
+  drawnChart = { series, range: stats.range, buckets: stats.buckets, width, cursor, tip };
 
   const axisMax = lineChartAxisMax(series);
   const yLabels: [number, string][] = [[100, '0'], [0, String(axisMax)]];
@@ -95,7 +94,9 @@ function drawChart(stats: AdminStats): void {
     return label;
   }));
 
-  xAxis.replaceChildren(...bucketTicks(stats.range, stats.buckets).map((tick) => tickLabelElement(tick, stats.buckets.length)));
+  xAxis.replaceChildren(
+    ...bucketTicks(stats.range, stats.buckets, BROWSER_TIME_ZONE).map((tick) => tickLabelElement(tick, stats.buckets.length)),
+  );
 }
 
 function moveCursor(cursor: SVGLineElement, x: number): void {
@@ -112,7 +113,7 @@ function hideTooltip(): void {
 /** Moves the cursor to the bucket under the pointer and fills the tooltip with each selected player's count there. */
 function showTooltipAt(clientX: number): void {
   if (drawnChart === null || drawnChart.series.length === 0) return;
-  const { series, buckets, width, cursor, tip } = drawnChart;
+  const { series, range, buckets, width, cursor, tip } = drawnChart;
   const bucketCount = buckets.length;
   const left = plotArea.getBoundingClientRect().left;
   const index = Math.min(bucketCount - 1, Math.max(0, Math.floor(((clientX - left) / width) * bucketCount)));
@@ -134,7 +135,7 @@ function showTooltipAt(clientX: number): void {
   });
   const bucket = buckets[index];
   if (bucket === undefined) throw new Error(`no bucket at index ${index}`);
-  tip.replaceChildren(textElement('b', '', bucket.label), ...rows);
+  tip.replaceChildren(textElement('b', '', bucketTitleText(range, bucket.start, BROWSER_TIME_ZONE)), ...rows);
   tip.hidden = false;
 
   const tipLeft = cursorX + TOOLTIP_OFFSET;
@@ -237,8 +238,8 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
     activeCell,
     textElement('td', '', String(player.games)),
     textElement('td', '', String(player.gamesAll)),
-    textElement('td', 'dim', utcDateText(player.firstSeen)),
-    textElement('td', '', lastSeenText(player.lastSeen, now)),
+    textElement('td', 'dim', dateText(player.firstSeen, BROWSER_TIME_ZONE)),
+    textElement('td', '', lastSeenText(player.lastSeen, now, BROWSER_TIME_ZONE)),
     textElement('td', '', durationText(player.secondsPlayed)),
     textElement('td', 'text', player.country ?? '–'),
   );

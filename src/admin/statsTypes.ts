@@ -5,8 +5,8 @@ export type StatsRange = '1d' | '3d' | '7d' | '30d' | '90d';
 export type BucketUnit = 'hour' | '3h' | 'day';
 
 export interface StatsBucket {
+  /** Epoch milliseconds of the bucket's first instant, aligned to the requested zone's hours or midnights. */
   start: number;
-  label: string;
 }
 
 export interface PlayerStats {

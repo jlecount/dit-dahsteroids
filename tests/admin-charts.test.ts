@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barsSvg, bucketTicks, bucketTotals, clockText, lineChartAxisMax, lineChartSvg, niceAxisMax, sessionBarSvg,
+  barsSvg, bucketTicks, bucketTitleText, bucketTotals, lineChartAxisMax, lineChartSvg, niceAxisMax, sessionBarSvg,
   stackedBarsSvg, timelineGameName, zeroFilledBuckets,
 } from '../src/admin/charts';
 import type { LiveTimelineGame, StatsBucket } from '../src/admin/statsTypes';
 
+const LA = 'America/Los_Angeles';
+const HOUR_MS = 3_600_000;
+
 const countRects = (svg: string) => (svg.match(/<rect /g) ?? []).length;
 
-const hourBuckets = (lastLabel: string, count: number, stepHours: number): StatsBucket[] => {
-  const last = Date.parse(`${lastLabel.replace(' ', 'T')}:00Z`);
-  return Array.from({ length: count }, (_, i) => {
-    const start = last - (count - 1 - i) * stepHours * 3_600_000;
-    const iso = new Date(start).toISOString();
-    return { start, label: stepHours >= 24 ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00` };
-  });
-};
+/** `count` buckets ending at `lastStart`, each `stepMs` apart. */
+const evenlySpacedBuckets = (lastStart: number, count: number, stepMs: number): StatsBucket[] =>
+  Array.from({ length: count }, (_, i) => ({ start: lastStart - (count - 1 - i) * stepMs }));
 
 describe('stackedBarsSvg', () => {
   it('draws one rect per non-zero value with a title', () => {
@@ -108,28 +106,51 @@ describe('bucketTotals', () => {
 });
 
 describe('bucketTicks', () => {
-  it('1d: every 4 hours back from the last, as HH:00', () => {
-    const ticks = bucketTicks('1d', hourBuckets('2026-12-16 22:00', 24, 1));
+  // The last 1d bucket starts at 10 PM PST on Dec 16.
+  const LAST_HOURLY_1D = Date.parse('2026-12-17T06:00:00Z');
+  // The last 3d bucket starts at 1 PM PST on Dec 16.
+  const LAST_3H_3D = Date.parse('2026-12-16T21:00:00Z');
+  // The last day bucket starts at local midnight PST on Dec 16.
+  const LAST_DAY = Date.parse('2026-12-16T08:00:00Z');
+
+  it('1d: every 4 hours back from the last, as the local hour', () => {
+    const ticks = bucketTicks('1d', evenlySpacedBuckets(LAST_HOURLY_1D, 24, HOUR_MS), LA);
     expect(ticks.map((t) => t.index)).toEqual([3, 7, 11, 15, 19, 23]);
-    expect(ticks[0].label).toBe('02:00');
-    expect(ticks.at(-1)!.label).toBe('22:00');
+    expect(ticks[0].label).toBe('2 AM');
+    expect(ticks.at(-1)!.label).toBe('10 PM');
   });
 
-  it('3d: once per day back from the last block, as Mon D HH:00', () => {
-    const ticks = bucketTicks('3d', hourBuckets('2026-12-16 21:00', 24, 3));
+  it('1d: reads the hour in the given zone', () => {
+    const ticks = bucketTicks('1d', evenlySpacedBuckets(LAST_HOURLY_1D, 24, HOUR_MS), 'UTC');
+    expect(ticks.at(-1)!.label).toBe('6 AM');
+  });
+
+  it('3d: once per day back from the last block, as local Mon D hour', () => {
+    const ticks = bucketTicks('3d', evenlySpacedBuckets(LAST_3H_3D, 24, 3 * HOUR_MS), LA);
     expect(ticks).toEqual([
-      { index: 7, label: 'Dec 14 21:00' }, { index: 15, label: 'Dec 15 21:00' }, { index: 23, label: 'Dec 16 21:00' },
+      { index: 7, label: 'Dec 14 1 PM' }, { index: 15, label: 'Dec 15 1 PM' }, { index: 23, label: 'Dec 16 1 PM' },
     ]);
   });
 
   it.each([['7d', 7, 7], ['30d', 30, 5], ['90d', 90, 7]] as const)('%s: %i days give %i ticks ending on the last day', (range, days, tickCount) => {
-    const ticks = bucketTicks(range, hourBuckets('2026-12-16 00:00', days, 24));
+    const ticks = bucketTicks(range, evenlySpacedBuckets(LAST_DAY, days, 24 * HOUR_MS), LA);
     expect(ticks).toHaveLength(tickCount);
     expect(ticks.at(-1)).toEqual({ index: days - 1, label: 'Dec 16' });
   });
 
   it('returns no ticks for no buckets', () => {
-    expect(bucketTicks('7d', [])).toEqual([]);
+    expect(bucketTicks('7d', [], LA)).toEqual([]);
+  });
+});
+
+describe('bucketTitleText', () => {
+  it('names the local month, day and hour for 1d and 3d', () => {
+    expect(bucketTitleText('1d', Date.parse('2026-12-17T06:00:00Z'), LA)).toBe('Dec 16 10 PM');
+    expect(bucketTitleText('3d', Date.parse('2026-12-16T21:00:00Z'), LA)).toBe('Dec 16 1 PM');
+  });
+
+  it('names the local month and day for longer ranges', () => {
+    expect(bucketTitleText('30d', Date.parse('2026-12-16T08:00:00Z'), LA)).toBe('Dec 16');
   });
 });
 
@@ -200,7 +221,7 @@ describe('sessionBarSvg', () => {
   });
 
   it('is a labelled session bar in a 600 by 18 view', () => {
-    const svg = sessionBarSvg(game({}), START, END);
+    const svg = sessionBarSvg(game({}), START, END, LA);
     expect(svg).toContain('<svg class="session-bar" viewBox="0 0 600 18" preserveAspectRatio="none" role="img" aria-label="Ace">');
   });
 
@@ -208,16 +229,16 @@ describe('sessionBarSvg', () => {
     const svg = sessionBarSvg(game({
       status: 'playing',
       segments: [{ from: at(30), to: END, paused: false }],
-    }), START, END);
-    expect(svg).toContain('<rect x="300.00" y="0" width="300.00" height="18" fill="var(--running)"><title>running 20:30 UTC–now</title></rect>');
+    }), START, END, LA);
+    expect(svg).toContain('<rect x="300.00" y="0" width="300.00" height="18" fill="var(--running)"><title>running 12:30 PM–now</title></rect>');
   });
 
   it('titles a closed running segment with both clock times', () => {
     const svg = sessionBarSvg(game({
       status: 'playing',
       segments: [{ from: at(12), to: at(20), paused: false }],
-    }), START, END);
-    expect(svg).toContain('<title>running 20:12–20:20 UTC</title>');
+    }), START, END, LA);
+    expect(svg).toContain('<title>running 12:12 PM–12:20 PM</title>');
   });
 
   it('colors the same running segment as ended once the game has ended', () => {
@@ -225,7 +246,7 @@ describe('sessionBarSvg', () => {
       status: 'finished',
       segments: [{ from: at(30), to: END, paused: false }],
       lastChunkAt: END,
-    }), START, END);
+    }), START, END, LA);
     expect(svg).toContain('fill="var(--ended-bar)"');
     expect(svg).not.toContain('fill="var(--running)"');
   });
@@ -235,9 +256,9 @@ describe('sessionBarSvg', () => {
       status: 'paused',
       pausedSince: at(12),
       segments: [{ from: at(12), to: END, paused: true }],
-    }), START, END);
+    }), START, END, LA);
     expect(svg).toContain('fill="url(#paused-hatch)"');
-    expect(svg).toContain('<title>paused 20:12 UTC–now</title>');
+    expect(svg).toContain('<title>paused 12:12 PM–now</title>');
   });
 
   it('titles a closed paused segment with both clock times', () => {
@@ -245,12 +266,12 @@ describe('sessionBarSvg', () => {
       status: 'paused',
       pausedSince: at(12),
       segments: [{ from: at(12), to: at(20), paused: true }],
-    }), START, END);
-    expect(svg).toContain('<title>paused 20:12–20:20 UTC</title>');
+    }), START, END, LA);
+    expect(svg).toContain('<title>paused 12:12 PM–12:20 PM</title>');
   });
 
   it('keeps a finished tick at the last chunk inside the right edge', () => {
-    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: END }), START, END);
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: END }), START, END, LA);
     expect(svg).toContain('<rect x="597.00" y="0" width="3.00" height="18" fill="var(--finished)">');
   });
 
@@ -258,7 +279,7 @@ describe('sessionBarSvg', () => {
     const svg = sessionBarSvg(game({
       status: 'playing',
       segments: [{ from: END, to: END, paused: false }],
-    }), START, END);
+    }), START, END, LA);
     expect(svg).toContain('<rect x="598.00" y="0" width="2.00" height="18" fill="var(--running)">');
   });
 
@@ -266,18 +287,18 @@ describe('sessionBarSvg', () => {
     const svg = sessionBarSvg(game({
       status: 'playing',
       segments: [{ from: at(10), to: at(10), paused: false }],
-    }), START, END);
+    }), START, END, LA);
     expect(svg).toContain('width="2.00"');
   });
 
   it('caps a finished game with a tick at its last chunk', () => {
-    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END);
-    expect(svg).toContain('<rect x="140.00" y="0" width="3.00" height="18" fill="var(--finished)"><title>finished 20:14 UTC</title></rect>');
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END, LA);
+    expect(svg).toContain('<rect x="140.00" y="0" width="3.00" height="18" fill="var(--finished)"><title>finished 12:14 PM</title></rect>');
   });
 
   it('caps a quit game with a tick at its last chunk', () => {
-    const svg = sessionBarSvg(game({ status: 'quit', lastChunkAt: at(43) }), START, END);
-    expect(svg).toContain('<title>quit 20:43 UTC</title>');
+    const svg = sessionBarSvg(game({ status: 'quit', lastChunkAt: at(43) }), START, END, LA);
+    expect(svg).toContain('<title>quit 12:43 PM</title>');
     expect(svg).toContain('fill="var(--quit)"');
   });
 
@@ -286,16 +307,16 @@ describe('sessionBarSvg', () => {
       status: 'abandoned',
       lastChunkAt: at(9),
       abandonedAt: at(19),
-    }), START, END);
+    }), START, END, LA);
     expect(svg).toContain(
       '<line x1="90.00" y1="9" x2="190.00" y2="9" stroke="var(--abandoned)" stroke-dasharray="3 3">'
-      + '<title>no chunk since 20:09 UTC — abandoned</title></line>',
+      + '<title>no chunk since 12:09 PM — abandoned</title></line>',
     );
   });
 
   it('draws no end cap for playing, paused or silent games', () => {
     for (const status of ['playing', 'paused', 'silent'] as const) {
-      const svg = sessionBarSvg(game({ status, pausedSince: status === 'paused' ? at(5) : null }), START, END);
+      const svg = sessionBarSvg(game({ status, pausedSince: status === 'paused' ? at(5) : null }), START, END, LA);
       expect(svg).not.toContain('stroke-dasharray');
       expect(svg).not.toContain('var(--finished)');
       expect(svg).not.toContain('var(--quit)');
@@ -303,7 +324,7 @@ describe('sessionBarSvg', () => {
   });
 
   it('draws a gridline every 15 minutes and a now line at the right edge', () => {
-    const svg = sessionBarSvg(game({}), START, END);
+    const svg = sessionBarSvg(game({}), START, END, LA);
     expect(svg.match(/class="grid"/g)).toHaveLength(4);
     expect(svg).toContain('<line class="grid" x1="0.00" y1="0" x2="0.00" y2="18"/>');
     expect(svg).toContain('<line class="grid" x1="150.00" y1="0" x2="150.00" y2="18"/>');
@@ -314,30 +335,24 @@ describe('sessionBarSvg', () => {
   });
 
   it('draws the now line after the segments and end marker', () => {
-    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END);
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END, LA);
     expect(svg.indexOf('class="nowline"')).toBeGreaterThan(svg.lastIndexOf('<rect'));
   });
 
   it('escapes the accessible name', () => {
-    const svg = sessionBarSvg(game({ name: '<b>' }), START, END);
+    const svg = sessionBarSvg(game({ name: '<b>' }), START, END, LA);
     expect(svg).toContain('aria-label="&lt;b&gt;"');
     expect(svg).not.toContain('<b>');
   });
 
   it('names an unnamed game as (unnamed)', () => {
-    const svg = sessionBarSvg(game({ name: '' }), START, END);
+    const svg = sessionBarSvg(game({ name: '' }), START, END, LA);
     expect(svg).toContain('aria-label="(unnamed)"');
   });
 
   it('rejects a window that does not advance in time', () => {
-    expect(() => sessionBarSvg(game({}), END, START)).toThrow();
-    expect(() => sessionBarSvg(game({}), START, START)).toThrow();
-  });
-});
-
-describe('clockText', () => {
-  it('is the UTC HH:MM of an epoch-millisecond time', () => {
-    expect(clockText(Date.parse('2026-12-18T20:14:59Z'))).toBe('20:14');
+    expect(() => sessionBarSvg(game({}), END, START, LA)).toThrow();
+    expect(() => sessionBarSvg(game({}), START, START, LA)).toThrow();
   });
 });
 

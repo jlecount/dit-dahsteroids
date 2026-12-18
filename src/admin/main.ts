@@ -1,10 +1,12 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
 import {
-  barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, sessionBarSvg, timelineGameName, zeroFilledBuckets,
+  barsSvg, bucketTicks, bucketTitleText, bucketTotals, niceAxisMax, stackedBarsSvg, sessionBarSvg, timelineGameName,
+  zeroFilledBuckets,
 } from './charts';
 import { forText, isLive, liveHeadingText, orderLiveSessions, statusText } from './liveSessions';
 import { requiredElement, textElement, tickLabelElement } from './dom';
+import { BROWSER_TIME_ZONE, dateTimeText } from './localTime';
 import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
 import type { AdminStatsResponse, LiveSessionStatus, LiveTimeline, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
@@ -36,11 +38,6 @@ function sum(values: number[]): number {
 
 function percent(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '–';
-}
-
-/** "YYYY-MM-DD HH:MM UTC" for an epoch-millisecond time. */
-function utcMinute(time: number): string {
-  return `${new Date(time).toISOString().replace('T', ' ').slice(0, 16)} UTC`;
 }
 
 /** One row per entry: name, a bar proportional to the largest count in the list, the count, and its share of the total. */
@@ -77,7 +74,7 @@ function renderMaintenance(maintenance: AdminStatsResponse['maintenance']): void
   maintenanceState.textContent = maintenance.up ? 'on' : 'off';
   maintenanceTile.dataset.maintenance = maintenance.up ? 'on' : 'off';
   maintenanceSince.textContent = maintenance.up && maintenance.since !== null
-    ? `since ${utcMinute(maintenance.since)}`
+    ? `since ${dateTimeText(maintenance.since, BROWSER_TIME_ZONE)}`
     : '';
 }
 
@@ -142,7 +139,7 @@ function renderBucketPlot(
   const xAxis = document.createElement('div');
   xAxis.className = 'plot-x';
   xAxis.setAttribute('aria-hidden', 'true');
-  xAxis.append(...bucketTicks(range, buckets).map((tick) => tickLabelElement(tick, buckets.length)));
+  xAxis.append(...bucketTicks(range, buckets, BROWSER_TIME_ZONE).map((tick) => tickLabelElement(tick, buckets.length)));
 
   const grid = document.createElement('div');
   grid.className = 'plot-grid';
@@ -161,8 +158,8 @@ function wpmRangeText(buckets: { from: number }[], bucketWidth: number): string 
 function renderCharts(stats: AdminStatsResponse): void {
   const { range, bucket, buckets, gamesPerBucket, uniqueIpsPerBucket } = stats;
   const unit = bucketUnitText(bucket);
-  const labels = buckets.map((entry) => entry.label);
-  const windowText = rangeWindowText(range, buckets, Date.now());
+  const labels = buckets.map((entry) => bucketTitleText(range, entry.start, BROWSER_TIME_ZONE));
+  const windowText = rangeWindowText(range, buckets, Date.now(), BROWSER_TIME_ZONE);
 
   requiredElement('games-heading').textContent = `Games / ${unit}`;
   requiredElement('ips-heading').textContent = `Unique IPs / ${unit}`;
@@ -296,7 +293,7 @@ function liveSessionRow(game: LiveTimelineGame, timeline: LiveTimeline): HTMLTab
   dotCell.append(dot);
   const barCell = document.createElement('td');
   barCell.className = 'bar-cell';
-  barCell.innerHTML = sessionBarSvg(game, timeline.start, timeline.end);
+  barCell.innerHTML = sessionBarSvg(game, timeline.start, timeline.end, BROWSER_TIME_ZONE);
   row.append(
     dotCell,
     textElement('td', 'callsign', timelineGameName(game.name)),
@@ -320,14 +317,15 @@ function render(stats: AdminStatsResponse): void {
   renderPlayers(stats, Date.now());
   requiredElement('settings-note').textContent = `finished and quit games, ${stats.range}`;
   renderSettings(stats.settings);
-  requiredElement('loaded-at').textContent = `loaded ${utcMinute(Date.now())}`;
+  requiredElement('loaded-at').textContent = `loaded ${dateTimeText(Date.now(), BROWSER_TIME_ZONE)}`;
 }
 
 /** Loads and renders the stats for `currentRange`. A request superseded by a newer one renders and reports nothing. */
 async function loadStats(): Promise<void> {
   const request = ++latestStatsRequest;
   try {
-    const response = await fetch(`/admin/api/stats?range=${encodeURIComponent(currentRange)}`, { cache: 'no-store' });
+    const query = `range=${encodeURIComponent(currentRange)}&tz=${encodeURIComponent(BROWSER_TIME_ZONE)}`;
+    const response = await fetch(`/admin/api/stats?${query}`, { cache: 'no-store' });
     if (request !== latestStatsRequest) return;
     if (!response.ok) {
       setStatus(`Could not load stats: HTTP ${response.status}`);

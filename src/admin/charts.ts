@@ -5,6 +5,7 @@
 // Line charts use pixel coordinates instead, because the page re-renders them on resize.
 
 import { isLive } from './liveSessions';
+import { clockText, hourText, monthDayHourText, monthDayText } from './localTime';
 import type { LiveSessionSegment, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
 
 export const VIEW_WIDTH = 600;
@@ -15,7 +16,6 @@ const SLOT_MARK_HEIGHT = 3;
 /** Buckets between ticks, counted back from the last bucket, for each range. */
 const TICK_STEP_BY_RANGE: Record<StatsRange, number> = { '1d': 4, '3d': 8, '7d': 1, '30d': 7, '90d': 14 };
 const LINE_DOT_RADIUS = 2.6;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export interface ChartSeries {
   label: string;
@@ -60,40 +60,30 @@ export function bucketTotals(bucketCount: number, series: ChartSeries[]): number
   return Array.from({ length: bucketCount }, (_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
 }
 
-const BUCKET_LABEL_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):00)?$/;
-
-/** "Mon D" from a matched bucket label `YYYY-MM-DD[ HH:00]`, read from the label text, which is UTC. */
-function monthDayLabel(match: RegExpMatchArray): string {
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  return `${MONTHS[month - 1]} ${day}`;
+/** The axis text for a bucket starting at `start`: the local hour for 1d, "Mon D H PM" for 3d, "Mon D" for longer ranges. */
+function bucketTickLabel(range: StatsRange, start: number, timeZone: string): string {
+  if (range === '1d') return hourText(start, timeZone);
+  if (range === '3d') return monthDayHourText(start, timeZone);
+  return monthDayText(start, timeZone);
 }
 
-/** The axis text for a bucket of `range`: "HH:00" for 1d, "Mon D HH:00" for 3d, "Mon D" for longer ranges. */
-function bucketTickLabel(range: StatsRange, bucketLabel: string): string {
-  const match = bucketLabel.match(BUCKET_LABEL_PATTERN);
-  if (!match) throw new Error(`Unexpected stats bucket label: ${bucketLabel}`);
-  const hour = match[4];
-  if (range === '1d') {
-    if (hour === undefined) throw new Error(`Stats bucket label has no hour for 1d: ${bucketLabel}`);
-    return `${hour}:00`;
-  }
-  if (range === '3d') {
-    if (hour === undefined) throw new Error(`Stats bucket label has no hour for 3d: ${bucketLabel}`);
-    return `${monthDayLabel(match)} ${hour}:00`;
-  }
-  return monthDayLabel(match);
+/**
+ * The name of a bucket starting at `start`, for bar titles and the players tooltip header: the local month, day
+ * and hour for 1d and 3d, the local month and day for longer ranges.
+ */
+export function bucketTitleText(range: StatsRange, start: number, timeZone: string): string {
+  return range === '1d' || range === '3d' ? monthDayHourText(start, timeZone) : monthDayText(start, timeZone);
 }
 
 /**
  * Ticks counted back from the last bucket, oldest first, every TICK_STEP_BY_RANGE[range] buckets.
- * Labels come from each bucket's label text.
+ * Labels are the bucket starts in `timeZone`.
  */
-export function bucketTicks(range: StatsRange, buckets: StatsBucket[]): AxisTick[] {
+export function bucketTicks(range: StatsRange, buckets: StatsBucket[], timeZone: string): AxisTick[] {
   const step = TICK_STEP_BY_RANGE[range];
   const ticks: AxisTick[] = [];
   for (let index = buckets.length - 1; index >= 0; index -= step) {
-    ticks.unshift({ index, label: bucketTickLabel(range, buckets[index].label) });
+    ticks.unshift({ index, label: bucketTickLabel(range, buckets[index].start, timeZone) });
   }
   return ticks;
 }
@@ -227,9 +217,6 @@ export function timelineGameName(name: string): string {
   return name === '' ? '(unnamed)' : name;
 }
 
-/** The UTC clock time "HH:MM" of an epoch-millisecond time. The single clock helper for admin text. */
-export const clockText = (time: number): string => new Date(time).toISOString().slice(11, 16);
-
 /** Height in view units of a session bar. */
 export const SESSION_BAR_HEIGHT = 18;
 /** Narrowest a session segment is drawn, in view units, so a segment of one chunk stays visible. */
@@ -269,31 +256,38 @@ function fitInBar(x: number, width: number): number {
 }
 
 /**
- * Fill and title of a segment. A segment ending at the window end is titled "<kind> HH:MM UTC–now"; any other
- * segment is titled "<kind> HH:MM–HH:MM UTC".
+ * Fill and title of a segment. A segment ending at the window end is titled "<kind> H:MM AM–now"; any other
+ * segment is titled "<kind> H:MM AM–H:MM PM", with clock times in `timeZone`.
  */
 function sessionSegmentStyle(
   game: LiveTimelineGame,
   segment: LiveSessionSegment,
   end: number,
+  timeZone: string,
 ): { fill: string; title: string } {
   const kind = segment.paused ? 'paused' : 'running';
   const fill = segment.paused
     ? 'url(#paused-hatch)'
     : (isLive(game.status) ? 'var(--running)' : 'var(--ended-bar)');
   const title = segment.to === end
-    ? `${kind} ${clockText(segment.from)} UTC–now`
-    : `${kind} ${clockText(segment.from)}–${clockText(segment.to)} UTC`;
+    ? `${kind} ${clockText(segment.from, timeZone)}–now`
+    : `${kind} ${clockText(segment.from, timeZone)}–${clockText(segment.to, timeZone)}`;
   return { fill, title };
 }
 
 /** A rect for one running or paused segment, at least SESSION_MIN_WIDTH wide and kept inside the bar. */
-function sessionSegmentSvg(game: LiveTimelineGame, segment: LiveSessionSegment, start: number, end: number): string {
+function sessionSegmentSvg(
+  game: LiveTimelineGame,
+  segment: LiveSessionSegment,
+  start: number,
+  end: number,
+  timeZone: string,
+): string {
   const x1 = sessionX(segment.from, start, end);
   const x2 = sessionX(segment.to, start, end);
   const width = Math.max(SESSION_MIN_WIDTH, x2 - x1);
   const x = fitInBar(x1, width);
-  const { fill, title } = sessionSegmentStyle(game, segment, end);
+  const { fill, title } = sessionSegmentStyle(game, segment, end, timeZone);
   return `<rect x="${x.toFixed(2)}" y="0" width="${width.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
     + `<title>${title}</title></rect>`;
 }
@@ -302,14 +296,14 @@ function sessionSegmentSvg(game: LiveTimelineGame, segment: LiveSessionSegment, 
  * The end marker of a game: a tick at the last chunk for finished and quit games, a dashed tail from the last chunk
  * to abandonedAt for abandoned games, and nothing for games still in a session.
  */
-function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): string {
+function sessionEndSvg(game: LiveTimelineGame, start: number, end: number, timeZone: string): string {
   switch (game.status) {
     case 'finished':
     case 'quit': {
       const x = fitInBar(sessionX(game.lastChunkAt, start, end), SESSION_TICK_WIDTH).toFixed(2);
       const fill = game.status === 'finished' ? 'var(--finished)' : 'var(--quit)';
       return `<rect x="${x}" y="0" width="${SESSION_TICK_WIDTH.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
-        + `<title>${game.status} ${clockText(game.lastChunkAt)} UTC</title></rect>`;
+        + `<title>${game.status} ${clockText(game.lastChunkAt, timeZone)}</title></rect>`;
     }
     case 'abandoned': {
       if (game.abandonedAt === null) throw new Error(`abandoned game ${game.gameId} has no abandonedAt`);
@@ -317,7 +311,7 @@ function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): stri
       const x2 = sessionX(game.abandonedAt, start, end).toFixed(2);
       const middle = SESSION_BAR_HEIGHT / 2;
       return `<line x1="${x1}" y1="${middle}" x2="${x2}" y2="${middle}" stroke="var(--abandoned)" stroke-dasharray="3 3">`
-        + `<title>no chunk since ${clockText(game.lastChunkAt)} UTC — abandoned</title></line>`;
+        + `<title>no chunk since ${clockText(game.lastChunkAt, timeZone)} — abandoned</title></line>`;
     }
     case 'playing':
     case 'paused':
@@ -330,13 +324,14 @@ function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): stri
  * One bar per game over the window [start, end]: a segment per running or paused stretch, an end marker, and
  * gridlines every 15 minutes with a line at the right edge for now, drawn last. Running segments are colored by whether the
  * game is live. `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance.
+ * Titles show clock times in `timeZone`.
  * Contract: every segment intersects [start, end], because the server builds segments only from chunks inside the
  * window and ends them at or before now. Segments outside the window are not checked.
  */
-export function sessionBarSvg(game: LiveTimelineGame, start: number, end: number): string {
+export function sessionBarSvg(game: LiveTimelineGame, start: number, end: number, timeZone: string): string {
   if (!(end > start)) throw new Error(`Session bar window must advance in time: ${start} to ${end}`);
-  const segments = game.segments.map((segment) => sessionSegmentSvg(game, segment, start, end)).join('');
+  const segments = game.segments.map((segment) => sessionSegmentSvg(game, segment, start, end, timeZone)).join('');
   const name = escapeHtml(timelineGameName(game.name));
   return `<svg class="session-bar" viewBox="0 0 ${VIEW_WIDTH} ${SESSION_BAR_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${name}">`
-    + sessionGridlines(start, end) + segments + sessionEndSvg(game, start, end) + sessionNowline() + '</svg>';
+    + sessionGridlines(start, end) + segments + sessionEndSvg(game, start, end, timeZone) + sessionNowline() + '</svg>';
 }
