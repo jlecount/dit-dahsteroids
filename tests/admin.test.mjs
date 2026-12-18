@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
 import { chunkRequestBody } from '../src/training/chunkQueue.ts';
+import { localBucketStarts } from '../server/localBuckets.mjs';
 import { chunksFor, execSql, postChunkAt, readRows, startServer, stopServer, tempDbPath, withServer } from './fixtures/serverHarness.mjs';
 
 describe('country', () => {
@@ -255,9 +256,13 @@ describe('stats', () => {
     ip: ip ?? null, country: country ?? null, mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null,
     hints: hints ?? null, wpm: wpm ?? null, paused: paused ?? null,
   });
-  const getStats = async (base, range) => (await fetch(`${base}/admin/api/stats${range ? `?range=${range}` : ''}`)).json();
+  const getStats = async (base, range, tz = 'UTC') => {
+    const params = new URLSearchParams();
+    if (range) params.set('range', range);
+    params.set('tz', tz);
+    return (await fetch(`${base}/admin/api/stats?${params}`)).json();
+  };
   const HOUR = 3_600_000;
-  const today = () => new Date().toISOString().slice(0, 10);
   const zeros = (n = 7) => new Array(n).fill(0);
 
   it('defaults to 7 zero-filled daily buckets ending today', async () => {
@@ -266,7 +271,8 @@ describe('stats', () => {
       expect(stats.range).toBe('7d');
       expect(stats.bucket).toBe('day');
       expect(stats.buckets).toHaveLength(7);
-      expect(stats.buckets.at(-1).label).toBe(today());
+      expect(stats.buckets.at(-1).start).toBeLessThanOrEqual(Date.now());
+      expect(stats.buckets.at(-1).start + DAY).toBeGreaterThan(Date.now());
       expect(stats.buckets[1].start - stats.buckets[0].start).toBe(DAY);
       expect(stats.gamesPerBucket).toEqual({ started: zeros(7), finished: zeros(7), quit: zeros(7), abandoned: zeros(7) });
       expect(stats.uniqueIpsPerBucket).toEqual(zeros(7));
@@ -285,7 +291,7 @@ describe('stats', () => {
     ['7d', 'day', 7, DAY, /^\d{4}-\d\d-\d\d$/],
     ['30d', 'day', 30, DAY, /^\d{4}-\d\d-\d\d$/],
     ['90d', 'day', 90, DAY, /^\d{4}-\d\d-\d\d$/],
-  ])('range %s has %s buckets, the last containing now', async (range, bucket, count, size, labelPattern) => {
+  ])('range %s has %s buckets, the last containing now', async (range, bucket, count, size) => {
     await withServer({}, async ({ base }) => {
       const before = Date.now();
       const stats = await getStats(base, range);
@@ -293,7 +299,6 @@ describe('stats', () => {
       expect(stats.bucket).toBe(bucket);
       expect(stats.buckets).toHaveLength(count);
       stats.buckets.forEach((b, i) => {
-        expect(b.label).toMatch(labelPattern);
         if (i > 0) expect(b.start - stats.buckets[i - 1].start).toBe(size);
       });
       const last = stats.buckets.at(-1);
@@ -321,6 +326,33 @@ describe('stats', () => {
     });
   });
 
+  it.each(['', '?range=7d', '?range=7d&tz=', '?range=7d&tz=Mars%2FOlympus', '?range=7d&tz=UTC&tz=UTC'])('rejects %s with 400 bad tz', async (query) => {
+    await withServer({}, async ({ base }) => {
+      const res = await fetch(`${base}/admin/api/stats${query}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'bad tz' });
+    });
+  });
+
+  it('checks the range before the zone', async () => {
+    await withServer({}, async ({ base }) => {
+      const res = await fetch(`${base}/admin/api/stats?range=bad`);
+      expect(await res.json()).toEqual({ error: 'bad range' });
+    });
+  });
+
+  it('buckets follow the request zone: a game at local midnight is in the day bucket that starts there', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const { buckets } = await getStats(base, '7d', 'America/Los_Angeles');
+      seedGame(dbPath, { state: 'finished', playedAt: buckets[6].start });
+      seedGame(dbPath, { state: 'finished', playedAt: buckets[6].start - 1 });
+      const stats = await getStats(base, '7d', 'America/Los_Angeles');
+      expect(stats.gamesPerBucket.started[6]).toBe(1);
+      expect(stats.gamesPerBucket.started[5]).toBe(1);
+      expect(stats.gamesPerBucket.started.reduce((a, b) => a + b, 0)).toBe(2);
+    });
+  });
+
   it('countries and settings follow the range', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       seedGame(dbPath, { state: 'finished', playedAt: Date.now() - 2 * DAY, ip: 'a', country: 'DE', mode: 'receive' });
@@ -333,14 +365,13 @@ describe('stats', () => {
     });
   });
 
-  it('today counts the current UTC day whatever the range', async () => {
+  it('today counts the current local day whatever the range', async () => {
     await withServer({}, async ({ base, dbPath }) => {
-      const todayStart = Math.floor(Date.now() / DAY) * DAY;
-      seedGame(dbPath, { state: 'finished', playedAt: todayStart, ip: 'a' });
-      seedGame(dbPath, { state: 'finished', playedAt: Date.now(), ip: 'b' });
-      seedGame(dbPath, { state: 'finished', playedAt: todayStart - 1, ip: 'c' });
+      const localMidnight = localBucketStarts('day', 1, Date.now(), 'America/Los_Angeles').starts[0];
+      seedGame(dbPath, { state: 'finished', playedAt: localMidnight, ip: 'a' });
+      seedGame(dbPath, { state: 'finished', playedAt: localMidnight - 1, ip: 'b' });
       for (const range of ['1d', '90d']) {
-        expect((await getStats(base, range)).today).toEqual({ started: 2, uniqueIps: 2 });
+        expect((await getStats(base, range, 'America/Los_Angeles')).today).toEqual({ started: 1, uniqueIps: 1 });
       }
     });
   });
@@ -511,7 +542,7 @@ describe('stats', () => {
         const gameId = randomUUID();
         seedGame(dbPath, { gameId, state: 'playing', playedAt: now - MINUTE });
         seedChunk(dbPath, gameId, 0, now - 10_000, { paused: false });
-        const res = await fetch(`${base}/admin/api/stats`);
+        const res = await fetch(`${base}/admin/api/stats?tz=UTC`);
         expect(res.status).toBe(500);
       });
     });

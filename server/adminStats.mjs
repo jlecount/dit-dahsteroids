@@ -1,34 +1,40 @@
 // Read-only statistics over the games table for the /admin page.
 // Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, the live timeline, unique IPs, countries and settings
 // as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
+// Bucket boundaries and "today" follow the request's time zone (see localBuckets.mjs).
 // Does not write to the database.
 import { ACTIVE_WITHIN_MS, countActiveGames } from './maintenance.mjs';
+import { localBucketStarts } from './localBuckets.mjs';
 
-const DAY_MS = 86_400_000;
-const HOUR_MS = 3_600_000;
 const WPM_BUCKET = 5;
 export const LIVE_TIMELINE_MS = 3_600_000;
 
 /**
- * Time ranges accepted by the stats API. Each range is a window of `count` buckets of `bucketMs` milliseconds,
- * ending with the bucket that contains the request time. Buckets are aligned to the Unix epoch.
+ * Time ranges accepted by the stats API. Each range is a window of `count` buckets of the `bucket` unit ('hour', '3h'
+ * or 'day'), ending with the bucket that contains the request time. Bucket boundaries follow the wall clock of the
+ * request's time zone.
  */
 export const STATS_RANGES = {
-  '1d': { bucket: 'hour', bucketMs: HOUR_MS, count: 24 },
-  '3d': { bucket: '3h', bucketMs: 3 * HOUR_MS, count: 24 },
-  '7d': { bucket: 'day', bucketMs: DAY_MS, count: 7 },
-  '30d': { bucket: 'day', bucketMs: DAY_MS, count: 30 },
-  '90d': { bucket: 'day', bucketMs: DAY_MS, count: 90 },
+  '1d': { bucket: 'hour', count: 24 },
+  '3d': { bucket: '3h', count: 24 },
+  '7d': { bucket: 'day', count: 7 },
+  '30d': { bucket: 'day', count: 30 },
+  '90d': { bucket: 'day', count: 90 },
 };
 
-/** The buckets of a range at server time `now`, oldest first. Labels are UTC. */
-function rangeBuckets({ bucket, bucketMs, count }, now) {
-  const lastStart = Math.floor(now / bucketMs) * bucketMs;
-  return Array.from({ length: count }, (_, i) => {
-    const start = lastStart - (count - 1 - i) * bucketMs;
-    const iso = new Date(start).toISOString();
-    return { start, label: bucket === 'day' ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00` };
-  });
+/**
+ * A common table expression with one row per bucket, `(i, s, e)`: the bucket index, its start and its end. Joining
+ * games on `played_at >= s AND played_at < e` assigns each game to its bucket.
+ * @param {number[]} starts
+ * @param {number} end
+ * @returns {{ sql: string, params: number[] }}
+ */
+function bucketEdgeTable(starts, end) {
+  const edges = starts.map((s, i) => ({ i, s, e: i + 1 < starts.length ? starts[i + 1] : end }));
+  return {
+    sql: `WITH bucket_edges(i, s, e) AS (VALUES ${edges.map(() => '(?, ?, ?)').join(', ')})`,
+    params: edges.flatMap(({ i, s, e }) => [i, s, e]),
+  };
 }
 
 /** Maps each bucket index to the value a per-bucket query returned for it, or 0 when the bucket had no rows. */
@@ -57,16 +63,17 @@ function groupedCounts(db, column, inWindow) {
 }
 
 /**
- * Per-callsign figures for the players panel over `inWindow = [start, end)`, one entry per non-empty name that
+ * Per-callsign figures for the players panel over the buckets in `edges`, one entry per non-empty name that
  * played in the window, sorted by name ascending.
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ inWindow: number[], rangeSpec: { bucketMs: number, count: number }, windowStart: number }} window
+ * @param {{ edges: { sql: string, params: number[] }, inWindow: number[], count: number, windowStart: number }} window
  */
-function playerRows(db, { inWindow, rangeSpec, windowStart }) {
-  const perBucketRows = db.prepare(`SELECT name, CAST((played_at - ?) / ? AS INTEGER) AS bucket,
-      COUNT(*) AS games, COALESCE(SUM(duration_seconds), 0) AS seconds
-    FROM games WHERE played_at >= ? AND played_at < ? AND name IS NOT NULL AND name <> ''
-    GROUP BY name, bucket`).all(windowStart, rangeSpec.bucketMs, ...inWindow);
+function playerRows(db, { edges, inWindow, count, windowStart }) {
+  const perBucketRows = db.prepare(`${edges.sql}
+    SELECT g.name AS name, b.i AS bucket, COUNT(*) AS games, COALESCE(SUM(g.duration_seconds), 0) AS seconds
+    FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e
+    WHERE g.name IS NOT NULL AND g.name <> ''
+    GROUP BY g.name, b.i`).all(...edges.params);
 
   const activeNamesSql = "SELECT DISTINCT name FROM games WHERE played_at >= ? AND played_at < ? AND name <> ''";
   const allTimeByName = new Map(db.prepare(`SELECT name, COUNT(*) AS gamesAll, MIN(played_at) AS firstSeen, MAX(played_at) AS lastSeen
@@ -83,7 +90,7 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
 
   const playerByName = new Map();
   for (const row of perBucketRows) {
-    if (!playerByName.has(row.name)) playerByName.set(row.name, { perBucket: new Array(rangeSpec.count).fill(0), seconds: 0 });
+    if (!playerByName.has(row.name)) playerByName.set(row.name, { perBucket: new Array(count).fill(0), seconds: 0 });
     const player = playerByName.get(row.name);
     player.perBucket[row.bucket] = row.games;
     player.seconds += row.seconds;
@@ -220,34 +227,34 @@ function liveTimeline(db, now, abandonedAfterMs) {
 }
 
 /**
- * Statistics for the admin page at server time `now`, over the window of the requested range.
- * `today` always covers the current UTC day and does not depend on the range.
+ * Statistics for the admin page at server time `now`, over the window of the requested range, with bucket boundaries
+ * on the wall clock of `timeZone`. `today` covers the current local day in `timeZone` and does not depend on the range.
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ now: number, abandonedAfterMs: number, range: string }} options
+ * @param {{ now: number, abandonedAfterMs: number, range: string, timeZone: string }} options
  */
-export function adminStats(db, { now, abandonedAfterMs, range }) {
+export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
   if (!Object.hasOwn(STATS_RANGES, range)) throw new Error(`unknown range: ${range}`);
   const rangeSpec = STATS_RANGES[range];
-  const buckets = rangeBuckets(rangeSpec, now);
-  const windowStart = buckets[0].start;
-  const windowEnd = windowStart + rangeSpec.bucketMs * rangeSpec.count;
-  const inWindow = [windowStart, windowEnd];
+  const { starts, end } = localBucketStarts(rangeSpec.bucket, rangeSpec.count, now, timeZone);
+  const edges = bucketEdgeTable(starts, end);
+  const windowStart = starts[0];
+  const inWindow = [windowStart, end];
 
-  const todayStart = Math.floor(now / DAY_MS) * DAY_MS;
+  const today = localBucketStarts('day', 1, now, timeZone);
   const todayRow = db.prepare(`SELECT COUNT(*) AS started, COUNT(DISTINCT ip) AS uniqueIps
-    FROM games WHERE played_at >= ? AND played_at < ?`).get(todayStart, todayStart + DAY_MS);
+    FROM games WHERE played_at >= ? AND played_at < ?`).get(today.starts[0], today.end);
 
   const activeGames = countActiveGames(db, now);
 
-  // Bound JS numbers are REAL in node:sqlite, so the division is cast: truncation is the floor for offsets at or after the window start.
-  const perBucket = db.prepare(`SELECT CAST((played_at - ?) / ? AS INTEGER) AS bucket,
+  const perBucket = db.prepare(`${edges.sql}
+    SELECT b.i AS bucket,
       COUNT(*) AS started,
-      SUM(state = 'finished') AS finished,
-      SUM(state = 'quit') AS quit,
-      SUM(state = 'playing' AND last_chunk_at < ?) AS abandoned,
-      COUNT(DISTINCT ip) AS uniqueIps
-    FROM games WHERE played_at >= ? AND played_at < ?
-    GROUP BY bucket`).all(windowStart, rangeSpec.bucketMs, now - abandonedAfterMs, ...inWindow);
+      SUM(g.state = 'finished') AS finished,
+      SUM(g.state = 'quit') AS quit,
+      SUM(g.state = 'playing' AND g.last_chunk_at < ?) AS abandoned,
+      COUNT(DISTINCT g.ip) AS uniqueIps
+    FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e
+    GROUP BY b.i`).all(...edges.params, now - abandonedAfterMs);
   const rowsByIndex = new Map(perBucket.map((row) => [row.bucket, row]));
 
   const countries = db.prepare(`SELECT COALESCE(country, 'unknown') AS country, COUNT(DISTINCT ip) AS uniqueIps
@@ -255,7 +262,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     GROUP BY COALESCE(country, 'unknown')
     ORDER BY uniqueIps DESC, country ASC`).all(...inWindow);
 
-  const players = playerRows(db, { inWindow, rangeSpec, windowStart });
+  const players = playerRows(db, { edges, inWindow, count: rangeSpec.count, windowStart });
   const unnamedGames = db.prepare(`SELECT COUNT(*) AS n FROM games
     WHERE played_at >= ? AND played_at < ? AND (name IS NULL OR name = '')`).get(...inWindow).n;
 
@@ -279,7 +286,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
   return {
     range,
     bucket: rangeSpec.bucket,
-    buckets,
+    buckets: starts.map((start) => ({ start })),
     playingNow: activeGames.running,
     pausedNow: activeGames.paused,
     liveTimeline: liveTimeline(db, now, abandonedAfterMs),

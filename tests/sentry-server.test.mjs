@@ -219,7 +219,7 @@ describe('server: Sentry routes', () => {
   it('admin stats link to the configured issues URL', async () => {
     const issues = 'https://sentry.io/organizations/acme/issues/';
     await withServer({ sentryIssuesUrl: issues }, async ({ base }) => {
-      const stats = await (await fetch(`${base}/admin/api/stats`)).json();
+      const stats = await (await fetch(`${base}/admin/api/stats?tz=UTC`)).json();
       expect(stats.sentryIssuesUrl).toBe(issues);
     });
   });

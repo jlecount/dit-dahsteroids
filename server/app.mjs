@@ -9,6 +9,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
 import { adminStats, STATS_RANGES } from './adminStats.mjs';
+import { isTimeZone } from './localBuckets.mjs';
 import { boardEntry, parseBoardQuery } from './leaderboard.mjs';
 import { envelopeDsn } from './sentry.mjs';
 
@@ -464,7 +465,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const ranges = url.searchParams.getAll('range');
       const range = ranges.length === 0 ? '7d' : ranges[0];
       if (ranges.length > 1 || !Object.hasOwn(STATS_RANGES, range)) return json(res, 400, { error: 'bad range' });
-      return json(res, 200, adminStatsResponse(range));
+      const zones = url.searchParams.getAll('tz');
+      if (zones.length !== 1 || !isTimeZone(zones[0])) return json(res, 400, { error: 'bad tz' });
+      return json(res, 200, adminStatsResponse(range, zones[0]));
     }
     if (req.method === 'POST' && url.pathname === '/admin/maintenance_page') return maintenancePage(res, url.searchParams);
     return json(res, 404, { error: 'not found' });
@@ -475,8 +478,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     return send(res, 200, req.method === 'HEAD' ? undefined : body, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
   }
 
-  const adminStatsResponse = (range) => ({
-    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, range }),
+  const adminStatsResponse = (range, timeZone) => ({
+    ...adminStats(db, { now: Date.now(), abandonedAfterMs: ABANDONED_AFTER_MS, range, timeZone }),
     maintenance: { up: maintenance.isUp(), since: maintenance.since() },
     sentryIssuesUrl,
   });
