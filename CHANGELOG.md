@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0
 
 - The title screen shows the high score board for the player's current mode, difficulty and progressive setting. Three cyclers browse all 16 boards without changing the game settings. Hovering or focusing a row shows its detail panel: score, settings, date, character set, arcade values and longest streak.
 - Offline, the title screen shows the local top scores under `LOCAL SCORES (unofficial)`.
