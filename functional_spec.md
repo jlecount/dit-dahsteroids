@@ -575,11 +575,11 @@ Shared leaderboard persistence is a small self-hosted server (`server/`) that se
 
 The core game must not depend on the server's availability. On a static host, offline, or with the server down, the game uses local scores only.
 
-A running game is sent to `POST /api/games` as chunks: chunk 0 when it starts, a tick every 30 seconds while it runs, and a final chunk when it ends by game over or by quitting. The client keeps unsent chunks in a local queue (IndexedDB) and retries them every 60 seconds. A request the server rejects with a 4xx status other than 429 is dropped.
+A running game is sent to `POST /api/games` as chunks: chunk 0 when it starts, a tick every 30 seconds while it runs, a chunk immediately on each pause and resume, and a final chunk when it ends by game over or by quitting. Each chunk carries `paused`, the game's state at send time. The client keeps unsent chunks in a local queue (IndexedDB) and retries them every 60 seconds. A request the server rejects with a 4xx status other than 429 is dropped.
 
 Players must be able to play without authentication or an internet connection once the application is available locally.
 
-The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `name` (every chunk; required, and must not clean to empty), `levels` and `final` (the final chunk only). It rejects unknown fields and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429. A game is limited to 2880 chunks (24 hours at one chunk every 30 seconds); a chunk with `seq` 2880 or more gets 400.
+The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `paused` (every chunk; a boolean), `name` (every chunk; required, and must not clean to empty), `levels` and `final` (the final chunk only). It rejects unknown fields, a `paused` that is not a boolean (400 `bad paused`), and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Transitional: a chunk without `paused` is accepted and counts as paused; the next release rejects it. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429. A game is limited to 2880 chunks (24 hours at one chunk every 30 seconds); a chunk with `seq` 2880 or more gets 400.
 
 Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId` and `seq`) is ignored and still answered 201. A game is in one of three states:
 
@@ -592,6 +592,10 @@ A game whose chunk 0 never arrives is never scored. A game whose record cannot b
 The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only, and is NULL for quit games. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The game takes its callsign from whichever of its chunks arrives first.
 
 `GET /api/scores` returns the top 10 finished games with a score above 0 of the current scoring version, ranked by server score, then earliest received. Each entry has `score`, `wpm`, `at` and, when named, `name`.
+
+Playing games are split by pause state, using each game's last chunk within the last 75 seconds. A game is counted in "Playing now" on `/admin` when its last chunk is not paused, and in "Paused now" when it is. Neither tile depends on the range picker. A paused game does not block a deploy: `POST /admin/maintenance_page?only_if_idle=true` responds 424 with `{ active }` for running games only, and paused games are not counted.
+
+`/admin` has a "Last hour" timeline of the last 60 minutes, fixed regardless of the range picker. It has one row per game with a chunk in that window, labeled `name · state` (`(unnamed)` when the game has no name). Each chunk received is one mark, colored as running or paused and titled with its time in UTC. The axis reads `−60m`, `−30m` and `now`. When no game sent a chunk in the window, the timeline reads "No chunks in the last hour".
 
 Client-generated game records cannot be considered tamper-proof. Sophisticated anti-cheat mechanisms are outside the initial project scope.
 
