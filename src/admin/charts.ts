@@ -259,26 +259,38 @@ function sessionGridlines(start: number, end: number): string {
   return lines.join('');
 }
 
-/** Fill and title of a segment. Paused segments reaching the window end are titled "now" instead of a clock time. */
+/** Left edge of a mark of `width` at horizontal position `x`, moved left when the mark would pass the right edge. */
+function fitInBar(x: number, width: number): number {
+  return Math.min(x, VIEW_WIDTH - width);
+}
+
+/**
+ * Fill and title of a segment. A segment ending at the window end is titled "<kind> HH:MM UTC–now"; any other
+ * segment is titled "<kind> HH:MM–HH:MM UTC".
+ */
 function sessionSegmentStyle(
   game: LiveTimelineGame,
   segment: LiveSessionSegment,
   end: number,
 ): { fill: string; title: string } {
-  if (segment.paused) {
-    const until = segment.to === end ? 'now' : clockText(segment.to);
-    return { fill: 'url(#paused-hatch)', title: `paused ${clockText(segment.from)}–${until}` };
-  }
-  const fill = isLive(game.status) ? 'var(--running)' : 'var(--ended-bar)';
-  return { fill, title: `running ${clockText(segment.from)}–${clockText(segment.to)} UTC` };
+  const kind = segment.paused ? 'paused' : 'running';
+  const fill = segment.paused
+    ? 'url(#paused-hatch)'
+    : (isLive(game.status) ? 'var(--running)' : 'var(--ended-bar)');
+  const title = segment.to === end
+    ? `${kind} ${clockText(segment.from)} UTC–now`
+    : `${kind} ${clockText(segment.from)}–${clockText(segment.to)} UTC`;
+  return { fill, title };
 }
 
+/** A rect for one running or paused segment, at least SESSION_MIN_WIDTH wide and kept inside the bar. */
 function sessionSegmentSvg(game: LiveTimelineGame, segment: LiveSessionSegment, start: number, end: number): string {
   const x1 = sessionX(segment.from, start, end);
   const x2 = sessionX(segment.to, start, end);
   const width = Math.max(SESSION_MIN_WIDTH, x2 - x1);
+  const x = fitInBar(x1, width);
   const { fill, title } = sessionSegmentStyle(game, segment, end);
-  return `<rect x="${x1.toFixed(2)}" y="0" width="${width.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
+  return `<rect x="${x.toFixed(2)}" y="0" width="${width.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
     + `<title>${title}</title></rect>`;
 }
 
@@ -290,7 +302,7 @@ function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): stri
   switch (game.status) {
     case 'finished':
     case 'quit': {
-      const x = sessionX(game.lastChunkAt, start, end).toFixed(2);
+      const x = fitInBar(sessionX(game.lastChunkAt, start, end), SESSION_TICK_WIDTH).toFixed(2);
       const fill = game.status === 'finished' ? 'var(--finished)' : 'var(--quit)';
       return `<rect x="${x}" y="0" width="${SESSION_TICK_WIDTH.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
         + `<title>${game.status} ${clockText(game.lastChunkAt)} UTC</title></rect>`;
@@ -314,6 +326,8 @@ function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): stri
  * One bar per game over the window [start, end]: a segment per running or paused stretch, an end marker, and
  * gridlines every 15 minutes with a line at the right edge for now. Running segments are colored by whether the
  * game is live. `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance.
+ * Contract: every segment intersects [start, end], because the server builds segments only from chunks inside the
+ * window and ends them at or before now. Segments outside the window are not checked.
  */
 export function sessionBarSvg(game: LiveTimelineGame, start: number, end: number): string {
   if (!(end > start)) throw new Error(`Session bar window must advance in time: ${start} to ${end}`);

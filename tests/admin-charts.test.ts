@@ -209,7 +209,15 @@ describe('sessionBarSvg', () => {
       status: 'playing',
       segments: [{ from: at(30), to: END, paused: false }],
     }), START, END);
-    expect(svg).toContain('<rect x="300.00" y="0" width="300.00" height="18" fill="var(--running)"><title>running 20:30–21:00 UTC</title></rect>');
+    expect(svg).toContain('<rect x="300.00" y="0" width="300.00" height="18" fill="var(--running)"><title>running 20:30 UTC–now</title></rect>');
+  });
+
+  it('titles a closed running segment with both clock times', () => {
+    const svg = sessionBarSvg(game({
+      status: 'playing',
+      segments: [{ from: at(12), to: at(20), paused: false }],
+    }), START, END);
+    expect(svg).toContain('<title>running 20:12–20:20 UTC</title>');
   });
 
   it('colors the same running segment as ended once the game has ended', () => {
@@ -229,7 +237,29 @@ describe('sessionBarSvg', () => {
       segments: [{ from: at(12), to: END, paused: true }],
     }), START, END);
     expect(svg).toContain('fill="url(#paused-hatch)"');
-    expect(svg).toContain('<title>paused 20:12–now</title>');
+    expect(svg).toContain('<title>paused 20:12 UTC–now</title>');
+  });
+
+  it('titles a closed paused segment with both clock times', () => {
+    const svg = sessionBarSvg(game({
+      status: 'paused',
+      pausedSince: at(12),
+      segments: [{ from: at(12), to: at(20), paused: true }],
+    }), START, END);
+    expect(svg).toContain('<title>paused 20:12–20:20 UTC</title>');
+  });
+
+  it('keeps a finished tick at the last chunk inside the right edge', () => {
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: END }), START, END);
+    expect(svg).toContain('<rect x="597.00" y="0" width="3.00" height="18" fill="var(--finished)">');
+  });
+
+  it('keeps a one-chunk segment at the window end inside the right edge', () => {
+    const svg = sessionBarSvg(game({
+      status: 'playing',
+      segments: [{ from: END, to: END, paused: false }],
+    }), START, END);
+    expect(svg).toContain('<rect x="598.00" y="0" width="2.00" height="18" fill="var(--running)">');
   });
 
   it('gives a one-chunk segment the minimum width', () => {
