@@ -505,32 +505,82 @@ describe('stats', () => {
       });
     });
 
-    it('liveTimeline keeps only in-window chunks and drops games with none', async () => {
+    it('liveTimeline segments use only in-window chunks, drops games with none, and treats missing paused as paused', async () => {
       await withServer({}, async ({ base, dbPath }) => {
         const now = Date.now();
         const gameC = randomUUID();
         const gameD = randomUUID();
-        seedGame(dbPath, { gameId: gameC, state: 'playing', playedAt: now - 70 * MINUTE });
+        seedGame(dbPath, { gameId: gameC, state: 'finished', playedAt: now - 70 * MINUTE, lastChunkAt: now - 2 * MINUTE });
         seedGame(dbPath, { gameId: gameD, state: 'playing', playedAt: now - 90 * MINUTE });
         seedChunk(dbPath, gameC, 0, now - 70 * MINUTE, { paused: false });
-        seedChunk(dbPath, gameC, 1, now - 10 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameC, 1, now - 3 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameC, 2, now - 2 * MINUTE, {});
         seedChunk(dbPath, gameD, 0, now - 90 * MINUTE, { paused: false });
         const { liveTimeline } = await getStats(base);
         expect(liveTimeline.games.map((g) => g.gameId)).toEqual([gameC]);
-        expect(liveTimeline.games[0].chunks.map((c) => c.receivedAt)).toEqual([now - 10 * MINUTE]);
+        expect(liveTimeline.games[0].segments).toEqual([
+          { from: now - 3 * MINUTE, to: now - 2 * MINUTE, paused: false },
+          { from: now - 2 * MINUTE, to: now - 2 * MINUTE, paused: true },
+        ]);
+        expect(liveTimeline.games[0]).not.toHaveProperty('chunks');
       });
     });
 
-    it('liveTimeline marks each chunk paused or running, missing paused as paused', async () => {
+    it('liveTimeline splits segments on a paused flip, touching at the flip chunk', async () => {
       await withServer({}, async ({ base, dbPath }) => {
         const now = Date.now();
+        const t0 = now - 10 * MINUTE;
         const gameE = randomUUID();
-        seedGame(dbPath, { gameId: gameE, state: 'playing', playedAt: now - 3 * MINUTE });
-        seedChunk(dbPath, gameE, 0, now - 3 * MINUTE, { paused: false });
-        seedChunk(dbPath, gameE, 1, now - 2 * MINUTE, { paused: true });
-        seedChunk(dbPath, gameE, 2, now - MINUTE, {});
+        seedGame(dbPath, { gameId: gameE, state: 'finished', playedAt: t0, lastChunkAt: t0 + 120_000 });
+        seedChunk(dbPath, gameE, 0, t0, { paused: false });
+        seedChunk(dbPath, gameE, 1, t0 + 30_000, { paused: false });
+        seedChunk(dbPath, gameE, 2, t0 + 60_000, { paused: true });
+        seedChunk(dbPath, gameE, 3, t0 + 90_000, { paused: true });
+        seedChunk(dbPath, gameE, 4, t0 + 120_000, { paused: false });
         const { liveTimeline } = await getStats(base);
-        expect(liveTimeline.games[0].chunks.map((c) => c.paused)).toEqual([false, true, true]);
+        expect(liveTimeline.games[0].segments).toEqual([
+          { from: t0, to: t0 + 60_000, paused: false },
+          { from: t0 + 60_000, to: t0 + 120_000, paused: true },
+          { from: t0 + 120_000, to: t0 + 120_000, paused: false },
+        ]);
+      });
+    });
+
+    it('liveTimeline splits segments on a gap over 75 s, ending at the last chunk before it', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const t0 = now - 10 * MINUTE;
+        const gameG = randomUUID();
+        seedGame(dbPath, { gameId: gameG, state: 'finished', playedAt: t0, lastChunkAt: t0 + 106_000 });
+        seedChunk(dbPath, gameG, 0, t0, { paused: false });
+        seedChunk(dbPath, gameG, 1, t0 + 30_000, { paused: false });
+        seedChunk(dbPath, gameG, 2, t0 + 106_000, { paused: false });
+        const { liveTimeline } = await getStats(base);
+        expect(liveTimeline.games[0].segments).toEqual([
+          { from: t0, to: t0 + 30_000, paused: false },
+          { from: t0 + 106_000, to: t0 + 106_000, paused: false },
+        ]);
+      });
+    });
+
+    it('liveTimeline extends the last segment to now for playing and paused games only', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameA = randomUUID();
+        const gameB = randomUUID();
+        const gameC = randomUUID();
+        seedGame(dbPath, { gameId: gameA, state: 'playing', playedAt: now - 60_000, lastChunkAt: now - 30_000, paused: 0 });
+        seedChunk(dbPath, gameA, 0, now - 60_000, { paused: false });
+        seedChunk(dbPath, gameA, 1, now - 30_000, { paused: false });
+        seedGame(dbPath, { gameId: gameB, state: 'playing', playedAt: now - 90_000, lastChunkAt: now - 90_000, paused: 0 });
+        seedChunk(dbPath, gameB, 0, now - 90_000, { paused: false });
+        seedGame(dbPath, { gameId: gameC, state: 'playing', playedAt: now - 30_000, lastChunkAt: now - 30_000, paused: 1 });
+        seedChunk(dbPath, gameC, 0, now - 30_000, { paused: true });
+        const { liveTimeline } = await getStats(base);
+        const byId = Object.fromEntries(liveTimeline.games.map((g) => [g.gameId, g]));
+        expect(byId[gameA].segments).toEqual([{ from: now - 60_000, to: liveTimeline.end, paused: false }]);
+        expect(byId[gameB].segments).toEqual([{ from: now - 90_000, to: now - 90_000, paused: false }]);
+        expect(byId[gameC].segments).toEqual([{ from: now - 30_000, to: liveTimeline.end, paused: true }]);
       });
     });
 

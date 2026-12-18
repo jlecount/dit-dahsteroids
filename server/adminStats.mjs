@@ -132,15 +132,44 @@ function liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs) {
 }
 
 /**
+ * Splits one game's chunks into sessions of constant paused state. A new segment starts at the first chunk, after a
+ * gap of more than ACTIVE_WITHIN_MS since the previous chunk, and when the paused value changes. A segment ends at
+ * its last chunk's receivedAt, except that a paused change closes the previous segment at the flip chunk's receivedAt.
+ * With extendToNow, the final segment ends at `now`.
+ * @param {{ receivedAt: number, paused: boolean }[]} chunks ordered by receivedAt ascending
+ * @param {{ now: number, extendToNow: boolean }} options
+ * @returns {{ from: number, to: number, paused: boolean }[]}
+ */
+function sessionSegments(chunks, { now, extendToNow }) {
+  const segments = [];
+  for (const chunk of chunks) {
+    const last = segments.at(-1);
+    if (last === undefined) {
+      segments.push({ from: chunk.receivedAt, to: chunk.receivedAt, paused: chunk.paused });
+      continue;
+    }
+    const afterGap = chunk.receivedAt - last.to > ACTIVE_WITHIN_MS;
+    if (!afterGap && chunk.paused === last.paused) {
+      last.to = chunk.receivedAt;
+      continue;
+    }
+    if (!afterGap) last.to = chunk.receivedAt;
+    segments.push({ from: chunk.receivedAt, to: chunk.receivedAt, paused: chunk.paused });
+  }
+  if (extendToNow && segments.length > 0) segments.at(-1).to = now;
+  return segments;
+}
+
+/**
  * Chunks received in the last LIVE_TIMELINE_MS before `now`, grouped by game. Games are ordered by their latest
- * in-window chunk, newest first; each game's chunks are ordered by receivedAt ascending.
- * Each game carries its roster status (see liveStatus), its playedAt and lastChunkAt from the games row,
- * pausedSince for paused games (the receivedAt of the first chunk of the trailing paused run, looked up beyond the
- * window), and abandonedAt for abandoned games (lastChunkAt + abandonedAfterMs), otherwise null.
+ * in-window chunk, newest first. Each game carries its roster status (see liveStatus), its playedAt and lastChunkAt
+ * from the games row, pausedSince for paused games (the receivedAt of the first chunk of the trailing paused run,
+ * looked up beyond the window), abandonedAt for abandoned games (lastChunkAt + abandonedAfterMs, otherwise null),
+ * and segments (see sessionSegments, extended to `now` for playing and paused games).
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {number} now
  * @param {number} abandonedAfterMs
- * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: string, playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, chunks: { receivedAt: number, paused: boolean }[] }[] }}
+ * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: string, playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, segments: { from: number, to: number, paused: boolean }[] }[] }}
  */
 function liveTimeline(db, now, abandonedAfterMs) {
   const start = now - LIVE_TIMELINE_MS;
@@ -173,6 +202,7 @@ function liveTimeline(db, now, abandonedAfterMs) {
     .sort((a, b) => b.chunks.at(-1).receivedAt - a.chunks.at(-1).receivedAt)
     .map(({ gameId, name, state, playedAt, lastChunkAt, gamePaused, chunks }) => {
       const status = liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs);
+      const extendToNow = status === 'playing' || status === 'paused';
       return {
         gameId,
         name,
@@ -181,7 +211,7 @@ function liveTimeline(db, now, abandonedAfterMs) {
         lastChunkAt,
         pausedSince: status === 'paused' ? pausedSinceQuery.get(gameId, gameId).since : null,
         abandonedAt: status === 'abandoned' ? lastChunkAt + abandonedAfterMs : null,
-        chunks,
+        segments: sessionSegments(chunks, { now, extendToNow }),
       };
     });
   return { start, end: now, games };
