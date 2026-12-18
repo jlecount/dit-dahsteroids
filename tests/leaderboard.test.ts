@@ -10,6 +10,7 @@ import {
   formatScore,
   orderedCharacters,
   parseBoardEntries,
+  slotText,
   type Board,
   type BoardEntry,
 } from '../src/training/leaderboard';
@@ -163,5 +164,19 @@ describe('fetchBoard', () => {
       throw new TypeError('network down');
     });
     expect(await fetchBoard(board)).toBeNull();
+  });
+});
+
+describe('board row text', () => {
+  it('shows name, score and WPM for a filled slot', () => {
+    expect(slotText({ name: 'BUBBA', score: 21100, wpm: 30 })).toEqual({ name: 'BUBBA', score: '21,100', wpm: '30 WPM', empty: false });
+  });
+
+  it('names an unnamed filled slot', () => {
+    expect(slotText({ score: 950, wpm: 12 }).name).toBe('———');
+  });
+
+  it('shows placeholders and a blank name for an empty slot', () => {
+    expect(slotText(null)).toEqual({ name: '', score: '- - - - -', wpm: '-- WPM', empty: true });
   });
 });

@@ -91,6 +91,30 @@ export function formatScore(score: number): string {
   return score.toLocaleString('en-US');
 }
 
+/** The fields a board row shows. Local scores and board entries both carry them. */
+export interface RowFields {
+  name?: string;
+  score: number;
+  wpm: number;
+}
+
+/** Cell text of one board row. `empty` marks a slot with no score; its name stays blank so it is not read as an unnamed entry. */
+export interface SlotText {
+  name: string;
+  score: string;
+  wpm: string;
+  empty: boolean;
+}
+
+const SCORE_PLACEHOLDER = '- - - - -';
+const WPM_PLACEHOLDER = '-- WPM';
+
+/** The cell text for a filled slot, or the placeholders for an empty one (`null`). */
+export function slotText(fields: RowFields | null): SlotText {
+  if (fields === null) return { name: '', score: SCORE_PLACEHOLDER, wpm: WPM_PLACEHOLDER, empty: true };
+  return { name: fields.name ?? NO_NAME, score: formatScore(fields.score), wpm: `${fields.wpm} WPM`, empty: false };
+}
+
 /** Characters of a pool in letters, digits, then punctuation (PUNCTUATION order). Throws on a character outside those sets. */
 export function orderedCharacters(pool: readonly string[]): string[] {
   const chosen = new Set(pool);

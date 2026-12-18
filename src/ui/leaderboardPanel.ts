@@ -4,25 +4,18 @@
  */
 import { MAX_HIGH_SCORES, type HighScore } from '../training/highscores';
 import {
-  NO_NAME,
   axisLabel,
   boardLabel,
   createBoardLoader,
   cycleBoard,
   entryDetail,
-  formatScore,
+  slotText,
   type Board,
   type BoardAxis,
   type BoardEntry,
   type EntryDetail,
+  type RowFields,
 } from '../training/leaderboard';
-
-/** The fields a row shows. Local scores and board entries both carry them. */
-interface RowFields {
-  name?: string;
-  score: number;
-  wpm: number;
-}
 
 /** Board parts that the title screen starts with: the board, its entries, and whether the Learning note applies. */
 export interface InitialBoard {
@@ -32,7 +25,6 @@ export interface InitialBoard {
 }
 
 const AXES: readonly BoardAxis[] = ['mode', 'difficulty', 'progressive'];
-const SCORE_PLACEHOLDER = '- - - - -';
 const LEARNING_NOTE = 'Learning mode has no board. Showing Receive.';
 const LOAD_FAILED = 'Could not load this board.';
 /** Index in EntryDetail.facts of the group holding the Character set fact; the character grid follows it. */
@@ -145,12 +137,9 @@ function rowTable<T extends RowFields>(slots: (T | null)[], attachEntry?: (row: 
   const table = el('table', 'hiscores') as HTMLTableElement;
   slots.forEach((fields, i) => {
     const row = document.createElement('tr');
-    row.append(
-      cell('rk', `${i + 1}.`),
-      cell('nm', fields ? (fields.name ?? NO_NAME) : ''),
-      cell('sc', fields ? formatScore(fields.score) : SCORE_PLACEHOLDER),
-      cell('dt', fields ? `${fields.wpm} WPM` : ''),
-    );
+    const text = slotText(fields);
+    row.append(cell('rk', `${i + 1}.`), cell('nm', text.name), cell('sc', text.score), cell('dt', text.wpm));
+    if (text.empty) row.classList.add('empty');
     if (fields && attachEntry) attachEntry(row, fields);
     table.append(row);
   });
