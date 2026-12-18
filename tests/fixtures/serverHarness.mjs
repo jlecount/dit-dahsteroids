@@ -36,11 +36,11 @@ export const withServer = async (options, run) => {
 };
 
 // Chunks for one game: chunk 0 opens each level with its first event, the tick sends events up to splitAt in
-// each level, and the final chunk closes the game with the rest.
-export const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', finalName = name, reason = 'over', splitAt = 2 } = {}) => {
+// each level, and the final chunk closes the game with the rest. `paused` is applied to the tick chunk.
+export const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', reason = 'over', splitAt = 2, paused = false } = {}) => {
   const chunker = new GameChunker({ gameId, playedAt: Date.now(), scoringVersion: 'v1', name });
   const through = (count) => ({ ...record, levels: record.levels.map((level) => ({ ...level, events: level.events.slice(0, count) })) });
-  return [chunker.start(through(1)), chunker.tick(through(splitAt)), chunker.final(record, reason, finalName)];
+  return [chunker.start(through(1)), chunker.tick(through(splitAt), paused), chunker.final(record, reason, false)];
 };
 
 export const postChunkAt = (base, ip, chunk, sentAt = Date.now(), headers = {}) => fetch(`${base}/api/games`, {

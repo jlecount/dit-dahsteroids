@@ -679,15 +679,15 @@ describe('levels', () => {
     const chunks = [chunker.start(e.gameRecord())];
     kill(e, 1, 'K');
     kill(e, 2, 'K');
-    chunks.push(chunker.tick(e.gameRecord()));
+    chunks.push(chunker.tick(e.gameRecord(), false));
     miss(e, 3, 'K', 'm');
     s.ready = true;
     kill(e, 4, 'K');
     kill(e, 5, 'K');
     kill(e, 6, 'K');
     expect(e.level).toBeGreaterThan(1);
-    chunks.push(chunker.tick(e.gameRecord()));
-    chunks.push(chunker.final(e.gameRecord(), 'over'));
+    chunks.push(chunker.tick(e.gameRecord(), false));
+    chunks.push(chunker.final(e.gameRecord(), 'over', false));
     expect(rebuildGameRecord(e.scoringVersionId, chunks)).toEqual(e.gameRecord());
   });
 

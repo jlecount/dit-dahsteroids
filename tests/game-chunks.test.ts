@@ -8,7 +8,7 @@ const [levelZero, levelOne] = sample.levels;
 const [kill0, kill1] = levelZero.events;
 const [bonus, lastKill] = levelOne.events;
 
-const envelope = { gameId: 'game-1', playedAt: 1_700_000_000_000, utcOffsetMinutes: 0, name: 'K1ABC' };
+const envelope = { gameId: 'game-1', playedAt: 1_700_000_000_000, utcOffsetMinutes: 0, paused: false, name: 'K1ABC' };
 const startOf = (level: typeof levelZero) => ({ settings: level.settings, startSeconds: level.startSeconds, startScore: 0 });
 
 const chunks: GameChunk[] = [
@@ -81,9 +81,21 @@ describe('GameChunker', () => {
     expect('final' in chunk).toBe(false);
   });
 
+  it('chunk 0 is not paused', () => {
+    expect(new GameChunker(game).start(sample).paused).toBe(false);
+  });
+
+  it('tick and final carry the paused state they are given', () => {
+    const chunker = new GameChunker(game);
+    chunker.start(sample);
+    expect(chunker.tick(sample, true).paused).toBe(true);
+    expect(chunker.tick(sample, false).paused).toBe(false);
+    expect(chunker.final(sample, 'quit', true).paused).toBe(true);
+  });
+
   it('every chunk carries the name', () => {
     const chunker = new GameChunker(game);
-    const chunks = [chunker.start(sample), chunker.tick(sample), chunker.final(sample, 'over')];
+    const chunks = [chunker.start(sample), chunker.tick(sample, false), chunker.final(sample, 'over', false)];
     expect(chunks.map((c) => c.name)).toEqual(['K1ABC', 'K1ABC', 'K1ABC']);
   });
 
@@ -94,7 +106,7 @@ describe('GameChunker', () => {
   it('a tick with nothing new has empty levels and the next seq', () => {
     const chunker = new GameChunker(game);
     chunker.start(sample);
-    expect(chunker.tick(sample)).toMatchObject({ seq: 1, levels: [] });
+    expect(chunker.tick(sample, false)).toMatchObject({ seq: 1, levels: [] });
   });
 
   it('a tick carries only new events and new level starts', () => {
@@ -102,7 +114,7 @@ describe('GameChunker', () => {
     const snapshotB = withLevels([levelZero, { ...levelOne, events: [bonus] }]);
     const chunker = new GameChunker(game);
     chunker.start(snapshotA);
-    const tick = chunker.tick(snapshotB);
+    const tick = chunker.tick(snapshotB, false);
     expect(tick.levels[0]).toEqual({ index: 0, events: [kill1, levelZero.events[2]] });
     expect(tick.levels[1]!.start).toEqual({
       settings: levelOne.settings,
@@ -114,26 +126,26 @@ describe('GameChunker', () => {
   it('throws when the record has fewer levels than were already sent', () => {
     const chunker = new GameChunker(game);
     chunker.start(sample);
-    expect(() => chunker.tick(withLevels([levelZero]))).toThrow(/levels/);
-    expect(chunker.tick(sample)).toMatchObject({ seq: 1, levels: [] });
+    expect(() => chunker.tick(withLevels([levelZero]), false)).toThrow(/levels/);
+    expect(chunker.tick(sample, false)).toMatchObject({ seq: 1, levels: [] });
   });
 
   it('throws when a level has fewer events than were already sent', () => {
     const chunker = new GameChunker(game);
     chunker.start(withLevels([{ ...levelZero, events: [kill0, kill1] }]));
-    expect(() => chunker.tick(withLevels([{ ...levelZero, events: [kill0] }]))).toThrow(/level 0/);
-    expect(chunker.tick(withLevels([{ ...levelZero, events: [kill0, kill1] }]))).toMatchObject({ seq: 1, levels: [] });
+    expect(() => chunker.tick(withLevels([{ ...levelZero, events: [kill0] }]), false)).toThrow(/level 0/);
+    expect(chunker.tick(withLevels([{ ...levelZero, events: [kill0, kill1] }]), false)).toMatchObject({ seq: 1, levels: [] });
   });
 
   it('final carries reason, duration and score', () => {
-    const chunk = new GameChunker(game).final(sample, 'over');
+    const chunk = new GameChunker(game).final(sample, 'over', false);
     expect(chunk.final).toEqual({ reason: 'over', durationSeconds: sample.durationSeconds, finalScore: sample.finalScore });
   });
 
   it('methods throw after final', () => {
     const chunker = new GameChunker(game);
-    chunker.final(sample, 'over');
-    expect(() => chunker.tick(sample)).toThrow();
-    expect(() => chunker.final(sample, 'quit')).toThrow();
+    chunker.final(sample, 'over', false);
+    expect(() => chunker.tick(sample, false)).toThrow();
+    expect(() => chunker.final(sample, 'quit', false)).toThrow();
   });
 });

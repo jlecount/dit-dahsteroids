@@ -30,25 +30,25 @@ export class GameChunker {
     this.utcOffsetMinutes = -new Date(game.playedAt).getTimezoneOffset();
   }
 
-  /** Chunk 0. Call once, at game start. Carries scoringVersion. */
+  /** Chunk 0. Call once, at game start. Carries scoringVersion. The game is not paused at start. */
   start(record: GameRecord): GameChunk {
-    return this.emit(record, { scoringVersion: this.game.scoringVersion });
+    return this.emit(record, false, { scoringVersion: this.game.scoringVersion });
   }
 
-  /** The next non-final chunk: what is new since the previous chunk (`levels: []` when nothing). */
-  tick(record: GameRecord): GameChunk {
-    return this.emit(record, {});
+  /** The next non-final chunk: what is new since the previous chunk (`levels: []` when nothing). `paused` is the game's pause state now. */
+  tick(record: GameRecord, paused: boolean): GameChunk {
+    return this.emit(record, paused, {});
   }
 
-  /** The final chunk. Further calls to any method throw. */
-  final(record: GameRecord, reason: 'over' | 'quit'): GameChunk {
+  /** The final chunk, with `paused` as the game's pause state at the end. Further calls to any method throw. */
+  final(record: GameRecord, reason: 'over' | 'quit', paused: boolean): GameChunk {
     const final: ChunkFinal = { reason, durationSeconds: record.durationSeconds, finalScore: record.finalScore };
-    const chunk = this.emit(record, { final });
+    const chunk = this.emit(record, paused, { final });
     this.finished = true;
     return chunk;
   }
 
-  private emit(record: GameRecord, header: Partial<Pick<GameChunk, 'scoringVersion' | 'final'>>): GameChunk {
+  private emit(record: GameRecord, paused: boolean, header: Partial<Pick<GameChunk, 'scoringVersion' | 'final'>>): GameChunk {
     if (this.finished) throw new Error(`Game ${this.game.gameId} has already been finished; no more chunks can be made`);
     this.assertRecordGrowsFromSent(record);
     const chunk: GameChunk = {
@@ -57,6 +57,7 @@ export class GameChunker {
       playedAt: this.game.playedAt,
       name: this.game.name,
       utcOffsetMinutes: this.utcOffsetMinutes,
+      paused,
       levels: this.takeNewLevelParts(record),
       ...header,
     };

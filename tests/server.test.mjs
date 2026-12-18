@@ -51,7 +51,7 @@ const firstChunk = () => chunksFor(sampleGameRecord())[0];
 const chunksFor = (record, { gameId = randomUUID(), name = 'k1abc', reason = 'over', splitAt = 2 } = {}) => {
   const chunker = new GameChunker({ gameId, playedAt: Date.now(), scoringVersion: 'v1', name });
   const through = (count) => ({ ...record, levels: record.levels.map((level) => ({ ...level, events: level.events.slice(0, count) })) });
-  return [chunker.start(through(1)), chunker.tick(through(splitAt)), chunker.final(record, reason)];
+  return [chunker.start(through(1)), chunker.tick(through(splitAt), false), chunker.final(record, reason, false)];
 };
 const postChunkAt = (baseUrl, ip, chunk, sentAt = Date.now()) => fetch(`${baseUrl}/api/games`, {
   method: 'POST', body: chunkRequestBody(chunk, sentAt), headers: { 'cf-connecting-ip': ip },
@@ -414,6 +414,18 @@ describe('server: games', () => {
       const res = await postRaw(JSON.stringify(body));
       expect(res.status, label).toBe(400);
       expect(typeof (await res.json()).error, label).toBe('string');
+    }
+    expect(readGames()).toHaveLength(0);
+    expect(readChunks()).toHaveLength(0);
+  });
+
+  it('rejects a non-boolean paused with 400 and stores nothing', async () => {
+    for (const paused of ['true', 1, null]) {
+      const body = JSON.parse(chunkRequestBody(chunksFor(sampleGameRecord())[0], Date.now()));
+      body.paused = paused;
+      const res = await postRaw(JSON.stringify(body));
+      expect(res.status, JSON.stringify(paused)).toBe(400);
+      expect(await res.json(), JSON.stringify(paused)).toEqual({ error: 'bad paused' });
     }
     expect(readGames()).toHaveLength(0);
     expect(readChunks()).toHaveLength(0);

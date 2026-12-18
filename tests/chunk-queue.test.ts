@@ -36,6 +36,7 @@ const chunk = (gameId: string, seq: number, playedAt: number): GameChunk => ({
   seq,
   playedAt,
   utcOffsetMinutes: 0,
+  paused: false,
   name: 'K1ABC',
   levels: [],
 });

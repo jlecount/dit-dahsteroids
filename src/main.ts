@@ -144,7 +144,7 @@ function startChunks(eng: Engine): void {
   chunker = game;
   queueChunk(game.start(eng.gameRecord()));
   chunkTimer = setInterval(() => {
-    if (chunker && engine) queueChunk(chunker.tick(engine.gameRecord()));
+    if (chunker && engine) queueChunk(chunker.tick(engine.gameRecord(), state === 'paused'));
   }, CHUNK_INTERVAL_MS);
 }
 
@@ -233,7 +233,7 @@ function startLevelIntro(d: Director, eng: Engine, newChar: string): void {
 
 function startRound(demo: boolean): void {
   if (chunker) {
-    queueChunk(chunker.final(engine!.gameRecord(), 'quit'));
+    queueChunk(chunker.final(engine!.gameRecord(), 'quit', state === 'paused'));
     endChunks();
   }
   if (!demo) roundStartedAt = Date.now();
@@ -281,7 +281,8 @@ function startRound(demo: boolean): void {
       state = 'over';
       saveSession();
       const entry: HighScore = { score: engine!.score, at: Date.now(), wpm: engine!.config.wpm, hints: engine!.hintCount, name: loadCallsign() };
-      queueChunk(chunker!.final(engine!.gameRecord(), 'over'));
+      // The engine ends a game only while it runs, so the game is not paused here.
+      queueChunk(chunker!.final(engine!.gameRecord(), 'over', false));
       endChunks();
       const res = addHighScore(loadHighScores(), entry);
       lastRank = res.rank;
@@ -444,7 +445,7 @@ function quit(): void {
     saveHighScores(addHighScore(loadHighScores(), entry).table);
   }
   if (chunker && engine) {
-    queueChunk(chunker.final(engine.gameRecord(), 'quit'));
+    queueChunk(chunker.final(engine.gameRecord(), 'quit', state === 'paused'));
     endChunks();
   }
   showStart();
@@ -456,6 +457,7 @@ function pause(): void {
   silence();
   paddle.reset();
   show(showPaused());
+  if (chunker && engine) queueChunk(chunker.tick(engine.gameRecord(), true));
 }
 
 function resume(): void {
@@ -463,6 +465,7 @@ function resume(): void {
   state = 'playing';
   show(null);
   last = performance.now();
+  if (chunker) queueChunk(chunker.tick(engine.gameRecord(), false));
   // Un-freeze the audio, then re-announce the selection so the target's tone restarts after a pause.
   const eng = engine;
   void audio?.resume().then(() => {
@@ -615,7 +618,7 @@ playIntro($('stage'), PAGES, showStart, theme, () => {
 }, introStartPage(location.search, PAGES));
 addEventListener('pagehide', () => {
   saveSession();
-  if (chunker && engine && !engine.gameOver) queueChunkOnPageHide(chunker.tick(engine.gameRecord()));
+  if (chunker && engine && !engine.gameOver) queueChunkOnPageHide(chunker.tick(engine.gameRecord(), state === 'paused'));
 });
 requestAnimationFrame(frame);
 deleteLegacyScoreQueue();

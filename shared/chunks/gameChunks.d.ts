@@ -29,6 +29,8 @@ export interface GameChunk {
   seq: number;
   playedAt: number;
   utcOffsetMinutes: number;
+  /** The game's pause state when the chunk was made. */
+  paused: boolean;
   /** Chunk 0 only. */
   scoringVersion?: string;
   /** The player's callsign; every chunk carries it. */

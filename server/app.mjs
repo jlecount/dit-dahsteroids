@@ -20,7 +20,7 @@ export const MAX_CHUNKS_PER_GAME = 2880;
 // A playing game with no chunk for longer than this is abandoned.
 export const ABANDONED_AFTER_MS = 600_000;
 // Every key a client may send in a POST /api/games body (one game chunk). Any other key is rejected.
-const GAME_POST_FIELDS = ['gameId', 'seq', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'scoringVersion', 'name', 'levels', 'final'];
+const GAME_POST_FIELDS = ['gameId', 'seq', 'playedAt', 'sentAt', 'utcOffsetMinutes', 'paused', 'scoringVersion', 'name', 'levels', 'final'];
 const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'];
 
 /**
@@ -93,6 +93,7 @@ function chunkProblem(body) {
   if (!isFiniteNumber(body.playedAt)) return 'bad playedAt';
   if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
   if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
+  if (body.paused !== undefined && typeof body.paused !== 'boolean') return 'bad paused';
   if (typeof body.name !== 'string' || cleanName(body.name) === '') return 'bad name';
   if (!isNonNegativeInteger(body.seq) || body.seq >= MAX_CHUNKS_PER_GAME) return 'bad seq';
   // Chunk 0 carries the scoring version the game was played under; any other chunk may repeat it.
