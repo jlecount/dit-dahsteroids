@@ -1,12 +1,12 @@
-// Inline SVG charts for the /admin page: bar charts, line charts, and range-aware axis ticks.
+// Inline SVG charts for the /admin page: bar charts, line charts, live timeline strips, and range-aware axis ticks.
 // Owns the geometry, escaping and accessible names of chart markup, the axis scale, bucket ticks, and gap-filling
 // of histogram buckets. Does not fetch data or touch the DOM. Axis and tick labels are rendered by the page,
 // not inside the SVG, because the SVG stretches to the container width and its text would stretch with it.
 // Line charts use pixel coordinates instead, because the page re-renders them on resize.
 
-import type { StatsBucket, StatsRange } from './statsTypes';
+import type { LiveTimelineChunk, StatsBucket, StatsRange } from './statsTypes';
 
-const VIEW_WIDTH = 600;
+export const VIEW_WIDTH = 600;
 const VIEW_HEIGHT = 120;
 const GAP_RATIO = 0.25;
 /** Height in view units of the baseline mark drawn under every slot, so empty buckets still show on the timeline. */
@@ -219,4 +219,35 @@ export function lineChartSvg(width: number, height: number, lines: ChartSeries[]
   const cursor = `<line class="cursor" x1="-10" x2="-10" y1="0" y2="${height}"/>`;
   return `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(name)}">`
     + grid + baseline + polylines.join('') + dots.join('') + cursor + '</svg>';
+}
+
+/** Width in view units of one chunk mark in a timeline strip. Marks are placed so that the last one ends at the right edge. */
+export const TIMELINE_MARK_WIDTH = 3;
+/** Height in view units of a timeline strip. */
+const TIMELINE_STRIP_HEIGHT = 24;
+
+/** The name a game is shown under: the name itself, or "(unnamed)" when the server sent an empty name. */
+export function timelineGameName(name: string): string {
+  return name === '' ? '(unnamed)' : name;
+}
+
+/** The UTC clock time "HH:MM:SS" of an epoch-millisecond time. */
+const utcClock = (time: number): string => new Date(time).toISOString().slice(11, 19);
+
+/**
+ * One strip per game: a mark per chunk placed by its time within [start, end], colored by whether the game was
+ * paused when the chunk arrived. Each mark is titled "running HH:MM:SS" or "paused HH:MM:SS" in UTC.
+ * `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance in time.
+ */
+export function timelineStripSvg(chunks: LiveTimelineChunk[], start: number, end: number, name: string): string {
+  if (!(end > start)) throw new Error(`Timeline window must advance in time: ${start} to ${end}`);
+  const span = end - start;
+  const marks = chunks.map((chunk) => {
+    const x = ((chunk.receivedAt - start) / span * (VIEW_WIDTH - TIMELINE_MARK_WIDTH)).toFixed(2);
+    const state = chunk.paused ? 'paused' : 'running';
+    return `<rect x="${x}" y="0" width="${TIMELINE_MARK_WIDTH}" height="${TIMELINE_STRIP_HEIGHT}" fill="var(--${state})">`
+      + `<title>${state} ${utcClock(chunk.receivedAt)}</title></rect>`;
+  });
+  return `<svg class="timeline-strip" viewBox="0 0 ${VIEW_WIDTH} ${TIMELINE_STRIP_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(timelineGameName(name))}">`
+    + marks.join('') + '</svg>';
 }

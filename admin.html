@@ -26,6 +26,8 @@
       --abandoned: #ff4fa3;
       --ips: #b79bff;
       --wpm: #ff8a3c;
+      --running: #7dffc4;
+      --paused: #ff8a3c;
       --country: #7dffc4;
       color-scheme: dark;
     }
@@ -145,6 +147,11 @@
     .kpi-value { font-size: 34px; line-height: 1.1; font-weight: bold; color: var(--fg); }
     .kpi-sub { color: var(--dim); font-size: 12px; min-height: 1.45em; }
     #playing-now { color: var(--gold); text-shadow: 0 0 14px rgba(244, 255, 58, .35); }
+    #paused-now { color: var(--paused); }
+    .timeline-row { margin-top: 10px; }
+    .timeline-label { color: var(--fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .timeline-strip { display: block; width: 100%; height: 24px; }
+    .timeline-axis { display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; margin-top: 6px; }
     .kpi-maintenance { grid-column: span 2; }
     @media (max-width: 560px) { .kpi-maintenance { grid-column: auto; } }
     .maintenance-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -345,6 +352,11 @@
         <strong class="kpi-value" id="playing-now">…</strong>
         <span class="kpi-sub">active games</span>
       </div>
+      <div class="panel kpi">
+        <span class="kpi-label">Paused now</span>
+        <strong class="kpi-value" id="paused-now">…</strong>
+        <span class="kpi-sub">paused games</span>
+      </div>
       <div class="panel kpi kpi-maintenance" id="maintenance-tile">
         <span class="kpi-label">Maintenance page</span>
         <div class="maintenance-row">
@@ -375,6 +387,16 @@
         <span class="kpi-label" id="kpi-players-label">Players</span>
         <strong class="kpi-value" id="kpi-players">…</strong>
         <span class="kpi-sub"><span id="kpi-players-new"></span> · first seen in range</span>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="timeline-heading">
+      <div class="plot-title" id="timeline-heading">Last hour · chunks received per game</div>
+      <div id="live-timeline"></div>
+      <div class="timeline-axis" aria-hidden="true"><span>−60m</span><span>−30m</span><span>now</span></div>
+      <div class="legend">
+        <span style="--swatch: var(--running)">running</span>
+        <span style="--swatch: var(--paused)">paused</span>
       </div>
     </section>
 

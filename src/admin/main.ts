@@ -1,15 +1,18 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
-import { barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, zeroFilledBuckets } from './charts';
+import {
+  barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, timelineGameName, timelineStripSvg, zeroFilledBuckets,
+} from './charts';
 import { requiredElement, textElement, tickLabelElement } from './dom';
 import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
-import type { AdminStatsResponse, StatsBucket, StatsRange } from './statsTypes';
+import type { AdminStatsResponse, LiveTimeline, StatsBucket, StatsRange } from './statsTypes';
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
 
 const statusLine = requiredElement<HTMLDivElement>('status');
 const playingNow = requiredElement<HTMLElement>('playing-now');
+const pausedNow = requiredElement<HTMLElement>('paused-now');
 const maintenanceTile = requiredElement<HTMLElement>('maintenance-tile');
 const maintenanceState = requiredElement<HTMLElement>('maintenance-state');
 const maintenanceSince = requiredElement<HTMLElement>('maintenance-since');
@@ -250,8 +253,27 @@ function renderSentryLink(url: string | null): void {
   sentryLink.href = href ?? '#';
 }
 
+/** One row per game: "name · state" over its strip, or an empty-state line when no game has a chunk in the hour. */
+function renderLiveTimeline(timeline: LiveTimeline): void {
+  const container = requiredElement<HTMLDivElement>('live-timeline');
+  if (timeline.games.length === 0) {
+    container.replaceChildren(textElement('p', 'note', 'No chunks in the last hour'));
+    return;
+  }
+  container.replaceChildren(...timeline.games.map((game) => {
+    const row = document.createElement('div');
+    row.className = 'timeline-row';
+    const track = document.createElement('div');
+    track.innerHTML = timelineStripSvg(game.chunks, timeline.start, timeline.end, game.name);
+    row.append(textElement('div', 'timeline-label', `${timelineGameName(game.name)} · ${game.state}`), track);
+    return row;
+  }));
+}
+
 function render(stats: AdminStatsResponse): void {
   playingNow.textContent = String(stats.playingNow);
+  pausedNow.textContent = String(stats.pausedNow);
+  renderLiveTimeline(stats.liveTimeline);
   renderMaintenance(stats.maintenance);
   renderSentryLink(stats.sentryIssuesUrl);
   renderKpis(stats);

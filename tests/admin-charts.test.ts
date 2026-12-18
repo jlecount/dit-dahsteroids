@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barsSvg, bucketTicks, bucketTotals, lineChartAxisMax, lineChartSvg, niceAxisMax, stackedBarsSvg, zeroFilledBuckets,
+  barsSvg, bucketTicks, bucketTotals, lineChartAxisMax, lineChartSvg, niceAxisMax, stackedBarsSvg, timelineGameName,
+  timelineStripSvg, TIMELINE_MARK_WIDTH, VIEW_WIDTH, zeroFilledBuckets,
 } from '../src/admin/charts';
 import type { StatsBucket } from '../src/admin/statsTypes';
 
@@ -178,5 +179,69 @@ describe('chart scale and timeline', () => {
   it('draws gridlines on an empty stacked chart', () => {
     const svg = stackedBarsSvg(['a'], [{ label: 'x', values: [0], colorVar: 'x' }], 'Games');
     expect(svg).toContain('class="chart-grid"');
+  });
+});
+
+describe('timelineStripSvg', () => {
+  const START = Date.parse('2026-12-18T11:00:00Z');
+  const END = Date.parse('2026-12-18T12:00:00Z');
+  const MIDPOINT = START + (END - START) / 2;
+
+  it('draws one mark per chunk', () => {
+    const svg = timelineStripSvg([
+      { receivedAt: START, paused: false },
+      { receivedAt: MIDPOINT, paused: false },
+      { receivedAt: END, paused: true },
+    ], START, END, 'Game');
+    expect(countRects(svg)).toBe(3);
+  });
+
+  it('places marks by time, leaving room for the mark width at the right edge', () => {
+    const svg = timelineStripSvg([
+      { receivedAt: START, paused: false },
+      { receivedAt: MIDPOINT, paused: false },
+    ], START, END, 'Game');
+    expect(svg).toContain('x="0.00"');
+    expect(svg).toContain(`x="${((VIEW_WIDTH - TIMELINE_MARK_WIDTH) / 2).toFixed(2)}"`);
+  });
+
+  it('colors and titles marks by state in UTC', () => {
+    const noon = Date.parse('2026-12-18T12:00:00Z');
+    const svg = timelineStripSvg([
+      { receivedAt: noon, paused: false },
+      { receivedAt: noon + 30_000, paused: true },
+    ], noon, noon + 60_000, 'Game');
+    expect(svg).toContain('fill="var(--running)"');
+    expect(svg).toContain('fill="var(--paused)"');
+    expect(svg).toContain('<title>running 12:00:00</title>');
+    expect(svg).toContain('<title>paused 12:00:30</title>');
+  });
+
+  it('escapes the name in the accessible name', () => {
+    const svg = timelineStripSvg([], START, END, '<b>');
+    expect(svg).toContain('aria-label="&lt;b&gt;"');
+    expect(svg).not.toContain('<b>');
+  });
+
+  it('names an unnamed game as (unnamed)', () => {
+    const svg = timelineStripSvg([], START, END, '');
+    expect(svg).toContain('aria-label="(unnamed)"');
+  });
+
+  it('draws an empty strip when there are no chunks', () => {
+    const svg = timelineStripSvg([], START, END, 'Game');
+    expect(countRects(svg)).toBe(0);
+    expect(svg).toMatch(/^<svg/);
+  });
+
+  it('rejects a window that does not advance in time', () => {
+    expect(() => timelineStripSvg([], END, START, 'Game')).toThrow();
+  });
+});
+
+describe('timelineGameLabel', () => {
+  it('shows (unnamed) for an empty name and the name otherwise', () => {
+    expect(timelineGameName('')).toBe('(unnamed)');
+    expect(timelineGameName('Ace')).toBe('Ace');
   });
 });
