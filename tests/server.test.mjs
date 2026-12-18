@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { ABANDONED_AFTER_MS, MAX_BODY, cleanName, createApp, gameStatus } from '../server/app.mjs';
-import { getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
+import { getScoringVersion, scoreGameRecord, streakMultiplier } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
 import { GameChunker } from '../src/training/gameChunker.ts';
 import { chunkRequestBody } from '../src/training/chunkQueue.ts';
@@ -58,6 +58,9 @@ const postChunkAt = (baseUrl, ip, chunk, sentAt = Date.now()) => fetch(`${baseUr
 });
 
 const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqlite');
+// The query string of each of the 16 leaderboard boards.
+const ALL_BOARD_QUERIES = ['receive', 'send'].flatMap((mode) => ['easy', 'medium', 'hard', 'custom'].flatMap((difficulty) =>
+  ['0', '1'].map((progressive) => `mode=${mode}&difficulty=${difficulty}&progressive=${progressive}`)));
 const startServer = async (dbPath) => {
   const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, sentry: null, sentryIssuesUrl: null });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -100,7 +103,49 @@ describe('server: games', () => {
       db.close();
     }
   };
-  const readBoard = async () => (await fetch(`${base}/api/scores`)).json();
+  // The default query names the board sampleGameRecord() is played on: receive, medium, not progressive.
+  const readBoard = async (query = 'mode=receive&difficulty=medium&progressive=0') => (await fetch(`${base}/api/scores?${query}`)).json();
+  it('returns the board entry fields the panel needs', async () => {
+    await postGame({ name: 'w1aw' });
+    const [entry] = await readBoard();
+    expect(entry).toEqual({
+      name: 'W1AW',
+      score: scoreGameRecord(getScoringVersion('v1'), sampleGameRecord()),
+      at: expect.any(Number),
+      wpm: 20,
+      pool: ['K', 'M', 'R'],
+      arcade: { asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 },
+      longestStreak: 2,
+      streakMultiplier: streakMultiplier(getScoringVersion('v1'), 2),
+    });
+  });
+
+  it('keeps a game off boards of another mode, difficulty or progressive setting', async () => {
+    await postGame();
+    for (const q of ['mode=send&difficulty=medium&progressive=0', 'mode=receive&difficulty=hard&progressive=0', 'mode=receive&difficulty=medium&progressive=1']) {
+      expect(await readBoard(q)).toEqual([]);
+    }
+  });
+
+  it('rejects a missing, repeated or unknown board parameter', async () => {
+    for (const q of ['', 'mode=receive&difficulty=medium', 'mode=learning&difficulty=medium&progressive=0',
+      'mode=receive&difficulty=insane&progressive=0', 'mode=receive&difficulty=medium&progressive=true',
+      'mode=receive&mode=send&difficulty=medium&progressive=0']) {
+      const res = await fetch(`${base}/api/scores?${q}`);
+      expect(res.status, q).toBe(400);
+      expect(await res.json()).toEqual({ error: 'bad board' });
+    }
+  });
+
+  it('reports a longest streak of 0 for a finished game with no kills', async () => {
+    const record = sampleGameRecord();
+    for (const level of record.levels) level.events = level.events.filter((e) => e.type === 'bonus');
+    record.finalScore = scoreGameRecord(getScoringVersion('v1'), record);
+    await postGame({ record });
+    const [entry] = await readBoard();
+    expect(entry.longestStreak).toBe(0);
+    expect(entry.streakMultiplier).toBe(1);
+  });
 
   it('stores a finished game with the score computed from the rebuilt record', async () => {
     const gameId = randomUUID();
@@ -230,7 +275,6 @@ describe('server: games', () => {
     expect(row.name).toBe('W1AW');
     expect(row.score).toBe(900);
     expect(row.state).toBe('finished');
-    expect((await readBoard()).map((entry) => entry.name)).toEqual(['W1AW']);
   });
 
   it('does not rename a finished game when a later final chunk carries another name', async () => {
@@ -428,7 +472,7 @@ describe('server: games', () => {
     await postGame({ gameId: 'game-c', record: recordA });
 
     const playedAt = Object.fromEntries(readGames().map((row) => [row.game_id, row.played_at]));
-    expect(await readBoard()).toEqual([
+    expect(await readBoard()).toMatchObject([
       { name: 'K1ABC', score: scoreB, wpm: 20, at: playedAt['game-b'] },
       { name: 'K1ABC', score: scoreA, wpm: 20, at: playedAt['game-a'] },
       { name: 'K1ABC', score: scoreA, wpm: 20, at: playedAt['game-c'] },
@@ -513,12 +557,20 @@ describe('server: interim scores', () => {
     check.close();
   });
 
-  it('shows carried-over scores on the board', async () => {
+  it('keeps carried-over scores off every board', async () => {
     const dbPath = tempDbPath();
     createLegacyScoresTable(dbPath);
     const { server, base } = await startServer(dbPath);
     try {
-      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([{ name: 'OLD', score: 42, wpm: 15, at: 1000 }]);
+      for (const query of ALL_BOARD_QUERIES) {
+        expect(await (await fetch(`${base}/api/scores?${query}`)).json(), query).toEqual([]);
+      }
+      const check = new DatabaseSync(dbPath);
+      try {
+        expect(check.prepare("SELECT COUNT(*) AS n FROM games WHERE game_id = 'scores-1'").get().n).toBe(1);
+      } finally {
+        check.close();
+      }
     } finally {
       await stopServer(server);
     }
@@ -527,7 +579,7 @@ describe('server: interim scores', () => {
   it('starts on a database without a scores table', async () => {
     const { server, base } = await startServer(tempDbPath());
     try {
-      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([]);
+      expect(await (await fetch(`${base}/api/scores?mode=receive&difficulty=medium&progressive=0`)).json()).toEqual([]);
     } finally {
       await stopServer(server);
     }
@@ -555,7 +607,7 @@ describe('server: game status', () => {
 });
 
 describe('server: games table migration', () => {
-  it('migrates an existing games table and keeps its rows on the board', async () => {
+  it('migrates an existing games table and keeps its rows off every board', async () => {
     const dbPath = tempDbPath();
     const legacy = new DatabaseSync(dbPath);
     // The games table as created before the state column existed.
@@ -591,7 +643,9 @@ describe('server: games table migration', () => {
       } finally {
         check.close();
       }
-      expect(await (await fetch(`${base}/api/scores`)).json()).toEqual([{ name: 'OLD', score: 500, wpm: 15, at: 1000 }]);
+      for (const query of ALL_BOARD_QUERIES) {
+        expect(await (await fetch(`${base}/api/scores?${query}`)).json(), query).toEqual([]);
+      }
     } finally {
       await stopServer(server);
     }

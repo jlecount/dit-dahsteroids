@@ -1,4 +1,4 @@
-import { parseHighScores, type HighScore } from './highscores';
+import { boardQuery, parseBoardEntries, type Board, type BoardEntry } from './leaderboard';
 
 /**
  * Reads the shared leaderboard (spec §10.2), served by server/ next to the game. Finished games are sent
@@ -7,13 +7,25 @@ import { parseHighScores, type HighScore } from './highscores';
  */
 const URL_ = './api/scores';
 
-/** The shared top table, or null if there is no server. */
-export async function fetchLeaderboard(): Promise<HighScore[] | null> {
+/** The entries of one server board, or null if the board could not be read. */
+export async function fetchBoard(board: Board): Promise<BoardEntry[] | null> {
+  let res: Response;
   try {
-    const res = await fetch(URL_, { headers: { Accept: 'application/json' } });
-    if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) return null;
-    return parseHighScores(await res.text());
+    res = await fetch(`${URL_}?${boardQuery(board)}`, { headers: { Accept: 'application/json' } });
   } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return null;
+  }
+  try {
+    return parseBoardEntries(body);
+  } catch (err) {
+    console.error(err);
     return null;
   }
 }

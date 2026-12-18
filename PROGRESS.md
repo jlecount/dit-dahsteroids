@@ -60,7 +60,7 @@ Space replay · Esc pause (then Settings).
 
 ### Scoring and leaderboards (sub-projects 2–4)
 - [ ] Persistence and rescoring (sub-project 2): rescoring script; server backs up and wipes the old leaderboard
-- [ ] Leaderboard UI (sub-project 3): 16 boards, browse controls, hover panel
+- [x] Leaderboard UI (sub-project 3): 16 boards, browse controls, hover panel
 - [ ] Personal records (sub-project 4)
 
 ### Phase 2 leftovers

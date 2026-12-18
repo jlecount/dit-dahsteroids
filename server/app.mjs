@@ -9,6 +9,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion, scoreGameRecord } from '../
 import { rebuildGameRecord } from '../shared/chunks/gameChunks.js';
 import { createMaintenance, MAINTENANCE_PAGE_HTML, MAINTENANCE_RETRY_AFTER_SECONDS } from './maintenance.mjs';
 import { adminStats, STATS_RANGES } from './adminStats.mjs';
+import { boardEntry, parseBoardQuery } from './leaderboard.mjs';
 import { envelopeDsn } from './sentry.mjs';
 
 export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
@@ -168,6 +169,7 @@ const GAMES_COLUMNS_SQL = `
     last_chunk_at INTEGER,
     country TEXT`;
 const GAMES_RANK_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC) WHERE state = 'finished'`;
+const GAMES_BOARD_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_board ON games (scoring_version, mode, difficulty, progressive, score DESC, received_at ASC) WHERE state = 'finished'`;
 
 /** Adds the country column to a games table created before it existed. */
 function addCountryColumnIfMissing(db) {
@@ -215,7 +217,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     received_at INTEGER NOT NULL,
     PRIMARY KEY (game_id, seq)
   );
-  ${GAMES_RANK_INDEX_SQL};`);
+  ${GAMES_RANK_INDEX_SQL};
+  ${GAMES_BOARD_INDEX_SQL};`);
   addCountryColumnIfMissing(db);
   const maintenance = createMaintenance(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
@@ -242,8 +245,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   const finishGame = db.prepare(`UPDATE games SET state = ?, score = ?, client_score = ?, mode = ?, difficulty = ?,
     progressive = ?, wpm = ?, hints = ?, duration_seconds = ?, record = ? WHERE game_id = ?`);
   const setReceivedAt = db.prepare('UPDATE games SET received_at = ? WHERE game_id = ?');
-  const top = db.prepare(`SELECT name, score, wpm, played_at AS at FROM games
+  const topOfBoard = db.prepare(`SELECT name, score, wpm, played_at AS at, scoring_version, record FROM games
     WHERE scoring_version = ? AND state = 'finished' AND score > 0
+      AND mode = ? AND difficulty = ? AND progressive = ?
     ORDER BY score DESC, received_at ASC LIMIT ?`);
 
   // Each bucket counts the POSTs per client address in the last minute and reports whether this one is over the limit.
@@ -372,8 +376,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     }
   }
 
-  async function api(req, res, path) {
+  async function api(req, res, url) {
     if (maintenance.isUp()) return sendMaintenanceApi(res);
+    const path = url.pathname;
     if (path === '/api/games' && req.method === 'POST') {
       if (chunksLimited(clientIp(req), Date.now())) return json(res, 429, { error: 'rate limited' });
       let body;
@@ -386,7 +391,10 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       return json(res, 201, { ok: true });
     }
     if (path === '/api/scores' && req.method === 'GET') {
-      return json(res, 200, top.all(CURRENT_SCORING_VERSION, TOP_N).map((r) => (r.name ? r : { score: r.score, at: r.at, wpm: r.wpm })));
+      const board = parseBoardQuery(url.searchParams);
+      if (board === null) return json(res, 400, { error: 'bad board' });
+      const rows = topOfBoard.all(CURRENT_SCORING_VERSION, board.mode, board.difficulty, board.progressive, TOP_N);
+      return json(res, 200, rows.map((row) => boardEntry(row)));
     }
     if (path === '/api/client-config' && req.method === 'GET') {
       return json(res, 200, { sentryDsn: sentry?.dsn ?? null, release: sentry?.release ?? null });
@@ -490,7 +498,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     const path = url.pathname;
     const run = path === '/healthz' ? Promise.resolve(json(res, 200, { ok: true, games: db.prepare('SELECT COUNT(*) n FROM games').get().n, maintenance: maintenance.isUp() }))
       : isAdminRoute(path) ? admin(req, res, url)
-      : path.startsWith('/api/') ? api(req, res, path)
+      : path.startsWith('/api/') ? api(req, res, url)
       : serveStatic(req, res, path);
     run.catch((e) => {
       sentry?.captureException(e);

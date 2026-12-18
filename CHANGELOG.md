@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The title screen shows the high score board for the player's current mode, difficulty and progressive setting. Three cyclers browse all 16 boards without changing the game settings. Hovering or focusing a row shows its detail panel: score, settings, date, character set, arcade values and longest streak.
+- Offline, the title screen shows the local top scores under `LOCAL SCORES (unofficial)`.
+- `GET /api/scores` requires `mode`, `difficulty` and `progressive` and returns the top 10 entries of that board. Requests without them get a 400.
+
 ## 1.3.0
 
 - Hovering a row in the `/admin` players table shows the callsign's last and first game in the browser's local time, and the IPs and countries it played from in the range, with games from each.

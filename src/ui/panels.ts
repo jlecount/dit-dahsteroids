@@ -2,7 +2,7 @@ import type { Config } from '../config';
 import { normalizeConfig } from '../config';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
-import { MAX_HIGH_SCORES, MAX_NAME_LENGTH, cleanName, type HighScore } from '../training/highscores';
+import { MAX_NAME_LENGTH, cleanName } from '../training/highscores';
 import type { Difficulty, PresetDifficulty } from '../../shared/scoring/scoring.js';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring/scoring.js';
 import { esc } from './escape';
@@ -11,24 +11,22 @@ import { characterChoices, characterSetFor, charactersPicker, type CharacterChoi
 
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
-/** Arcade-style title screen: scores, a blinking prompt, and links. Any key (handled in main) starts. */
-export function splashPanel(scores: HighScore[], onHowToPlay: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
+/**
+ * Arcade-style title screen: the scores block (see leaderboardPanel.ts), a blinking prompt, and links.
+ * Any key (handled in main) starts.
+ */
+export function splashPanel(scoresBlock: HTMLElement, onHowToPlay: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'splash';
-  const rows = Array.from({ length: MAX_HIGH_SCORES }, (_, i) => {
-    const h = scores[i];
-    const when = h ? new Date(h.at).toLocaleDateString() : '';
-    return `<tr><td class="rk">${i + 1}.</td><td class="nm">${h ? esc(h.name ?? '———') : ''}</td><td class="sc">${h ? h.score : '- - - - -'}</td><td class="dt">${h ? `${h.wpm} WPM · ${when}` : ''}</td></tr>`;
-  }).join('');
   el.innerHTML = `
     <h1 class="logo">DIT-DAHSTEROIDS</h1>
     <p class="tag">Learn Morse by ear. Shoot what you hear.</p>
-    <h2 class="hs">HIGH SCORES</h2>
-    <table class="hiscores">${rows}</table>
+    <div class="scores-slot"></div>
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
     <p class="help task">type the character you hear, or key the character you see</p>
     <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+  el.querySelector('.scores-slot')!.replaceWith(scoresBlock);
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);

@@ -17,7 +17,9 @@ import { howToPlayPanel } from './ui/howToPlay';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
-import { fetchLeaderboard } from './training/remote';
+import { fetchBoard } from './training/remote';
+import { defaultBoard } from './training/leaderboard';
+import { localScoresBlock, serverBoardBlock } from './ui/leaderboardPanel';
 import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
@@ -172,13 +174,14 @@ function showStart(): void {
   engine = null;
   renderer.clear();
   updateHud();
-  show(splashPanel(loadHighScores(), openHowToPlay, openSettings, openProgress));
+  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress));
   splashActive = true;
   progressKeyActive = true;
-  // Swap in the shared table if a server provides one and the player is still on the title screen.
-  void fetchLeaderboard().then((shared) => {
-    if (shared && shared.length > 0 && state === 'menu' && splashActive) {
-      show(splashPanel(shared, openHowToPlay, openSettings, openProgress));
+  // Swap the local table for the server board when the server answers and the player is still on the title screen.
+  const { board, learningNote } = defaultBoard(config);
+  void fetchBoard(board).then((entries) => {
+    if (entries !== null && state === 'menu' && splashActive) {
+      show(splashPanel(serverBoardBlock({ board, entries, learningNote }, fetchBoard), openHowToPlay, openSettings, openProgress));
       splashActive = true; // show() clears it; the title screen is still up
       progressKeyActive = true;
     }
@@ -483,9 +486,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'F3') { e.preventDefault(); if (progressKeyActive && !e.repeat && !inForm) openProgress(); return; }
 
   if (splashActive) {
-    // Any real key starts; modifiers alone, Esc, and keys on the splash's own links don't.
+    // Any real key starts; modifiers alone, Esc, and keys on the splash's own buttons, links and board rows don't.
     const modifier = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Escape', 'Tab'].includes(e.key);
-    if (modifier || e.repeat || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) return;
+    if (modifier || e.repeat || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLTableRowElement) return;
     e.preventDefault();
     if (isOnboarded()) newGame();
     else startOnboarding();
