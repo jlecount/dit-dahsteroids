@@ -286,11 +286,11 @@ describe('stats', () => {
   });
 
   it.each([
-    ['1d', 'hour', 24, HOUR, /^\d{4}-\d\d-\d\d \d\d:00$/],
-    ['3d', '3h', 24, 3 * HOUR, /^\d{4}-\d\d-\d\d (00|03|06|09|12|15|18|21):00$/],
-    ['7d', 'day', 7, DAY, /^\d{4}-\d\d-\d\d$/],
-    ['30d', 'day', 30, DAY, /^\d{4}-\d\d-\d\d$/],
-    ['90d', 'day', 90, DAY, /^\d{4}-\d\d-\d\d$/],
+    ['1d', 'hour', 24, HOUR],
+    ['3d', '3h', 24, 3 * HOUR],
+    ['7d', 'day', 7, DAY],
+    ['30d', 'day', 30, DAY],
+    ['90d', 'day', 90, DAY],
   ])('range %s has %s buckets, the last containing now', async (range, bucket, count, size) => {
     await withServer({}, async ({ base }) => {
       const before = Date.now();

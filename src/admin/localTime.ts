@@ -4,7 +4,7 @@
 type PartType = Intl.DateTimeFormatPartTypes;
 type FormattedParts = Partial<Record<PartType, string>>;
 
-/** The zone the browser reports, used as the display zone when the user has not chosen one. */
+/** The zone the browser reports; the admin page displays and requests buckets in it. */
 export const BROWSER_TIME_ZONE: string = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Returns the parts of the en-US formatting of `time` in `timeZone`, keyed by part type. */
@@ -88,7 +88,7 @@ const MILLISECONDS_PER_DAY = 86_400_000;
 
 /** The number of local calendar dates from `earlier` to `later`, counting by date rather than elapsed hours. */
 export const localDaysBetween = (earlier: number, later: number, timeZone: string): number =>
-  (localDayNumber(later, timeZone) - localDayNumber(earlier, timeZone));
+  localDayNumber(later, timeZone) - localDayNumber(earlier, timeZone);
 
 /** The local calendar date of `time` as a day count from the Unix epoch, independent of the host zone. */
 const localDayNumber = (time: number, timeZone: string): number => {

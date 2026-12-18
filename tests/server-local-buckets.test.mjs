@@ -37,6 +37,18 @@ describe('localBucketStarts', () => {
     const midnight = spring.indexOf(Date.UTC(2026, 2, 8, 8));
     expect(spring[midnight + 1] - spring[midnight]).toBe(2 * H);
   });
+
+  // America/Havana changes its clocks at local midnight, so the wall-clock midnight is skipped in spring and occurs twice in autumn.
+  it('a day starting at a skipped local midnight starts at the instant after the gap', () => {
+    const { starts } = localBucketStarts('day', 2, Date.UTC(2026, 2, 8, 18), 'America/Havana');
+    expect(starts[1]).toBe(Date.UTC(2026, 2, 8, 5));
+  });
+
+  it('a day starting at a repeated local midnight starts at the earlier instant and ends at the next midnight', () => {
+    const { starts, end } = localBucketStarts('day', 2, Date.UTC(2026, 10, 1, 18), 'America/Havana');
+    expect(starts[1]).toBe(Date.UTC(2026, 10, 1, 4));
+    expect(end).toBe(Date.UTC(2026, 10, 2, 5));
+  });
 });
 
 describe('isTimeZone', () => {
