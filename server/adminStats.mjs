@@ -2,7 +2,7 @@
 // Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, the live timeline, unique IPs, countries and settings
 // as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
 // Does not write to the database.
-import { countActiveGames } from './maintenance.mjs';
+import { ACTIVE_WITHIN_MS, countActiveGames } from './maintenance.mjs';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -112,24 +112,56 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
 }
 
 /**
+ * Status of a game in the live roster at `now`, from its games row. `finished` and `quit` are the stored states.
+ * A playing game is `abandoned` past `abandonedAfterMs` without a chunk, `silent` past ACTIVE_WITHIN_MS, and otherwise
+ * `playing` when its paused column is 0 and `paused` when it is 1 or NULL. Any other state throws.
+ * @param {{ state: string, lastChunkAt: number, gamePaused: number | null }} game
+ * @param {number} now
+ * @param {number} abandonedAfterMs
+ * @returns {'playing' | 'paused' | 'silent' | 'abandoned' | 'finished' | 'quit'}
+ */
+function liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs) {
+  if (state === 'finished') return 'finished';
+  if (state === 'quit') return 'quit';
+  if (state !== 'playing') throw new Error(`unknown game state: ${state}`);
+  const sinceLastChunk = now - lastChunkAt;
+  if (sinceLastChunk > abandonedAfterMs) return 'abandoned';
+  if (sinceLastChunk > ACTIVE_WITHIN_MS) return 'silent';
+  // Transitional: a NULL paused column counts as paused, as in countActiveGames.
+  return gamePaused === 0 ? 'playing' : 'paused';
+}
+
+/**
  * Chunks received in the last LIVE_TIMELINE_MS before `now`, grouped by game. Games are ordered by their latest
  * in-window chunk, newest first; each game's chunks are ordered by receivedAt ascending.
+ * Each game carries its roster status (see liveStatus), its playedAt and lastChunkAt from the games row,
+ * pausedSince for paused games (the receivedAt of the first chunk of the trailing paused run, looked up beyond the
+ * window), and abandonedAt for abandoned games (lastChunkAt + abandonedAfterMs), otherwise null.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {number} now
- * @returns {{ start: number, end: number, games: { gameId: string, name: string, state: string, chunks: { receivedAt: number, paused: boolean }[] }[] }}
+ * @param {number} abandonedAfterMs
+ * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: string, playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, chunks: { receivedAt: number, paused: boolean }[] }[] }}
  */
-function liveTimeline(db, now) {
+function liveTimeline(db, now, abandonedAfterMs) {
   const start = now - LIVE_TIMELINE_MS;
   const rows = db.prepare(`SELECT c.game_id AS gameId, g.name AS name, g.state AS state,
+      g.played_at AS playedAt, g.last_chunk_at AS lastChunkAt, g.paused AS gamePaused,
       c.received_at AS receivedAt, json_extract(c.body, '$.paused') AS paused
     FROM game_chunks c JOIN games g ON g.game_id = c.game_id
     WHERE c.received_at >= ?
     ORDER BY c.received_at ASC`).all(start);
+  // The trailing paused run starts after the last chunk that reports paused = false (-1 when no such chunk exists).
+  const pausedSinceQuery = db.prepare(`SELECT MIN(received_at) AS since FROM game_chunks
+    WHERE game_id = ? AND received_at > COALESCE(
+      (SELECT MAX(received_at) FROM game_chunks WHERE game_id = ? AND json_extract(body, '$.paused') = 0), -1)`);
 
   const gamesById = new Map();
   for (const row of rows) {
     if (!gamesById.has(row.gameId)) {
-      gamesById.set(row.gameId, { gameId: row.gameId, name: row.name ?? '', state: row.state, chunks: [] });
+      gamesById.set(row.gameId, {
+        gameId: row.gameId, name: row.name ?? '', state: row.state, playedAt: row.playedAt,
+        lastChunkAt: row.lastChunkAt, gamePaused: row.gamePaused, chunks: [],
+      });
     }
     const game = gamesById.get(row.gameId);
     // Transitional: remove when chunks without paused are rejected (next release).
@@ -138,7 +170,20 @@ function liveTimeline(db, now) {
   }
 
   const games = [...gamesById.values()]
-    .sort((a, b) => b.chunks.at(-1).receivedAt - a.chunks.at(-1).receivedAt);
+    .sort((a, b) => b.chunks.at(-1).receivedAt - a.chunks.at(-1).receivedAt)
+    .map(({ gameId, name, state, playedAt, lastChunkAt, gamePaused, chunks }) => {
+      const status = liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs);
+      return {
+        gameId,
+        name,
+        status,
+        playedAt,
+        lastChunkAt,
+        pausedSince: status === 'paused' ? pausedSinceQuery.get(gameId, gameId).since : null,
+        abandonedAt: status === 'abandoned' ? lastChunkAt + abandonedAfterMs : null,
+        chunks,
+      };
+    });
   return { start, end: now, games };
 }
 
@@ -205,7 +250,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     buckets,
     playingNow: activeGames.running,
     pausedNow: activeGames.paused,
-    liveTimeline: liveTimeline(db, now),
+    liveTimeline: liveTimeline(db, now, abandonedAfterMs),
     gamesPerBucket: {
       started: series(rangeSpec.count, rowsByIndex, 'started'),
       finished: series(rangeSpec.count, rowsByIndex, 'finished'),
