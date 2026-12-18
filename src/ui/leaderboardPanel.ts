@@ -6,6 +6,8 @@ import { MAX_HIGH_SCORES, type HighScore } from '../training/highscores';
 import {
   axisLabel,
   boardLabel,
+  boardOffer,
+  boardSettings,
   createBoardLoader,
   cycleBoard,
   entryDetail,
@@ -14,14 +16,19 @@ import {
   type BoardAxis,
   type BoardEntry,
   type EntryDetail,
+  type PlayerBoardSettings,
   type RowFields,
 } from '../training/leaderboard';
 
-/** Board parts that the title screen starts with: the board, its entries, and whether the Learning note applies. */
+/**
+ * Board parts that the title screen starts with: the board, its entries, whether the Learning note applies, and the
+ * player's settings that the offer line compares the board against.
+ */
 export interface InitialBoard {
   board: Board;
   entries: BoardEntry[];
   learningNote: boolean;
+  player: PlayerBoardSettings;
 }
 
 const AXES: readonly BoardAxis[] = ['mode', 'difficulty', 'progressive'];
@@ -41,9 +48,14 @@ export function localScoresBlock(scores: HighScore[]): HTMLElement {
  * The server board block. Each cycler change requests the board it names; a response that a later change has
  * superseded is dropped. A failed request shows LOAD_FAILED in place of the rows.
  */
-export function serverBoardBlock(initial: InitialBoard, load: (board: Board) => Promise<BoardEntry[] | null>): HTMLElement {
+export function serverBoardBlock(
+  initial: InitialBoard,
+  load: (board: Board) => Promise<BoardEntry[] | null>,
+  onAdoptBoard: (board: Board) => void,
+): HTMLElement {
   const loadBoard = createBoardLoader(load);
   let board = initial.board;
+  let player = initial.player;
 
   const block = el('div', 'scores-block');
   const grid = el('div', 'board-grid');
@@ -74,10 +86,27 @@ export function serverBoardBlock(initial: InitialBoard, load: (board: Board) => 
   }
   const browse = el('div', 'board-browse');
   browse.textContent = 'BROWSE LEADERBOARDS';
+  const offer = el('button', 'board-offer') as HTMLButtonElement;
+  offer.type = 'button';
+  offer.addEventListener('click', () => {
+    if (!offer.classList.contains('shown')) return;
+    onAdoptBoard(board);
+    player = boardSettings(board);
+    note.hidden = true;
+    showOffer();
+  });
 
   function showBoardText(): void {
     label.textContent = boardLabel(board);
     for (const axis of AXES) valueElements.get(axis)!.textContent = axisLabel(board, axis);
+    showOffer();
+  }
+
+  function showOffer(): void {
+    const text = boardOffer(player, board);
+    offer.textContent = text ?? '';
+    offer.classList.toggle('shown', text !== null);
+    offer.tabIndex = text === null ? -1 : 0;
   }
 
   function hideDetail(): void {
@@ -121,7 +150,7 @@ export function serverBoardBlock(initial: InitialBoard, load: (board: Board) => 
 
   showBoardText();
   renderBoard(initial.board, initial.entries);
-  block.append(grid, browse, cyclers);
+  block.append(grid, browse, cyclers, offer);
   return block;
 }
 

@@ -79,6 +79,10 @@ footer a { color:var(--mode); }
 .cycler { display:flex; align-items:center; border:2px solid var(--mode); border-radius:6px; }
 .cycler-step { background:none; border:0; color:var(--mode); font:inherit; font-size:12px; padding:6px 10px; cursor:pointer; }
 .cycler-value { color:var(--gold); font-size:18px; font-weight:bold; letter-spacing:.05em; padding:6px 2px; }
+/* The offer keeps its box when hidden (visibility), so HIT ANY KEY TO START does not move. */
+.board-offer { visibility:hidden; margin:0 0 4px; background:none; border:2px solid var(--mode); border-radius:6px; color:var(--gold); font:inherit; font-size:15px; font-weight:bold; letter-spacing:.05em; padding:6px 14px; cursor:pointer; min-height:2.4em; }
+.board-offer.shown { visibility:visible; }
+.board-offer:hover, .board-offer:focus-visible { background:rgba(31,168,106,.35); outline:none; }
 .splash .blink { font-size:22px; letter-spacing:.2em; color:var(--fg); animation:blink 1s steps(1) infinite; margin:10px 0; }
 @keyframes blink { 50% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .splash .blink { animation:none; } }

@@ -18,7 +18,7 @@ import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchBoard } from './training/remote';
-import { defaultBoard } from './training/leaderboard';
+import { boardSettings, defaultBoard, type Board } from './training/leaderboard';
 import { localScoresBlock, serverBoardBlock } from './ui/leaderboardPanel';
 import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
@@ -181,7 +181,13 @@ function showStart(): void {
   const { board, learningNote } = defaultBoard(config);
   void fetchBoard(board).then((entries) => {
     if (entries !== null && state === 'menu' && splashActive) {
-      show(splashPanel(serverBoardBlock({ board, entries, learningNote }, fetchBoard), openHowToPlay, openSettings, openProgress));
+      const onAdoptBoard = (adopted: Board): void => {
+        config = applyConfigPatch(config, boardSettings(adopted));
+        saveConfig(config);
+        applyConfig();
+        updateHud();
+      };
+      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress));
       splashActive = true; // show() clears it; the title screen is still up
       progressKeyActive = true;
     }
