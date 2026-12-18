@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   axisLabel,
   boardLabel,
+  boardOffer,
   boardQuery,
+  boardSettings,
   createBoardLoader,
   cycleBoard,
   defaultBoard,
@@ -13,8 +15,11 @@ import {
   slotText,
   type Board,
   type BoardEntry,
+  type PlayerBoardSettings,
 } from '../src/training/leaderboard';
 import { fetchBoard } from '../src/training/remote';
+import { DEFAULT_CONFIG, applyConfigPatch } from '../src/config';
+import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 const MEDIUM = { asteroidSpeed: 55, spawnInterval: 3, maxAsteroids: 5, asteroidSize: 1 };
 const entry = (over: Partial<BoardEntry> = {}): BoardEntry => ({
@@ -178,5 +183,43 @@ describe('board row text', () => {
 
   it('shows placeholders and a blank name for an empty slot', () => {
     expect(slotText(null)).toEqual({ name: '', score: '- - - - -', wpm: '-- WPM', empty: true });
+  });
+});
+
+describe('board settings offer', () => {
+  const player: PlayerBoardSettings = { mode: 'receive', difficulty: 'medium', progressive: true };
+
+  it('no offer for a matching board', () => {
+    expect(boardOffer(player, { mode: 'receive', difficulty: 'medium', progressive: true })).toBeNull();
+    expect(boardOffer({ ...player, difficulty: 'custom' }, { mode: 'receive', difficulty: 'custom', progressive: true })).toBeNull();
+  });
+
+  it('names all three settings when any one differs', () => {
+    expect(boardOffer(player, { mode: 'send', difficulty: 'medium', progressive: true })).toBe('CHANGE YOUR SETTINGS TO: SEND · MEDIUM · PROGRESSIVE?');
+    expect(boardOffer(player, { mode: 'receive', difficulty: 'hard', progressive: true })).toBe('CHANGE YOUR SETTINGS TO: RECEIVE · HARD · PROGRESSIVE?');
+    expect(boardOffer(player, { mode: 'receive', difficulty: 'medium', progressive: false })).toBe('CHANGE YOUR SETTINGS TO: RECEIVE · MEDIUM · STANDARD?');
+  });
+
+  it('no offer for a Custom board', () => {
+    expect(boardOffer(player, { mode: 'send', difficulty: 'custom', progressive: false })).toBeNull();
+  });
+
+  it('offers Receive to a Learning player', () => {
+    expect(boardOffer({ ...player, mode: 'learning' }, { mode: 'receive', difficulty: 'medium', progressive: true })).toBe('CHANGE YOUR SETTINGS TO: RECEIVE · MEDIUM · PROGRESSIVE?');
+  });
+
+  it('adopting a preset board sets its preset arcade values', () => {
+    const custom = applyConfigPatch(DEFAULT_CONFIG, { asteroidSpeed: 99 });
+    const next = applyConfigPatch(custom, boardSettings({ mode: 'send', difficulty: 'hard', progressive: true }));
+    expect(next.mode).toBe('send');
+    expect(next.difficulty).toBe('hard');
+    expect(next.progressive).toBe(true);
+    const hard = getScoringVersion(CURRENT_SCORING_VERSION).presets.hard;
+    expect({ asteroidSpeed: next.asteroidSpeed, spawnInterval: next.spawnInterval, maxAsteroids: next.maxAsteroids, asteroidSize: next.asteroidSize }).toEqual({
+      asteroidSpeed: hard.asteroidSpeed,
+      spawnInterval: hard.spawnInterval,
+      maxAsteroids: hard.maxAsteroids,
+      asteroidSize: hard.asteroidSize,
+    });
   });
 });

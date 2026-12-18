@@ -81,6 +81,21 @@ export function boardLabel(board: Board): string {
   return [axisLabel(board, 'mode'), axisLabel(board, 'difficulty'), axisLabel(board, 'progressive')].join(' · ');
 }
 
+/** The settings of the player that decide which board they play on. */
+export type PlayerBoardSettings = Pick<Config, 'mode' | 'difficulty' | 'progressive'>;
+
+/** The offer button text for a browsed board, or null when the player's settings already match it or it is a Custom board. */
+export function boardOffer(player: PlayerBoardSettings, board: Board): string | null {
+  if (board.difficulty === 'custom') return null;
+  if (player.mode === board.mode && player.difficulty === board.difficulty && player.progressive === board.progressive) return null;
+  return `CHANGE YOUR SETTINGS TO: ${boardLabel(board)}?`;
+}
+
+/** The settings a player takes on when they adopt a board. */
+export function boardSettings(board: Board): PlayerBoardSettings {
+  return { mode: board.mode, difficulty: board.difficulty, progressive: board.progressive };
+}
+
 /** The query string that names this board in GET /api/scores. */
 export function boardQuery(board: Board): string {
   return `mode=${board.mode}&difficulty=${board.difficulty}&progressive=${board.progressive ? 1 : 0}`;
