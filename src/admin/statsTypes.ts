@@ -26,6 +26,10 @@ export interface PlayerStats {
   countries: { country: string; games: number }[];
 }
 
+export interface LiveTimelineChunk { receivedAt: number; paused: boolean }
+export interface LiveTimelineGame { gameId: string; name: string; state: 'playing' | 'finished' | 'quit'; chunks: LiveTimelineChunk[] }
+export interface LiveTimeline { start: number; end: number; games: LiveTimelineGame[] }
+
 export interface AdminStats {
   range: StatsRange;
   bucket: BucketUnit;
@@ -34,6 +38,8 @@ export interface AdminStats {
   playingNow: number;
   /** Paused games with a recent chunk. */
   pausedNow: number;
+  /** Chunks received in the last hour, per game, independent of the range. */
+  liveTimeline: LiveTimeline;
   gamesPerBucket: { started: number[]; finished: number[]; quit: number[]; abandoned: number[] };
   uniqueIpsPerBucket: number[];
   today: { started: number; uniqueIps: number };

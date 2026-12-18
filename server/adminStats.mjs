@@ -1,5 +1,5 @@
 // Read-only statistics over the games table for the /admin page.
-// Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, unique IPs, countries and settings
+// Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, the live timeline, unique IPs, countries and settings
 // as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
 // Does not write to the database.
 import { countActiveGames } from './maintenance.mjs';
@@ -7,6 +7,7 @@ import { countActiveGames } from './maintenance.mjs';
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const WPM_BUCKET = 5;
+export const LIVE_TIMELINE_MS = 3_600_000;
 
 /**
  * Time ranges accepted by the stats API. Each range is a window of `count` buckets of `bucketMs` milliseconds,
@@ -111,6 +112,37 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
 }
 
 /**
+ * Chunks received in the last LIVE_TIMELINE_MS before `now`, grouped by game. Games are ordered by their latest
+ * in-window chunk, newest first; each game's chunks are ordered by receivedAt ascending.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} now
+ * @returns {{ start: number, end: number, games: { gameId: string, name: string, state: string, chunks: { receivedAt: number, paused: boolean }[] }[] }}
+ */
+function liveTimeline(db, now) {
+  const start = now - LIVE_TIMELINE_MS;
+  const rows = db.prepare(`SELECT c.game_id AS gameId, g.name AS name, g.state AS state,
+      c.received_at AS receivedAt, json_extract(c.body, '$.paused') AS paused
+    FROM game_chunks c JOIN games g ON g.game_id = c.game_id
+    WHERE c.received_at >= ?
+    ORDER BY c.received_at ASC`).all(start);
+
+  const gamesById = new Map();
+  for (const row of rows) {
+    if (!gamesById.has(row.gameId)) {
+      gamesById.set(row.gameId, { gameId: row.gameId, name: row.name ?? '', state: row.state, chunks: [] });
+    }
+    const game = gamesById.get(row.gameId);
+    // Transitional: remove when chunks without paused are rejected (next release).
+    const paused = row.paused === null ? true : row.paused === 1;
+    game.chunks.push({ receivedAt: row.receivedAt, paused });
+  }
+
+  const games = [...gamesById.values()]
+    .sort((a, b) => b.chunks.at(-1).receivedAt - a.chunks.at(-1).receivedAt);
+  return { start, end: now, games };
+}
+
+/**
  * Statistics for the admin page at server time `now`, over the window of the requested range.
  * `today` always covers the current UTC day and does not depend on the range.
  * @param {import('node:sqlite').DatabaseSync} db
@@ -173,6 +205,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     buckets,
     playingNow: activeGames.running,
     pausedNow: activeGames.paused,
+    liveTimeline: liveTimeline(db, now),
     gamesPerBucket: {
       started: series(rangeSpec.count, rowsByIndex, 'started'),
       finished: series(rangeSpec.count, rowsByIndex, 'finished'),

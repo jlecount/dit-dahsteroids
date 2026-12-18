@@ -247,7 +247,7 @@ describe('stats', () => {
   const sqlValue = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
   // Inserts one games row. Only the columns given are set; every other column takes its default.
   const seedGame = (dbPath, row) => {
-    const cols = { game_id: randomUUID(), received_at: row.playedAt, client_played_at: row.playedAt, ...toColumns(row) };
+    const cols = { game_id: row.gameId ?? randomUUID(), received_at: row.playedAt, client_played_at: row.playedAt, ...toColumns(row) };
     execSql(dbPath, `INSERT INTO games (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).map(sqlValue).join(', ')})`);
   };
   const toColumns = ({ name, state, playedAt, durationSeconds, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm, paused }) => ({
@@ -480,6 +480,69 @@ describe('stats', () => {
       seedGame(dbPath, { name: 'BEFORE', state: 'finished', playedAt: windowStart });
       const { players } = await getStats(base, '1d');
       expect(players.map((p) => [p.name, p.isNew])).toEqual([['BEFORE', false], ['EDGE', true]]);
+    });
+  });
+
+  describe('live timeline', () => {
+    const MINUTE = 60_000;
+    // Inserts one game_chunks row. `body` is the chunk body as the server stores it.
+    const seedChunk = (dbPath, gameId, seq, receivedAt, body) => execSql(dbPath, `INSERT INTO game_chunks (game_id, seq, body, received_at)
+      VALUES (${sqlValue(gameId)}, ${seq}, ${sqlValue(JSON.stringify({ gameId, seq, ...body }))}, ${receivedAt})`);
+
+    it('liveTimeline lists games with a chunk in the last hour, newest first', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameA = randomUUID();
+        const gameB = randomUUID();
+        seedGame(dbPath, { gameId: gameA, state: 'playing', playedAt: now - 50 * MINUTE });
+        seedGame(dbPath, { gameId: gameB, state: 'playing', playedAt: now - MINUTE });
+        seedChunk(dbPath, gameA, 0, now - 50 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameA, 1, now - 49 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameB, 0, now - MINUTE, { paused: false });
+        const { liveTimeline } = await getStats(base);
+        expect(liveTimeline.games.map((g) => g.gameId)).toEqual([gameB, gameA]);
+        expect(liveTimeline.end - liveTimeline.start).toBe(3_600_000);
+      });
+    });
+
+    it('liveTimeline keeps only in-window chunks and drops games with none', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameC = randomUUID();
+        const gameD = randomUUID();
+        seedGame(dbPath, { gameId: gameC, state: 'playing', playedAt: now - 70 * MINUTE });
+        seedGame(dbPath, { gameId: gameD, state: 'playing', playedAt: now - 90 * MINUTE });
+        seedChunk(dbPath, gameC, 0, now - 70 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameC, 1, now - 10 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameD, 0, now - 90 * MINUTE, { paused: false });
+        const { liveTimeline } = await getStats(base);
+        expect(liveTimeline.games.map((g) => g.gameId)).toEqual([gameC]);
+        expect(liveTimeline.games[0].chunks.map((c) => c.receivedAt)).toEqual([now - 10 * MINUTE]);
+      });
+    });
+
+    it('liveTimeline marks each chunk paused or running, missing paused as paused', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameE = randomUUID();
+        seedGame(dbPath, { gameId: gameE, state: 'playing', playedAt: now - 3 * MINUTE });
+        seedChunk(dbPath, gameE, 0, now - 3 * MINUTE, { paused: false });
+        seedChunk(dbPath, gameE, 1, now - 2 * MINUTE, { paused: true });
+        seedChunk(dbPath, gameE, 2, now - MINUTE, {});
+        const { liveTimeline } = await getStats(base);
+        expect(liveTimeline.games[0].chunks.map((c) => c.paused)).toEqual([false, true, true]);
+      });
+    });
+
+    it('liveTimeline reports name and state', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameK = randomUUID();
+        seedGame(dbPath, { gameId: gameK, name: 'K1ABC', state: 'finished', playedAt: now - MINUTE });
+        seedChunk(dbPath, gameK, 0, now - MINUTE, { paused: false });
+        const { liveTimeline } = await getStats(base);
+        expect(liveTimeline.games[0]).toMatchObject({ name: 'K1ABC', state: 'finished' });
+      });
     });
   });
 
