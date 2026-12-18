@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  barsSvg, bucketTicks, bucketTotals, lineChartAxisMax, lineChartSvg, niceAxisMax, stackedBarsSvg, timelineGameName,
-  timelineStripSvg, TIMELINE_MARK_WIDTH, VIEW_WIDTH, zeroFilledBuckets,
+  barsSvg, bucketTicks, bucketTotals, clockText, lineChartAxisMax, lineChartSvg, niceAxisMax, sessionBarSvg,
+  stackedBarsSvg, timelineGameName, zeroFilledBuckets,
 } from '../src/admin/charts';
-import type { StatsBucket } from '../src/admin/statsTypes';
+import type { LiveTimelineGame, StatsBucket } from '../src/admin/statsTypes';
 
 const countRects = (svg: string) => (svg.match(/<rect /g) ?? []).length;
 
@@ -163,7 +163,7 @@ describe('lineChartSvg', () => {
   });
 });
 
-describe('chart scale and timeline', () => {
+describe('chart scale', () => {
   it('scales bars to the rounded axis maximum', () => {
     // max 3 rounds to an axis of 5, so a 3 is 3/5 of the 120-unit view height.
     expect(barsSvg(['a', 'b'], [3, 0], 'ips', 'IPs')).toContain('height="72.00"');
@@ -182,60 +182,127 @@ describe('chart scale and timeline', () => {
   });
 });
 
-describe('timelineStripSvg', () => {
-  const START = Date.parse('2026-12-18T11:00:00Z');
-  const END = Date.parse('2026-12-18T12:00:00Z');
-  const MIDPOINT = START + (END - START) / 2;
+describe('sessionBarSvg', () => {
+  const START = Date.parse('2026-12-18T20:00:00Z');
+  const END = START + 3_600_000;
+  const at = (minutes: number) => START + minutes * 60_000;
 
-  it('draws one mark per chunk', () => {
-    const svg = timelineStripSvg([
-      { receivedAt: START, paused: false },
-      { receivedAt: MIDPOINT, paused: false },
-      { receivedAt: END, paused: true },
-    ], START, END, 'Game');
-    expect(countRects(svg)).toBe(3);
+  const game = (overrides: Partial<LiveTimelineGame>): LiveTimelineGame => ({
+    gameId: 'game-1',
+    name: 'Ace',
+    status: 'playing',
+    playedAt: START,
+    lastChunkAt: END,
+    pausedSince: null,
+    abandonedAt: null,
+    segments: [],
+    ...overrides,
   });
 
-  it('places marks by time, leaving room for the mark width at the right edge', () => {
-    const svg = timelineStripSvg([
-      { receivedAt: START, paused: false },
-      { receivedAt: MIDPOINT, paused: false },
-    ], START, END, 'Game');
-    expect(svg).toContain('x="0.00"');
-    expect(svg).toContain(`x="${((VIEW_WIDTH - TIMELINE_MARK_WIDTH) / 2).toFixed(2)}"`);
+  it('is a labelled session bar in a 600 by 18 view', () => {
+    const svg = sessionBarSvg(game({}), START, END);
+    expect(svg).toContain('<svg class="session-bar" viewBox="0 0 600 18" preserveAspectRatio="none" role="img" aria-label="Ace">');
   });
 
-  it('colors and titles marks by state in UTC', () => {
-    const noon = Date.parse('2026-12-18T12:00:00Z');
-    const svg = timelineStripSvg([
-      { receivedAt: noon, paused: false },
-      { receivedAt: noon + 30_000, paused: true },
-    ], noon, noon + 60_000, 'Game');
-    expect(svg).toContain('fill="var(--running)"');
-    expect(svg).toContain('fill="var(--paused)"');
-    expect(svg).toContain('<title>running 12:00:00</title>');
-    expect(svg).toContain('<title>paused 12:00:30</title>');
+  it('places a running segment by time and colors it running while live', () => {
+    const svg = sessionBarSvg(game({
+      status: 'playing',
+      segments: [{ from: at(30), to: END, paused: false }],
+    }), START, END);
+    expect(svg).toContain('<rect x="300.00" y="0" width="300.00" height="18" fill="var(--running)"><title>running 20:30–21:00 UTC</title></rect>');
   });
 
-  it('escapes the name in the accessible name', () => {
-    const svg = timelineStripSvg([], START, END, '<b>');
+  it('colors the same running segment as ended once the game has ended', () => {
+    const svg = sessionBarSvg(game({
+      status: 'finished',
+      segments: [{ from: at(30), to: END, paused: false }],
+      lastChunkAt: END,
+    }), START, END);
+    expect(svg).toContain('fill="var(--ended-bar)"');
+    expect(svg).not.toContain('fill="var(--running)"');
+  });
+
+  it('hatches paused segments and titles them up to now', () => {
+    const svg = sessionBarSvg(game({
+      status: 'paused',
+      pausedSince: at(12),
+      segments: [{ from: at(12), to: END, paused: true }],
+    }), START, END);
+    expect(svg).toContain('fill="url(#paused-hatch)"');
+    expect(svg).toContain('<title>paused 20:12–now</title>');
+  });
+
+  it('gives a one-chunk segment the minimum width', () => {
+    const svg = sessionBarSvg(game({
+      status: 'playing',
+      segments: [{ from: at(10), to: at(10), paused: false }],
+    }), START, END);
+    expect(svg).toContain('width="2.00"');
+  });
+
+  it('caps a finished game with a tick at its last chunk', () => {
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END);
+    expect(svg).toContain('<rect x="140.00" y="0" width="3.00" height="18" fill="var(--finished)"><title>finished 20:14 UTC</title></rect>');
+  });
+
+  it('caps a quit game with a tick at its last chunk', () => {
+    const svg = sessionBarSvg(game({ status: 'quit', lastChunkAt: at(43) }), START, END);
+    expect(svg).toContain('<title>quit 20:43 UTC</title>');
+    expect(svg).toContain('fill="var(--quit)"');
+  });
+
+  it('draws a dashed abandoned tail from the last chunk to abandonedAt', () => {
+    const svg = sessionBarSvg(game({
+      status: 'abandoned',
+      lastChunkAt: at(9),
+      abandonedAt: at(19),
+    }), START, END);
+    expect(svg).toContain(
+      '<line x1="90.00" y1="9" x2="190.00" y2="9" stroke="var(--abandoned)" stroke-dasharray="3 3">'
+      + '<title>no chunk since 20:09 UTC — abandoned</title></line>',
+    );
+  });
+
+  it('draws no end cap for playing, paused or silent games', () => {
+    for (const status of ['playing', 'paused', 'silent'] as const) {
+      const svg = sessionBarSvg(game({ status, pausedSince: status === 'paused' ? at(5) : null }), START, END);
+      expect(svg).not.toContain('stroke-dasharray');
+      expect(svg).not.toContain('var(--finished)');
+      expect(svg).not.toContain('var(--quit)');
+    }
+  });
+
+  it('draws a gridline every 15 minutes and a now line at the right edge', () => {
+    const svg = sessionBarSvg(game({}), START, END);
+    expect(svg.match(/class="grid"/g)).toHaveLength(4);
+    expect(svg).toContain('<line class="grid" x1="0.00" y1="0" x2="0.00" y2="18"/>');
+    expect(svg).toContain('<line class="grid" x1="150.00" y1="0" x2="150.00" y2="18"/>');
+    expect(svg).toContain('<line class="grid" x1="300.00" y1="0" x2="300.00" y2="18"/>');
+    expect(svg).toContain('<line class="grid" x1="450.00" y1="0" x2="450.00" y2="18"/>');
+    expect(svg.match(/class="nowline"/g)).toHaveLength(1);
+    expect(svg).toContain('<line class="nowline" x1="600.00" y1="0" x2="600.00" y2="18"/>');
+  });
+
+  it('escapes the accessible name', () => {
+    const svg = sessionBarSvg(game({ name: '<b>' }), START, END);
     expect(svg).toContain('aria-label="&lt;b&gt;"');
     expect(svg).not.toContain('<b>');
   });
 
   it('names an unnamed game as (unnamed)', () => {
-    const svg = timelineStripSvg([], START, END, '');
+    const svg = sessionBarSvg(game({ name: '' }), START, END);
     expect(svg).toContain('aria-label="(unnamed)"');
   });
 
-  it('draws an empty strip when there are no chunks', () => {
-    const svg = timelineStripSvg([], START, END, 'Game');
-    expect(countRects(svg)).toBe(0);
-    expect(svg).toMatch(/^<svg/);
-  });
-
   it('rejects a window that does not advance in time', () => {
-    expect(() => timelineStripSvg([], END, START, 'Game')).toThrow();
+    expect(() => sessionBarSvg(game({}), END, START)).toThrow();
+    expect(() => sessionBarSvg(game({}), START, START)).toThrow();
+  });
+});
+
+describe('clockText', () => {
+  it('is the UTC HH:MM of an epoch-millisecond time', () => {
+    expect(clockText(Date.parse('2026-12-18T20:14:59Z'))).toBe('20:14');
   });
 });
 

@@ -1,10 +1,11 @@
-// Inline SVG charts for the /admin page: bar charts, line charts, live timeline strips, and range-aware axis ticks.
+// Inline SVG charts for the /admin page: bar charts, line charts, live session bars, and range-aware axis ticks.
 // Owns the geometry, escaping and accessible names of chart markup, the axis scale, bucket ticks, and gap-filling
 // of histogram buckets. Does not fetch data or touch the DOM. Axis and tick labels are rendered by the page,
 // not inside the SVG, because the SVG stretches to the container width and its text would stretch with it.
 // Line charts use pixel coordinates instead, because the page re-renders them on resize.
 
-import type { LiveTimelineChunk, StatsBucket, StatsRange } from './statsTypes';
+import { isLive } from './liveSessions';
+import type { LiveSessionSegment, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
 
 export const VIEW_WIDTH = 600;
 const VIEW_HEIGHT = 120;
@@ -221,33 +222,103 @@ export function lineChartSvg(width: number, height: number, lines: ChartSeries[]
     + grid + baseline + polylines.join('') + dots.join('') + cursor + '</svg>';
 }
 
-/** Width in view units of one chunk mark in a timeline strip. Marks are placed so that the last one ends at the right edge. */
-export const TIMELINE_MARK_WIDTH = 3;
-/** Height in view units of a timeline strip. */
-const TIMELINE_STRIP_HEIGHT = 24;
-
 /** The name a game is shown under: the name itself, or "(unnamed)" when the server sent an empty name. */
 export function timelineGameName(name: string): string {
   return name === '' ? '(unnamed)' : name;
 }
 
-/** The UTC clock time "HH:MM:SS" of an epoch-millisecond time. */
-const utcClock = (time: number): string => new Date(time).toISOString().slice(11, 19);
+/** The UTC clock time "HH:MM" of an epoch-millisecond time. The single clock helper for admin text. */
+export const clockText = (time: number): string => new Date(time).toISOString().slice(11, 16);
+
+/** Height in view units of a session bar. */
+export const SESSION_BAR_HEIGHT = 18;
+/** Narrowest a session segment is drawn, in view units, so a segment of one chunk stays visible. */
+export const SESSION_MIN_WIDTH = 2;
+/** Width in view units of the tick that marks a finished or quit game's last chunk. */
+const SESSION_TICK_WIDTH = 3;
+/** Minutes between the gridlines of a session bar. */
+const SESSION_GRID_MINUTES = 15;
+const MS_PER_MINUTE = 60_000;
+
+/** Horizontal position in view units of `time` within [start, end], clamped to the bar. */
+function sessionX(time: number, start: number, end: number): number {
+  const fraction = (time - start) / (end - start);
+  return Math.min(VIEW_WIDTH, Math.max(0, fraction * VIEW_WIDTH));
+}
+
+/** A gridline every SESSION_GRID_MINUTES from `start`, and a line at the right edge marking now. */
+function sessionGridlines(start: number, end: number): string {
+  const step = SESSION_GRID_MINUTES * MS_PER_MINUTE;
+  const lines: string[] = [];
+  for (let time = start; time < end; time += step) {
+    const x = sessionX(time, start, end).toFixed(2);
+    lines.push(`<line class="grid" x1="${x}" y1="0" x2="${x}" y2="${SESSION_BAR_HEIGHT}"/>`);
+  }
+  const nowX = VIEW_WIDTH.toFixed(2);
+  lines.push(`<line class="nowline" x1="${nowX}" y1="0" x2="${nowX}" y2="${SESSION_BAR_HEIGHT}"/>`);
+  return lines.join('');
+}
+
+/** Fill and title of a segment. Paused segments reaching the window end are titled "now" instead of a clock time. */
+function sessionSegmentStyle(
+  game: LiveTimelineGame,
+  segment: LiveSessionSegment,
+  end: number,
+): { fill: string; title: string } {
+  if (segment.paused) {
+    const until = segment.to === end ? 'now' : clockText(segment.to);
+    return { fill: 'url(#paused-hatch)', title: `paused ${clockText(segment.from)}–${until}` };
+  }
+  const fill = isLive(game.status) ? 'var(--running)' : 'var(--ended-bar)';
+  return { fill, title: `running ${clockText(segment.from)}–${clockText(segment.to)} UTC` };
+}
+
+function sessionSegmentSvg(game: LiveTimelineGame, segment: LiveSessionSegment, start: number, end: number): string {
+  const x1 = sessionX(segment.from, start, end);
+  const x2 = sessionX(segment.to, start, end);
+  const width = Math.max(SESSION_MIN_WIDTH, x2 - x1);
+  const { fill, title } = sessionSegmentStyle(game, segment, end);
+  return `<rect x="${x1.toFixed(2)}" y="0" width="${width.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
+    + `<title>${title}</title></rect>`;
+}
 
 /**
- * One strip per game: a mark per chunk placed by its time within [start, end], colored by whether the game was
- * paused when the chunk arrived. Each mark is titled "running HH:MM:SS" or "paused HH:MM:SS" in UTC.
- * `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance in time.
+ * The end marker of a game: a tick at the last chunk for finished and quit games, a dashed tail from the last chunk
+ * to abandonedAt for abandoned games, and nothing for games still in a session.
  */
-export function timelineStripSvg(chunks: LiveTimelineChunk[], start: number, end: number, name: string): string {
-  if (!(end > start)) throw new Error(`Timeline window must advance in time: ${start} to ${end}`);
-  const span = end - start;
-  const marks = chunks.map((chunk) => {
-    const x = ((chunk.receivedAt - start) / span * (VIEW_WIDTH - TIMELINE_MARK_WIDTH)).toFixed(2);
-    const state = chunk.paused ? 'paused' : 'running';
-    return `<rect x="${x}" y="0" width="${TIMELINE_MARK_WIDTH}" height="${TIMELINE_STRIP_HEIGHT}" fill="var(--${state})">`
-      + `<title>${state} ${utcClock(chunk.receivedAt)}</title></rect>`;
-  });
-  return `<svg class="timeline-strip" viewBox="0 0 ${VIEW_WIDTH} ${TIMELINE_STRIP_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(timelineGameName(name))}">`
-    + marks.join('') + '</svg>';
+function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): string {
+  switch (game.status) {
+    case 'finished':
+    case 'quit': {
+      const x = sessionX(game.lastChunkAt, start, end).toFixed(2);
+      const fill = game.status === 'finished' ? 'var(--finished)' : 'var(--quit)';
+      return `<rect x="${x}" y="0" width="${SESSION_TICK_WIDTH.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
+        + `<title>${game.status} ${clockText(game.lastChunkAt)} UTC</title></rect>`;
+    }
+    case 'abandoned': {
+      if (game.abandonedAt === null) throw new Error(`abandoned game ${game.gameId} has no abandonedAt`);
+      const x1 = sessionX(game.lastChunkAt, start, end).toFixed(2);
+      const x2 = sessionX(game.abandonedAt, start, end).toFixed(2);
+      const middle = SESSION_BAR_HEIGHT / 2;
+      return `<line x1="${x1}" y1="${middle}" x2="${x2}" y2="${middle}" stroke="var(--abandoned)" stroke-dasharray="3 3">`
+        + `<title>no chunk since ${clockText(game.lastChunkAt)} UTC — abandoned</title></line>`;
+    }
+    case 'playing':
+    case 'paused':
+    case 'silent':
+      return '';
+  }
+}
+
+/**
+ * One bar per game over the window [start, end]: a segment per running or paused stretch, an end marker, and
+ * gridlines every 15 minutes with a line at the right edge for now. Running segments are colored by whether the
+ * game is live. `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance.
+ */
+export function sessionBarSvg(game: LiveTimelineGame, start: number, end: number): string {
+  if (!(end > start)) throw new Error(`Session bar window must advance in time: ${start} to ${end}`);
+  const segments = game.segments.map((segment) => sessionSegmentSvg(game, segment, start, end)).join('');
+  const name = escapeHtml(timelineGameName(game.name));
+  return `<svg class="session-bar" viewBox="0 0 ${VIEW_WIDTH} ${SESSION_BAR_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${name}">`
+    + sessionGridlines(start, end) + segments + sessionEndSvg(game, start, end) + '</svg>';
 }
