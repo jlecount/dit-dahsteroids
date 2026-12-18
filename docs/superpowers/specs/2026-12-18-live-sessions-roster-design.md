@@ -51,6 +51,7 @@ liveTimeline: {
     playedAt: number,                    // games.played_at (server time the game began)
     lastChunkAt: number,                 // games.last_chunk_at
     pausedSince: number | null,          // set only when status is 'paused'
+    abandonedAt: number | null,          // lastChunkAt + abandonedAfterMs, set only when status is 'abandoned'
     segments: [{ from: number, to: number, paused: boolean }],
   }]
 }
@@ -94,13 +95,13 @@ Pure functions (new module `src/admin/liveSessions.ts`, tested in node):
   `abandoned`.
 - "For" column: live group shows time on air, now − playedAt ("40m", "1h 05m"); ended group shows "Nm ago" from
   lastChunkAt.
-- Session bar SVG (one per row, 60-minute axis, `preserveAspectRatio="none"`):
+- "Now" for every duration in the browser is `liveTimeline.end` (server time), not the browser clock.
+- Session bar SVG (`sessionBarSvg` in `src/admin/charts.ts`, beside the other SVG charts; one per row, 60-minute axis, `preserveAspectRatio="none"`):
   - gridlines every 15 minutes, a gold "now" line at the right edge;
   - running segments solid `--running` for live rows, a dim ended-bar color for ended rows;
   - paused segments hatched `--paused`;
   - finished / quit: a tick at `lastChunkAt` in `--finished` / `--quit`;
-  - abandoned: a dashed `--abandoned` tail from `lastChunkAt` to `lastChunkAt + 10 min` (when it became abandoned),
-    clipped to the axis;
+  - abandoned: a dashed `--abandoned` tail from `lastChunkAt` to `abandonedAt` (when it became abandoned);
   - silent: the bar stops at the last chunk, no cap;
   - every segment and cap has a `<title>`: `running 19:54–20:12 UTC`, `paused 20:12–now`, `finished 20:14 UTC`,
     `no chunk since 20:09 UTC — abandoned`, with clock text from one helper.
