@@ -6,10 +6,17 @@
 export const ACTIVE_WITHIN_MS = 75_000;
 export const MAINTENANCE_RETRY_AFTER_SECONDS = 60;
 
-/** Number of playing games with a chunk within ACTIVE_WITHIN_MS of `now`. Used by the maintenance check and the admin stats. */
+/**
+ * Playing games with a chunk within ACTIVE_WITHIN_MS of `now`, split by pause state. `running` counts paused = 0.
+ * `paused` counts every other value, so a NULL paused column (rows from before the column existed) counts as paused.
+ * Used by the maintenance check and the admin stats.
+ * @returns {{ running: number, paused: number }}
+ */
 export function countActiveGames(db, now) {
-  return db.prepare(`SELECT COUNT(*) AS n FROM games
-    WHERE state = 'playing' AND last_chunk_at >= ?`).get(now - ACTIVE_WITHIN_MS).n;
+  return db.prepare(`SELECT
+      COUNT(CASE WHEN paused = 0 THEN 1 END) AS running,
+      COUNT(CASE WHEN paused IS NOT 0 THEN 1 END) AS paused
+    FROM games WHERE state = 'playing' AND last_chunk_at >= ?`).get(now - ACTIVE_WITHIN_MS);
 }
 
 export const MAINTENANCE_PAGE_HTML = `<!doctype html>
@@ -52,7 +59,7 @@ export function createMaintenance(db) {
     putUp: (now) => { insertSince.run(now); },
     /** Takes the page down. Does nothing when it is already down. */
     dismiss: () => { deleteFlag.run(); },
-    /** Number of playing games with a chunk within ACTIVE_WITHIN_MS of `now`. */
-    activeGameCount: (now) => countActiveGames(db, now),
+    /** Number of running (not paused) games with a chunk within ACTIVE_WITHIN_MS of `now`. Paused games do not block maintenance. */
+    activeGameCount: (now) => countActiveGames(db, now).running,
   };
 }

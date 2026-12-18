@@ -168,7 +168,8 @@ const GAMES_COLUMNS_SQL = `
     state TEXT NOT NULL CHECK (state IN ('playing','finished','quit')),
     ip TEXT,
     last_chunk_at INTEGER,
-    country TEXT`;
+    country TEXT,
+    paused INTEGER`;
 const GAMES_RANK_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_rank ON games (scoring_version, score DESC, received_at ASC) WHERE state = 'finished'`;
 const GAMES_BOARD_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_board ON games (scoring_version, mode, difficulty, progressive, score DESC, received_at ASC) WHERE state = 'finished'`;
 
@@ -176,6 +177,12 @@ const GAMES_BOARD_INDEX_SQL = `CREATE INDEX IF NOT EXISTS games_board ON games (
 function addCountryColumnIfMissing(db) {
   const columns = db.prepare('PRAGMA table_info(games)').all().map((c) => c.name);
   if (!columns.includes('country')) db.exec('ALTER TABLE games ADD COLUMN country TEXT');
+}
+
+/** Adds the paused column to a games table created before it existed. Rows from before it have NULL. */
+function addPausedColumnIfMissing(db) {
+  const columns = db.prepare('PRAGMA table_info(games)').all().map((c) => c.name);
+  if (!columns.includes('paused')) db.exec('ALTER TABLE games ADD COLUMN paused INTEGER');
 }
 
 /**
@@ -221,6 +228,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   ${GAMES_RANK_INDEX_SQL};
   ${GAMES_BOARD_INDEX_SQL};`);
   addCountryColumnIfMissing(db);
+  addPausedColumnIfMissing(db);
   const maintenance = createMaintenance(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
@@ -238,6 +246,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     game_id, name, state, ip, country, played_at, client_played_at, utc_offset_minutes, received_at, last_chunk_at
   ) VALUES (?, ?, 'playing', ?, ?, ?, ?, ?, ?, ?)`);
   const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
+  const setPaused = db.prepare('UPDATE games SET paused = ? WHERE game_id = ?');
   const setScoringVersion = db.prepare("UPDATE games SET scoring_version = ? WHERE game_id = ? AND state = 'playing'");
   const gameRow = db.prepare('SELECT state, scoring_version FROM games WHERE game_id = ?');
   const finalChunkSeq = db.prepare("SELECT seq FROM game_chunks WHERE game_id = ? AND json_extract(body, '$.final') IS NOT NULL ORDER BY seq LIMIT 1");
@@ -367,6 +376,9 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const playedAt = Math.round(body.playedAt + (now - body.sentAt));
       insertPlayingGame.run(body.gameId, cleanName(body.name), ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
       touchGame.run(now, body.gameId);
+      // Every newly stored chunk sets the state, so an out-of-order chunk can change it. A chunk without `paused`
+      // counts as paused until every client sends the field.
+      setPaused.run(body.paused === false ? 0 : 1, body.gameId);
       if (body.seq === 0) setScoringVersion.run(body.scoringVersion, body.gameId);
       const row = gameRow.get(body.gameId);
       if (row.state === 'playing') settleGame(body.gameId, row.scoring_version, now);

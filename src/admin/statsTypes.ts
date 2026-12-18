@@ -30,7 +30,10 @@ export interface AdminStats {
   range: StatsRange;
   bucket: BucketUnit;
   buckets: StatsBucket[];
+  /** Running (not paused) games with a recent chunk. */
   playingNow: number;
+  /** Paused games with a recent chunk. */
+  pausedNow: number;
   gamesPerBucket: { started: number[]; finished: number[]; quit: number[]; abandoned: number[] };
   uniqueIpsPerBucket: number[];
   today: { started: number; uniqueIps: number };

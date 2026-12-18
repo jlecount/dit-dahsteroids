@@ -1,5 +1,5 @@
 // Read-only statistics over the games table for the /admin page.
-// Owns the definitions of started, finished, quit, abandoned, playing-now, unique IPs, countries and settings
+// Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, unique IPs, countries and settings
 // as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
 // Does not write to the database.
 import { countActiveGames } from './maintenance.mjs';
@@ -128,7 +128,7 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
   const todayRow = db.prepare(`SELECT COUNT(*) AS started, COUNT(DISTINCT ip) AS uniqueIps
     FROM games WHERE played_at >= ? AND played_at < ?`).get(todayStart, todayStart + DAY_MS);
 
-  const playingNow = countActiveGames(db, now);
+  const activeGames = countActiveGames(db, now);
 
   // Bound JS numbers are REAL in node:sqlite, so the division is cast: truncation is the floor for offsets at or after the window start.
   const perBucket = db.prepare(`SELECT CAST((played_at - ?) / ? AS INTEGER) AS bucket,
@@ -171,7 +171,8 @@ export function adminStats(db, { now, abandonedAfterMs, range }) {
     range,
     bucket: rangeSpec.bucket,
     buckets,
-    playingNow,
+    playingNow: activeGames.running,
+    pausedNow: activeGames.paused,
     gamesPerBucket: {
       started: series(rangeSpec.count, rowsByIndex, 'started'),
       finished: series(rangeSpec.count, rowsByIndex, 'finished'),

@@ -54,6 +54,42 @@ describe('country', () => {
   });
 });
 
+describe('paused', () => {
+  it('stores paused from each chunk', async () => {
+    await withServer({}, async ({ dbPath, base }) => {
+      const chunks = chunksFor(sampleGameRecord(), { gameId: randomUUID(), paused: true });
+      await postChunkAt(base, '5.5.5.5', chunks[0]);
+      expect(readRows(dbPath, 'SELECT paused FROM games')).toEqual([{ paused: 0 }]);
+      await postChunkAt(base, '5.5.5.5', chunks[1]);
+      expect(readRows(dbPath, 'SELECT paused FROM games')).toEqual([{ paused: 1 }]);
+    });
+  });
+
+  it('treats a chunk without paused as paused', async () => {
+    await withServer({}, async ({ dbPath, base }) => {
+      const [first] = chunksFor(sampleGameRecord());
+      delete first.paused;
+      const res = await postChunkAt(base, '5.5.5.6', first);
+      expect(res.status).toBe(201);
+      expect(readRows(dbPath, 'SELECT paused FROM games')).toEqual([{ paused: 1 }]);
+    });
+  });
+
+  it('adds the paused column to an existing games table', async () => {
+    const dbPath = tempDbPath();
+    execSql(dbPath, `CREATE TABLE games (
+      game_id TEXT PRIMARY KEY, name TEXT, scoring_version TEXT, score INTEGER, client_score INTEGER,
+      mode TEXT, difficulty TEXT, progressive INTEGER, wpm REAL, hints INTEGER, duration_seconds REAL,
+      played_at INTEGER NOT NULL, client_played_at INTEGER NOT NULL, utc_offset_minutes INTEGER,
+      received_at INTEGER NOT NULL, record TEXT, state TEXT NOT NULL CHECK (state IN ('playing','finished','quit')),
+      ip TEXT, last_chunk_at INTEGER)`);
+    const { server } = await startServer(dbPath);
+    await stopServer(server);
+    const columns = readRows(dbPath, 'PRAGMA table_info(games)').map((c) => c.name);
+    expect(columns).toContain('paused');
+  });
+});
+
 const ADMIN = { 'x-admin-request': '1' };
 const postMaint = (base, query = '', headers = ADMIN) => fetch(`${base}/admin/maintenance_page${query}`, { method: 'POST', headers });
 const health = async (base) => (await fetch(`${base}/healthz`)).json();
@@ -214,10 +250,10 @@ describe('stats', () => {
     const cols = { game_id: randomUUID(), received_at: row.playedAt, client_played_at: row.playedAt, ...toColumns(row) };
     execSql(dbPath, `INSERT INTO games (${Object.keys(cols).join(', ')}) VALUES (${Object.values(cols).map(sqlValue).join(', ')})`);
   };
-  const toColumns = ({ name, state, playedAt, durationSeconds, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm }) => ({
+  const toColumns = ({ name, state, playedAt, durationSeconds, lastChunkAt, ip, country, mode, difficulty, progressive, hints, wpm, paused }) => ({
     name: name ?? null, state, played_at: playedAt, duration_seconds: durationSeconds ?? null, last_chunk_at: lastChunkAt ?? null,
     ip: ip ?? null, country: country ?? null, mode: mode ?? null, difficulty: difficulty ?? null, progressive: progressive ?? null,
-    hints: hints ?? null, wpm: wpm ?? null,
+    hints: hints ?? null, wpm: wpm ?? null, paused: paused ?? null,
   });
   const getStats = async (base, range) => (await fetch(`${base}/admin/api/stats${range ? `?range=${range}` : ''}`)).json();
   const HOUR = 3_600_000;
@@ -315,7 +351,7 @@ describe('stats', () => {
       seedGame(dbPath, { state: 'finished', playedAt: now });
       seedGame(dbPath, { state: 'quit', playedAt: now });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 11 * 60_000 });
-      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, paused: 0 });
       seedGame(dbPath, { state: 'finished', playedAt: now - 31 * DAY });
       const stats = await getStats(base);
       const last = 6;
@@ -328,17 +364,28 @@ describe('stats', () => {
     });
   });
 
-  it('playingNow and the maintenance check count the same active games', async () => {
+  it('playingNow counts running games, pausedNow counts paused ones, and only running games block maintenance', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, paused: 0 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 60_000, paused: 0 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, paused: 1 });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now });
-      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 60_000 });
-      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 80_000 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 80_000, paused: 0 });
+      seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 80_000, paused: 1 });
       const stats = await getStats(base);
       const res = await postMaint(base, '?only_if_idle=true');
       expect(stats.playingNow).toBe(2);
+      expect(stats.pausedNow).toBe(2);
       expect(res.status).toBe(424);
       expect(await res.json()).toEqual({ active: 2 });
+    });
+  });
+
+  it('a paused player does not block maintenance', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      seedGame(dbPath, { state: 'playing', playedAt: Date.now(), lastChunkAt: Date.now(), paused: 1 });
+      expect((await postMaint(base, '?only_if_idle=true')).status).toBe(200);
     });
   });
 
