@@ -376,8 +376,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const playedAt = Math.round(body.playedAt + (now - body.sentAt));
       insertPlayingGame.run(body.gameId, cleanName(body.name), ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
       touchGame.run(now, body.gameId);
-      // Every newly stored chunk sets the state, so an out-of-order chunk can change it. A chunk without `paused`
-      // counts as paused until every client sends the field.
+      // Transitional: remove when chunks without paused are rejected (next release).
       setPaused.run(body.paused === false ? 0 : 1, body.gameId);
       if (body.seq === 0) setScoringVersion.run(body.scoringVersion, body.gameId);
       const row = gameRow.get(body.gameId);

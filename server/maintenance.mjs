@@ -13,6 +13,7 @@ export const MAINTENANCE_RETRY_AFTER_SECONDS = 60;
  * @returns {{ running: number, paused: number }}
  */
 export function countActiveGames(db, now) {
+  // Transitional: remove when chunks without paused are rejected (next release).
   return db.prepare(`SELECT
       COUNT(CASE WHEN paused = 0 THEN 1 END) AS running,
       COUNT(CASE WHEN paused IS NOT 0 THEN 1 END) AS paused
