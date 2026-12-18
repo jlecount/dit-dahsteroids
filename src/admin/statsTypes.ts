@@ -26,8 +26,21 @@ export interface PlayerStats {
   countries: { country: string; games: number }[];
 }
 
-export interface LiveTimelineChunk { receivedAt: number; paused: boolean }
-export interface LiveTimelineGame { gameId: string; name: string; state: 'playing' | 'finished' | 'quit'; chunks: LiveTimelineChunk[] }
+export type LiveSessionStatus = 'playing' | 'paused' | 'silent' | 'finished' | 'quit' | 'abandoned';
+
+export interface LiveSessionSegment { from: number; to: number; paused: boolean }
+
+export interface LiveTimelineGame {
+  gameId: string;
+  name: string;
+  status: LiveSessionStatus;
+  playedAt: number;
+  lastChunkAt: number;
+  pausedSince: number | null;
+  abandonedAt: number | null;
+  segments: LiveSessionSegment[];
+}
+
 export interface LiveTimeline { start: number; end: number; games: LiveTimelineGame[] }
 
 export interface AdminStats {
