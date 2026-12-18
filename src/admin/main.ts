@@ -1,12 +1,13 @@
 // Client for /admin. Owns fetching the stats and maintenance state and rendering them into admin.html.
 // Chart SVG comes from charts.ts with its text escaped; all other text is set with textContent.
 import {
-  barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, timelineGameName, timelineStripSvg, zeroFilledBuckets,
+  barsSvg, bucketTicks, bucketTotals, niceAxisMax, stackedBarsSvg, sessionBarSvg, timelineGameName, zeroFilledBuckets,
 } from './charts';
+import { forText, isLive, liveHeadingText, orderLiveSessions, statusText } from './liveSessions';
 import { requiredElement, textElement, tickLabelElement } from './dom';
 import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
-import type { AdminStatsResponse, LiveTimeline, StatsBucket, StatsRange } from './statsTypes';
+import type { AdminStatsResponse, LiveTimeline, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
 
@@ -253,21 +254,46 @@ function renderSentryLink(url: string | null): void {
   sentryLink.href = href ?? '#';
 }
 
-/** One row per game: "name · state" over its strip, or an empty-state line when no game has a chunk in the hour. */
+/** The live sessions roster: live games, then a separator and the games that ended in the hour; an empty-state line when there are none. */
 function renderLiveTimeline(timeline: LiveTimeline): void {
-  const container = requiredElement<HTMLDivElement>('live-timeline');
-  if (timeline.games.length === 0) {
-    container.replaceChildren(textElement('p', 'note', 'No chunks in the last hour'));
-    return;
+  requiredElement<HTMLElement>('timeline-heading').textContent = liveHeadingText(timeline.games);
+  const table = requiredElement<HTMLTableElement>('live-sessions-rows').closest('table') as HTMLTableElement;
+  const body = requiredElement<HTMLTableSectionElement>('live-sessions-rows');
+  const emptyNote = requiredElement<HTMLElement>('live-sessions-empty');
+  table.hidden = timeline.games.length === 0;
+  emptyNote.hidden = timeline.games.length > 0;
+  const { live, ended } = orderLiveSessions(timeline.games);
+  const rows = live.map((game) => liveSessionRow(game, timeline));
+  if (ended.length > 0) {
+    const separator = document.createElement('tr');
+    separator.className = 'ended-heading';
+    const cell = textElement('td', '', `Ended · ${ended.length}`);
+    cell.setAttribute('colspan', '5');
+    separator.append(cell);
+    rows.push(separator, ...ended.map((game) => liveSessionRow(game, timeline)));
   }
-  container.replaceChildren(...timeline.games.map((game) => {
-    const row = document.createElement('div');
-    row.className = 'timeline-row';
-    const track = document.createElement('div');
-    track.innerHTML = timelineStripSvg(game.chunks, timeline.start, timeline.end, game.name);
-    row.append(textElement('div', 'timeline-label', `${timelineGameName(game.name)} · ${game.state}`), track);
-    return row;
-  }));
+  body.replaceChildren(...rows);
+}
+
+function liveSessionRow(game: LiveTimelineGame, timeline: LiveTimeline): HTMLTableRowElement {
+  const row = document.createElement('tr');
+  if (!isLive(game.status)) row.className = 'ended';
+  const dot = document.createElement('i');
+  dot.className = `dot ${game.status === 'silent' ? 'silent' : isLive(game.status) ? '' : 'ended'}`.trim();
+  dot.style.setProperty('--dot-color', `var(--${game.status === 'paused' ? 'paused' : isLive(game.status) ? 'running' : game.status})`);
+  const dotCell = document.createElement('td');
+  dotCell.append(dot);
+  const barCell = document.createElement('td');
+  barCell.className = 'bar-cell';
+  barCell.innerHTML = sessionBarSvg(game, timeline.start, timeline.end);
+  row.append(
+    dotCell,
+    textElement('td', 'callsign', timelineGameName(game.name)),
+    textElement('td', `status-${game.status}`, statusText(game, timeline.end)),
+    textElement('td', 'num', forText(game, timeline.end)),
+    barCell,
+  );
+  return row;
 }
 
 function render(stats: AdminStatsResponse): void {

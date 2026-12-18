@@ -8,7 +8,7 @@
 - Offline, the title screen shows the local top scores under `LOCAL SCORES (unofficial)`.
 - `GET /api/scores` requires `mode`, `difficulty` and `progressive` and returns the top 10 entries of that board. Requests without them get a 400.
 - A paused game no longer counts as playing on `/admin`. "Playing now" counts running games, and a new "Paused now" tile counts paused games.
-- `/admin` has a "Last hour" timeline with one row per game that sent a chunk in the last 60 minutes, with each chunk marked as running or paused.
+- `/admin` has a "Live sessions" panel: games on air in the last hour first, with status (playing, paused, silent) and time on air, then games that ended in the hour (finished, quit, abandoned), each with a 60-minute bar of running and paused stretches.
 - Every game chunk carries `paused`, and `POST /api/games` rejects a `paused` that is not a boolean with 400. A chunk without `paused` is counted as paused.
 - Paused games do not block a deploy's `only_if_idle` check.
 - Next release: reject chunks without `paused` and remove the transitional paused default.
