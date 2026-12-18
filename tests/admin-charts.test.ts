@@ -313,6 +313,11 @@ describe('sessionBarSvg', () => {
     expect(svg).toContain('<line class="nowline" x1="600.00" y1="0" x2="600.00" y2="18"/>');
   });
 
+  it('draws the now line after the segments and end marker', () => {
+    const svg = sessionBarSvg(game({ status: 'finished', lastChunkAt: at(14) }), START, END);
+    expect(svg.indexOf('class="nowline"')).toBeGreaterThan(svg.lastIndexOf('<rect'));
+  });
+
   it('escapes the accessible name', () => {
     const svg = sessionBarSvg(game({ name: '<b>' }), START, END);
     expect(svg).toContain('aria-label="&lt;b&gt;"');

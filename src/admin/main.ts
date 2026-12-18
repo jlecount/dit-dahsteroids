@@ -7,7 +7,7 @@ import { forText, isLive, liveHeadingText, orderLiveSessions, statusText } from 
 import { requiredElement, textElement, tickLabelElement } from './dom';
 import { renderPlayers } from './playersPanel';
 import { bucketUnitText, rangeFromSearch, rangeWindowText } from './range';
-import type { AdminStatsResponse, LiveTimeline, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
+import type { AdminStatsResponse, LiveSessionStatus, LiveTimeline, LiveTimelineGame, StatsBucket, StatsRange } from './statsTypes';
 
 const ADMIN_HEADERS = { 'X-Admin-Request': '1' };
 
@@ -254,10 +254,20 @@ function renderSentryLink(url: string | null): void {
   sentryLink.href = href ?? '#';
 }
 
+/** Dot modifier class and CSS colour variable name for each roster status. */
+const LIVE_DOT_STYLE: Record<LiveSessionStatus, { className: string; color: string }> = {
+  playing: { className: '', color: 'running' },
+  paused: { className: '', color: 'paused' },
+  silent: { className: 'silent', color: 'running' },
+  finished: { className: 'ended', color: 'finished' },
+  quit: { className: 'ended', color: 'quit' },
+  abandoned: { className: 'ended', color: 'abandoned' },
+};
+
 /** The live sessions roster: live games, then a separator and the games that ended in the hour; an empty-state line when there are none. */
-function renderLiveTimeline(timeline: LiveTimeline): void {
-  requiredElement<HTMLElement>('timeline-heading').textContent = liveHeadingText(timeline.games);
-  const table = requiredElement<HTMLTableElement>('live-sessions-rows').closest('table') as HTMLTableElement;
+function renderLiveSessions(timeline: LiveTimeline): void {
+  requiredElement<HTMLElement>('live-sessions-heading').textContent = liveHeadingText(timeline.games);
+  const table = requiredElement<HTMLTableElement>('live-sessions-table');
   const body = requiredElement<HTMLTableSectionElement>('live-sessions-rows');
   const emptyNote = requiredElement<HTMLElement>('live-sessions-empty');
   table.hidden = timeline.games.length === 0;
@@ -279,8 +289,9 @@ function liveSessionRow(game: LiveTimelineGame, timeline: LiveTimeline): HTMLTab
   const row = document.createElement('tr');
   if (!isLive(game.status)) row.className = 'ended';
   const dot = document.createElement('i');
-  dot.className = `dot ${game.status === 'silent' ? 'silent' : isLive(game.status) ? '' : 'ended'}`.trim();
-  dot.style.setProperty('--dot-color', `var(--${game.status === 'paused' ? 'paused' : isLive(game.status) ? 'running' : game.status})`);
+  const { className, color } = LIVE_DOT_STYLE[game.status];
+  dot.className = `dot ${className}`.trim();
+  dot.style.setProperty('--dot-color', `var(--${color})`);
   const dotCell = document.createElement('td');
   dotCell.append(dot);
   const barCell = document.createElement('td');
@@ -299,7 +310,7 @@ function liveSessionRow(game: LiveTimelineGame, timeline: LiveTimeline): HTMLTab
 function render(stats: AdminStatsResponse): void {
   playingNow.textContent = String(stats.playingNow);
   pausedNow.textContent = String(stats.pausedNow);
-  renderLiveTimeline(stats.liveTimeline);
+  renderLiveSessions(stats.liveTimeline);
   renderMaintenance(stats.maintenance);
   renderSentryLink(stats.sentryIssuesUrl);
   renderKpis(stats);

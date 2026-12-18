@@ -114,16 +114,18 @@ function playerRows(db, { inWindow, rangeSpec, windowStart }) {
 /**
  * Status of a game in the live roster at `now`, from its games row. `finished` and `quit` are the stored states.
  * A playing game is `abandoned` past `abandonedAfterMs` without a chunk, `silent` past ACTIVE_WITHIN_MS, and otherwise
- * `playing` when its paused column is 0 and `paused` when it is 1 or NULL. Any other state throws.
- * @param {{ state: string, lastChunkAt: number, gamePaused: number | null }} game
+ * `playing` when its paused column is 0 and `paused` when it is 1 or NULL. Any other state throws, as does a playing
+ * game without a finite lastChunkAt.
+ * @param {{ gameId: string, state: string, lastChunkAt: number | null, gamePaused: number | null }} game
  * @param {number} now
  * @param {number} abandonedAfterMs
  * @returns {'playing' | 'paused' | 'silent' | 'abandoned' | 'finished' | 'quit'}
  */
-function liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs) {
+function liveStatus({ gameId, state, lastChunkAt, gamePaused }, now, abandonedAfterMs) {
   if (state === 'finished') return 'finished';
   if (state === 'quit') return 'quit';
   if (state !== 'playing') throw new Error(`unknown game state: ${state}`);
+  if (!Number.isFinite(lastChunkAt)) throw new Error(`playing game ${gameId} has no last_chunk_at`);
   const sinceLastChunk = now - lastChunkAt;
   if (sinceLastChunk > abandonedAfterMs) return 'abandoned';
   if (sinceLastChunk > ACTIVE_WITHIN_MS) return 'silent';
@@ -169,7 +171,7 @@ function sessionSegments(chunks, { now, extendToNow }) {
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {number} now
  * @param {number} abandonedAfterMs
- * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: string, playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, segments: { from: number, to: number, paused: boolean }[] }[] }}
+ * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: 'playing' | 'paused' | 'silent' | 'abandoned' | 'finished' | 'quit', playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, segments: { from: number, to: number, paused: boolean }[] }[] }}
  */
 function liveTimeline(db, now, abandonedAfterMs) {
   const start = now - LIVE_TIMELINE_MS;
@@ -201,7 +203,7 @@ function liveTimeline(db, now, abandonedAfterMs) {
   const games = [...gamesById.values()]
     .sort((a, b) => b.chunks.at(-1).receivedAt - a.chunks.at(-1).receivedAt)
     .map(({ gameId, name, state, playedAt, lastChunkAt, gamePaused, chunks }) => {
-      const status = liveStatus({ state, lastChunkAt, gamePaused }, now, abandonedAfterMs);
+      const status = liveStatus({ gameId, state, lastChunkAt, gamePaused }, now, abandonedAfterMs);
       const extendToNow = status === 'playing' || status === 'paused';
       return {
         gameId,

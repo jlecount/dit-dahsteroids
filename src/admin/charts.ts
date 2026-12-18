@@ -246,7 +246,7 @@ function sessionX(time: number, start: number, end: number): number {
   return Math.min(VIEW_WIDTH, Math.max(0, fraction * VIEW_WIDTH));
 }
 
-/** A gridline every SESSION_GRID_MINUTES from `start`, and a line at the right edge marking now. */
+/** A gridline every SESSION_GRID_MINUTES from `start`. */
 function sessionGridlines(start: number, end: number): string {
   const step = SESSION_GRID_MINUTES * MS_PER_MINUTE;
   const lines: string[] = [];
@@ -254,9 +254,13 @@ function sessionGridlines(start: number, end: number): string {
     const x = sessionX(time, start, end).toFixed(2);
     lines.push(`<line class="grid" x1="${x}" y1="0" x2="${x}" y2="${SESSION_BAR_HEIGHT}"/>`);
   }
-  const nowX = VIEW_WIDTH.toFixed(2);
-  lines.push(`<line class="nowline" x1="${nowX}" y1="0" x2="${nowX}" y2="${SESSION_BAR_HEIGHT}"/>`);
   return lines.join('');
+}
+
+/** A line at the right edge marking now, drawn after the segments so it stays visible over them. */
+function sessionNowline(): string {
+  const nowX = VIEW_WIDTH.toFixed(2);
+  return `<line class="nowline" x1="${nowX}" y1="0" x2="${nowX}" y2="${SESSION_BAR_HEIGHT}"/>`;
 }
 
 /** Left edge of a mark of `width` at horizontal position `x`, moved left when the mark would pass the right edge. */
@@ -324,7 +328,7 @@ function sessionEndSvg(game: LiveTimelineGame, start: number, end: number): stri
 
 /**
  * One bar per game over the window [start, end]: a segment per running or paused stretch, an end marker, and
- * gridlines every 15 minutes with a line at the right edge for now. Running segments are colored by whether the
+ * gridlines every 15 minutes with a line at the right edge for now, drawn last. Running segments are colored by whether the
  * game is live. `name` is the accessible name, shown as "(unnamed)" when empty. Throws when the window does not advance.
  * Contract: every segment intersects [start, end], because the server builds segments only from chunks inside the
  * window and ends them at or before now. Segments outside the window are not checked.
@@ -334,5 +338,5 @@ export function sessionBarSvg(game: LiveTimelineGame, start: number, end: number
   const segments = game.segments.map((segment) => sessionSegmentSvg(game, segment, start, end)).join('');
   const name = escapeHtml(timelineGameName(game.name));
   return `<svg class="session-bar" viewBox="0 0 ${VIEW_WIDTH} ${SESSION_BAR_HEIGHT}" preserveAspectRatio="none" role="img" aria-label="${name}">`
-    + sessionGridlines(start, end) + segments + sessionEndSvg(game, start, end) + '</svg>';
+    + sessionGridlines(start, end) + segments + sessionEndSvg(game, start, end) + sessionNowline() + '</svg>';
 }

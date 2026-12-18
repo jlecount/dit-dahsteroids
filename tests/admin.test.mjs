@@ -494,14 +494,25 @@ describe('stats', () => {
         const now = Date.now();
         const gameA = randomUUID();
         const gameB = randomUUID();
-        seedGame(dbPath, { gameId: gameA, state: 'playing', playedAt: now - 50 * MINUTE });
-        seedGame(dbPath, { gameId: gameB, state: 'playing', playedAt: now - MINUTE });
+        seedGame(dbPath, { gameId: gameA, state: 'playing', playedAt: now - 50 * MINUTE, lastChunkAt: now - 49 * MINUTE });
+        seedGame(dbPath, { gameId: gameB, state: 'playing', playedAt: now - MINUTE, lastChunkAt: now - MINUTE });
         seedChunk(dbPath, gameA, 0, now - 50 * MINUTE, { paused: false });
         seedChunk(dbPath, gameA, 1, now - 49 * MINUTE, { paused: false });
         seedChunk(dbPath, gameB, 0, now - MINUTE, { paused: false });
         const { liveTimeline } = await getStats(base);
         expect(liveTimeline.games.map((g) => g.gameId)).toEqual([gameB, gameA]);
         expect(liveTimeline.end - liveTimeline.start).toBe(3_600_000);
+      });
+    });
+
+    it('liveTimeline fails for a playing game without last_chunk_at', async () => {
+      await withServer({}, async ({ base, dbPath }) => {
+        const now = Date.now();
+        const gameId = randomUUID();
+        seedGame(dbPath, { gameId, state: 'playing', playedAt: now - MINUTE });
+        seedChunk(dbPath, gameId, 0, now - 10_000, { paused: false });
+        const res = await fetch(`${base}/admin/api/stats`);
+        expect(res.status).toBe(500);
       });
     });
 
