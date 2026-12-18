@@ -12,6 +12,10 @@
 - Every game chunk carries `paused`, and `POST /api/games` rejects a `paused` that is not a boolean with 400. A chunk without `paused` is counted as paused.
 - Paused games do not block a deploy's `only_if_idle` check.
 - Next release: reject chunks without `paused` and remove the transitional paused default.
+- `/admin` shows every date and time in the browser's time zone on a 12-hour clock, such as `2:05 PM` and `2026-12-18 2:05 PM PST`.
+- The range buckets (hours, 3-hour blocks from midnight, days) and the "today" tile follow the browser's local day. Days with a clock change have 23 or 25 hours.
+- "Last seen" counts local calendar days: today, yesterday, or N days ago.
+- `GET /admin/api/stats` requires `tz`, an IANA time zone name, and returns 400 `bad tz` when it is missing or unknown. Buckets carry `start` only, with no `label`. The server indexes games by `played_at`.
 
 ## 1.3.0
 
