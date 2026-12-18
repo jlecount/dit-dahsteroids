@@ -203,3 +203,18 @@ describe('config: hints', () => {
     expect(changesGame(c, { ...c, hints: true })).toBe(false);
   });
 });
+
+describe('config: customPool', () => {
+  it('defaults to no custom characters', () => {
+    expect(normalizeConfig({}).customPool).toEqual([]);
+  });
+
+  it('keeps saved custom characters, uppercased, without repeats or unsupported characters', () => {
+    expect(normalizeConfig({ customPool: ['q', '?', 'Q', '#', 7] }).customPool).toEqual(['Q', '?']);
+  });
+
+  it('survives a save and load', () => {
+    const c = normalizeConfig({ customPool: ['A', 'B'] });
+    expect(parseConfig(serializeConfig(c)).customPool).toEqual(['A', 'B']);
+  });
+});

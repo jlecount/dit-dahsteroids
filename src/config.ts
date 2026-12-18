@@ -20,6 +20,8 @@ export interface Config {
   pool: string[];
   /** Number of characters in the Koch course pool, KOCH_MIN_LENGTH..KOCH_MAX_LENGTH. */
   kochLength: number;
+  /** The characters last typed under Custom, restored when Custom is chosen again. May be empty. */
+  customPool: string[];
 
   // CW difficulty
   wpm: number;
@@ -68,6 +70,7 @@ export const DEFAULT_CONFIG: Config = {
   mode: 'receive',
   pool: ['K', 'M'],
   kochLength: 2,
+  customPool: [],
   playback: 'once',
   wpm: 25,
   sidetone: 600,
@@ -112,20 +115,25 @@ function resolveDifficulty(raw: unknown, arcade: ArcadeValues): Difficulty {
   return PRESET_DIFFICULTIES.find((d) => sameArcade(difficultyPresets()[d], arcade)) ?? 'custom';
 }
 
+/** The supported characters of untrusted pool data, uppercased, without repeats; [] when it is not an array. */
+function supportedCharacters(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? [...new Set(raw.filter((c): c is string => typeof c === 'string').map((c) => c.toUpperCase()))].filter(isSupported)
+    : [];
+}
+
 /** Merge untrusted data (e.g. from LocalStorage) over the defaults. */
 export function normalizeConfig(raw: unknown): Config {
   const d = DEFAULT_CONFIG;
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
 
-  const pool = Array.isArray(r.pool)
-    ? [...new Set(r.pool.filter((c): c is string => typeof c === 'string').map((c) => c.toUpperCase()))]
-        .filter(isSupported)
-    : [];
+  const pool = supportedCharacters(r.pool);
 
   const base: Omit<Config, 'difficulty' | 'progressive' | 'hints'> = {
     mode: r.mode === 'learning' || r.mode === 'send' ? r.mode : 'receive',
     pool: pool.length > 0 ? pool : [...d.pool],
     kochLength: Math.round(clamp(r.kochLength, KOCH_MIN_LENGTH, KOCH_MAX_LENGTH, d.kochLength)),
+    customPool: supportedCharacters(r.customPool),
     playback: r.playback === 'once' || r.playback === 'continuous' ? r.playback : d.playback,
     wpm: clamp(r.wpm, 5, 40, d.wpm),
     sidetone: clamp(r.sidetone, 300, 1000, d.sidetone),
