@@ -239,7 +239,7 @@ describe('timelineStripSvg', () => {
   });
 });
 
-describe('timelineGameLabel', () => {
+describe('timelineGameName', () => {
   it('shows (unnamed) for an empty name and the name otherwise', () => {
     expect(timelineGameName('')).toBe('(unnamed)');
     expect(timelineGameName('Ace')).toBe('Ace');

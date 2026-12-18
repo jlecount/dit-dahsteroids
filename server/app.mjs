@@ -93,6 +93,7 @@ function chunkProblem(body) {
   if (!isFiniteNumber(body.playedAt)) return 'bad playedAt';
   if (!isFiniteNumber(body.sentAt)) return 'bad sentAt';
   if (!Number.isInteger(body.utcOffsetMinutes) || body.utcOffsetMinutes < -840 || body.utcOffsetMinutes > 840) return 'bad utcOffsetMinutes';
+  // Transitional: remove when chunks without paused are rejected (next release).
   if (body.paused !== undefined && typeof body.paused !== 'boolean') return 'bad paused';
   if (typeof body.name !== 'string' || cleanName(body.name) === '') return 'bad name';
   if (!isNonNegativeInteger(body.seq) || body.seq >= MAX_CHUNKS_PER_GAME) return 'bad seq';
@@ -376,6 +377,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       const playedAt = Math.round(body.playedAt + (now - body.sentAt));
       insertPlayingGame.run(body.gameId, cleanName(body.name), ip, country, playedAt, body.playedAt, body.utcOffsetMinutes, now, now);
       touchGame.run(now, body.gameId);
+      // A chunk arriving out of order sets the game's paused state here; the next chunk corrects it.
       // Transitional: remove when chunks without paused are rejected (next release).
       setPaused.run(body.paused === false ? 0 : 1, body.gameId);
       if (body.seq === 0) setScoringVersion.run(body.scoringVersion, body.gameId);
