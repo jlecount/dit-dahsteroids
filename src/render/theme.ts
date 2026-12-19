@@ -14,6 +14,8 @@ export interface Theme {
   asteroids: string[];
   select: { halo: string; outline: string };
   gold: string;
+  /** Secondary accent for the almost-there ring burst. */
+  pink: string;
   mode: string;
   wpm: string;
   shield: string;
@@ -31,6 +33,7 @@ export const THEMES: Theme[] = [
     ship: { stroke: '#e9fff2', glow: '#5dffa8', flame1: '#ff4fa3', flame2: '#fff35a' },
     asteroids: ['#ff4fa3', '#ff8a3c', '#ff7ad9', '#ffb184', '#ff6b8a'],
     select: { halo: '#f4ff3a', outline: '#ffffff' },
+    pink: '#ff4fa3',
     gold: '#f4ff3a', mode: '#7dffc4', wpm: '#ff8a3c',
     shield: '#3cf0ff', danger: '#ff2d2d',
     boomA: ['#ffffff', '#f4ff3a', '#ff8a3c', '#ff4fa3'], boomB: ['#ffffff', '#7dffc4', '#3cf0ff', '#ff4fa3'],
@@ -43,6 +46,7 @@ export const THEMES: Theme[] = [
     ship: { stroke: '#ffe9b0', glow: '#ffb000', flame1: '#ff6a1f', flame2: '#fff0a0' },
     asteroids: ['#ff9a1f', '#ffc247', '#ff7a45', '#e6a86a', '#ffb48a'],
     select: { halo: '#fff3c8', outline: '#ffffff' },
+    pink: '#ff5a8a',
     gold: '#ffd34d', mode: '#ffb866', wpm: '#ff9a1f',
     shield: '#35e8ff', danger: '#ff2b2b',
     boomA: ['#ffffff', '#fff0a0', '#ff9a1f', '#c2410c'], boomB: ['#ffffff', '#ffe9b0', '#ff5a1f', '#7a1d0a'],
@@ -55,6 +59,7 @@ export const THEMES: Theme[] = [
     ship: { stroke: '#d9fcff', glow: '#4ee3ff', flame1: '#ffb23a', flame2: '#fff2a8' },
     asteroids: ['#2dd4bf', '#38bdf8', '#7ee8b5', '#60a5fa', '#a5f3fc'],
     select: { halo: '#fff7a8', outline: '#ffffff' },
+    pink: '#ff7ab8',
     gold: '#f6f2b0', mode: '#8fe9ff', wpm: '#7ee8b5',
     shield: '#b79bff', danger: '#ff3550',
     boomA: ['#ffffff', '#bff6ff', '#38bdf8', '#0b3d91'], boomB: ['#ffffff', '#d6ffe9', '#2dd4bf', '#064e3b'],
@@ -67,6 +72,7 @@ export const THEMES: Theme[] = [
     ship: { stroke: '#ffffff', glow: '#ffffff', flame1: '#ffe600', flame2: '#ff2d95' },
     asteroids: ['#ff7ab8', '#8ff0ff', '#ffb36b', '#b9c6ff', '#9dffcf'],
     select: { halo: '#ffe600', outline: '#ffffff' },
+    pink: '#ff2d95',
     gold: '#ffe600', mode: '#8ff0ff', wpm: '#ffb36b',
     shield: '#00ff9d', danger: '#ff3b14',
     boomA: ['#ffffff', '#ffe600', '#ff7ab8', '#2b4dff'], boomB: ['#ffffff', '#8ff0ff', '#00ff9d', '#2b4dff'],
@@ -79,6 +85,7 @@ export const THEMES: Theme[] = [
     ship: { stroke: '#14122b', glow: '#14122b', flame1: '#ff4d00', flame2: '#ffb000' },
     asteroids: ['#2b3fb8', '#0b7a75', '#8a2b7a', '#5e6b12', '#4a5a78'],
     select: { halo: '#ff7a00', outline: '#000000' },
+    pink: '#c4006a',
     gold: '#7a2e00', mode: '#14409c', wpm: '#7a2e00',
     shield: '#00964f', danger: '#d4001f',
     boomA: ['#ffe600', '#ff7a00', '#d4001f', '#5a0a1a'], boomB: ['#ffe600', '#ff2e93', '#8a2b7a', '#2b3fb8'],

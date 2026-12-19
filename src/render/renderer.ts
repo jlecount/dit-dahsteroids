@@ -1,4 +1,5 @@
 import { drawBonusSprite } from './bonus';
+import { almostThereMessage, almostThereTimeline } from './almostThere';
 import { levelUpBanner } from './levelBanner';
 import { showsCharacters, type Config } from '../config';
 import { WRONG_FLASH_SECONDS } from '../game/engine';
@@ -85,6 +86,89 @@ export class Renderer {
       ctx.fillRect(0, 0, W, H);
     }
     if (engine.levelIntro) this.drawLevelIntro(engine.levelIntro.newChar, W, H);
+    else this.drawAlmostThere(engine, W, H);
+  }
+
+  /**
+   * Almost-there message: headline pops at field centre with two ring bursts, glides to
+   * the top edge while shrinking, holds on a see-through plate with the sentence, then fades.
+   * Stage boundaries come from almostThereTimeline.
+   */
+  private drawAlmostThere(engine: Engine, W: number, H: number): void {
+    const hint = engine.almostThere;
+    if (hint === null) return;
+    const timeline = almostThereTimeline(engine.time - hint.at);
+    if (timeline === null) return;
+    const { ctx, theme: t } = this;
+    const { stage, progress } = timeline;
+    const { headline, sentence } = almostThereMessage(hint.close, hint.mode);
+
+    const centreY = H * 0.46;
+    const topY = 30;
+    const sentenceY = topY + 26;
+    const headlinePx = 34;
+    const restingHeadlineScale = 0.5;
+    const glide = stage === 'glide' ? progress * progress * (3 - 2 * progress) : stage === 'pop' ? 0 : 1;
+    const y = centreY + (topY - centreY) * glide;
+    let scale = 1 - (1 - restingHeadlineScale) * glide;
+    let alpha = 1;
+    if (stage === 'pop') {
+      // Overshoot to 1.25, undershoot to 0.95, settle at 1.
+      if (progress < 0.45) scale = 0.3 + 0.95 * (1 - (1 - progress / 0.45) ** 2);
+      else if (progress < 0.78) scale = 1.25 - 0.3 * ((progress - 0.45) / 0.33);
+      else scale = 0.95 + 0.05 * ((progress - 0.78) / 0.22);
+    } else if (stage === 'fade') {
+      alpha = 1 - progress;
+    }
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = alpha;
+
+    if (stage === 'pop') {
+      const rings: Array<[string, number]> = [[t.gold, progress], [t.pink, Math.max(0, (progress - 0.13) / 0.87)]];
+      ctx.lineWidth = 3;
+      for (const [colour, p] of rings) {
+        if (p <= 0) continue;
+        ctx.globalAlpha = 0.9 * (1 - p);
+        ctx.strokeStyle = colour;
+        ctx.beginPath();
+        ctx.arc(W / 2, centreY, 8 + p * 230, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = alpha;
+    }
+
+    const sentenceFont = 'bold 15px ui-monospace, Menlo, Consolas, monospace';
+    if (stage !== 'pop') {
+      const sentenceAlpha = stage === 'glide' ? progress : 1;
+      ctx.font = sentenceFont;
+      const plateWidth = Math.max(ctx.measureText(sentence).width, 200) + 36;
+      const plateTop = 8;
+      const plateHeight = sentenceY + 16 - plateTop;
+      ctx.globalAlpha = alpha * sentenceAlpha;
+      ctx.fillStyle = rgba(t.bg, 0.75);
+      ctx.strokeStyle = t.gold;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - plateWidth / 2, plateTop, plateWidth, plateHeight, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = t.fg;
+      ctx.fillText(sentence, W / 2, sentenceY);
+    }
+
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = t.select.halo;
+    ctx.shadowBlur = 18 * Math.max(0.5, t.glow);
+    ctx.font = `bold ${headlinePx}px ui-monospace, Menlo, Consolas, monospace`;
+    ctx.fillStyle = t.gold;
+    ctx.translate(W / 2, y);
+    ctx.scale(scale, scale);
+    ctx.fillText(headline, 0, 0);
+    ctx.restore();
   }
 
   /** Centred banner naming the character added by the level change. Shown in every mode. */
