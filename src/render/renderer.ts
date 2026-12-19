@@ -1,6 +1,7 @@
 import { drawBonusSprite } from './bonus';
 import { almostThereMessage, almostThereTimeline } from './almostThere';
 import { levelUpBanner } from './levelBanner';
+import { drawPlayfieldStatus, playfieldStatus } from './playfieldStatus';
 import { showsCharacters, type Config } from '../config';
 import { WRONG_FLASH_SECONDS } from '../game/engine';
 import type { Engine } from '../game/engine';
@@ -85,6 +86,7 @@ export class Renderer {
       ctx.fillStyle = rgba('#ff2d2d', engine.hitFlash * 0.5);
       ctx.fillRect(0, 0, W, H);
     }
+    drawPlayfieldStatus(ctx, t, playfieldStatus(engine.firstTryAccuracy, engine.levelProgress()), W, st.clock);
     if (engine.levelIntro) this.drawLevelIntro(engine.levelIntro.newChar, W, H);
     else this.drawAlmostThere(engine, W, H);
   }

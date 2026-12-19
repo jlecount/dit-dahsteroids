@@ -14,7 +14,7 @@ import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel } from './ui/panels';
 import { howToPlayPanel } from './ui/howToPlay';
-import { courseLabel, formatAccuracy, formatMultiplier } from './ui/hud';
+import { courseLabel, formatMultiplier } from './ui/hud';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
 import { addHighScore, type HighScore } from './training/highscores';
@@ -110,20 +110,12 @@ function updateHud(): void {
   // Multiplier the last kill earned (streak 24 -> x3.3)
   $('mult').textContent = formatMultiplier(streakMultiplier(streak));
   $('lives').textContent = '▲'.repeat(Math.max(0, engine?.lives ?? 0)) || '—';
-  $('accuracy').textContent = formatAccuracy(engine?.firstTryAccuracy ?? null);
   $('mode').textContent =
     (c.mode === 'receive' ? 'RECEIVE' : c.mode === 'send' ? 'SEND' : 'LEARNING') + (c.playback === 'once' ? ' · ONCE' : ' · REPEAT');
   const arcade = arcadeMultiplier(getScoringVersion(CURRENT_SCORING_VERSION), engine ? engine.effectiveArcade() : arcadeValuesOf(c));
   $('difficulty').textContent = c.difficulty.toUpperCase() + (c.progressive ? ' +PROGRESSIVE' : '') + ` · ×${arcade.toFixed(2)}`;
   $('wpm').textContent = String(c.wpm);
   $('course').textContent = courseLabel(c);
-  const progress = engine?.levelProgress() ?? null;
-  const nextLetter = $('next-letter');
-  nextLetter.hidden = progress === null;
-  if (progress !== null) {
-    $('next-letter-fill').style.transform = `scaleX(${progress.fill})`;
-    nextLetter.classList.toggle('close', progress.close !== null || progress.fill === 1);
-  }
 }
 
 /** Persist the current round once; safe to call repeatedly. */

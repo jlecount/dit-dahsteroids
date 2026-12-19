@@ -1,17 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { courseLabel, formatAccuracy, formatMultiplier } from '../src/ui/hud';
-
-describe('formatAccuracy', () => {
-  it('shows an em dash before the first answer', () => {
-    expect(formatAccuracy(null)).toBe('—');
-  });
-
-  it('rounds the fraction to a whole percent', () => {
-    expect(formatAccuracy(0.874)).toBe('87%');
-    expect(formatAccuracy(1)).toBe('100%');
-    expect(formatAccuracy(0)).toBe('0%');
-  });
-});
+import { courseLabel, formatMultiplier } from '../src/ui/hud';
 
 describe('formatMultiplier', () => {
   it('shows x1.0 when there is no multiplier', () => {
