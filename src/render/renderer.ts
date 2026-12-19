@@ -95,13 +95,13 @@ export class Renderer {
    * Stage boundaries come from almostThereTimeline.
    */
   private drawAlmostThere(engine: Engine, W: number, H: number): void {
-    const hint = engine.almostThere;
-    if (hint === null) return;
-    const timeline = almostThereTimeline(engine.time - hint.at);
+    const almostThere = engine.almostThere;
+    if (almostThere === null) return;
+    const timeline = almostThereTimeline(engine.time - almostThere.at);
     if (timeline === null) return;
     const { ctx, theme: t } = this;
     const { stage, progress } = timeline;
-    const { headline, sentence } = almostThereMessage(hint.close, hint.mode);
+    const { headline, sentence } = almostThereMessage(almostThere.close, almostThere.mode);
 
     const centreY = H * 0.46;
     const topY = 30;

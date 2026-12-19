@@ -8,6 +8,7 @@ html, body { margin:0; height:100%; background:#000; color:var(--fg); font:14px 
 #hud .hud-row { display:flex; flex-wrap:wrap; gap:6px 22px; align-items:center; padding:8px 14px; }
 #hud .hud-row + .hud-row { padding-bottom:16px; }
 #hud .hud-row > * { white-space:nowrap; }
+#hud .hud-row > .hud-course { white-space:normal; min-width:0; }
 #hud b { color:var(--gold); font-size:16px; }
 #hud #mode { color:var(--mode); } #hud #wpm { color:var(--wpm); }
 #hud .hud-end, #settings-btn { margin-left:auto; }

@@ -43,7 +43,7 @@ export class AnswerTally {
   }
 }
 
-/** What the next level needs from the player, as shown in the HUD. */
+/** What the player still needs for the next level once it is close; read by the strip and the almost-there message. */
 export type LevelClose =
   | { kind: 'time'; secondsLeft: number }
   | { kind: 'letter'; char: string; moreRight: number };

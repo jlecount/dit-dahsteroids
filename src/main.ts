@@ -122,7 +122,7 @@ function updateHud(): void {
   nextLetter.hidden = progress === null;
   if (progress !== null) {
     $('next-letter-fill').style.transform = `scaleX(${progress.fill})`;
-    nextLetter.classList.toggle('close', progress.close !== null);
+    nextLetter.classList.toggle('close', progress.close !== null || progress.fill === 1);
   }
 }
 

@@ -737,6 +737,19 @@ describe('levels', () => {
     expect(none.levelProgress()).toBeNull();
   });
 
+  it('reports no level progress after game over', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    s.progress = { fill: 0.4, close: null };
+    expect(e.levelProgress()).toEqual({ fill: 0.4, close: null });
+    e.lives = 1;
+    const ship = e.ship!;
+    e.asteroids = [ast(100, ship.x, ship.y)];
+    e.update(0.016);
+    expect(e.gameOver).toBe(true);
+    expect(e.levelProgress()).toBeNull();
+  });
+
   describe('almost-there event', () => {
     const close = { kind: 'time' as const, secondsLeft: 30 };
 

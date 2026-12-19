@@ -309,9 +309,9 @@ export class Engine {
     return this.eventTime() - current.startSeconds;
   }
 
-  /** Progress toward the next level, from the level rule; null without a level rule. */
+  /** Progress toward the next level, from the level rule; null without a level rule or after game over. */
   levelProgress(): LevelProgress | null {
-    if (!this.levelRule) return null;
+    if (!this.levelRule || this.gameOver) return null;
     return this.levelRule.progress(this.config.pool, this.tally, this.levelSeconds());
   }
 
