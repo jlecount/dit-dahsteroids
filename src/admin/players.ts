@@ -103,11 +103,24 @@ export const sortPlayers = (
     (a, b) => comparePrimary(a, b, key, direction, selection) || compareNames(a.name, b.name),
   );
 
-/** Whole local calendar days in `timeZone` between the last-seen time and now, worded as today, yesterday or N days ago. */
+const countText = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? '' : 's'}`;
+
+/** Elapsed whole minutes, worded as "M minutes ago" under an hour and "H hours M minutes ago" from an hour on. */
+const elapsedTodayText = (lastSeen: number, now: number): string => {
+  const totalMinutes = Math.max(0, Math.floor((now - lastSeen) / 60_000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = countText(totalMinutes % 60, 'minute');
+  return hours === 0 ? `${minutes} ago` : `${countText(hours, 'hour')} ${minutes} ago`;
+};
+
+/**
+ * Last seen on the current local day in `timeZone` is worded as hours and minutes ago; earlier
+ * days as yesterday or N days ago, counted in whole local calendar days.
+ */
 export const lastSeenText = (lastSeen: number, now: number, timeZone: string): string => {
-  // The server and the browser clocks differ, so lastSeen can fall on a later local day than now; that reads as today.
+  // The server and the browser clocks differ, so lastSeen can fall after now; that reads as 0 minutes ago.
   const days = Math.max(0, localDaysBetween(lastSeen, now, timeZone));
-  if (days === 0) return 'today';
+  if (days === 0) return elapsedTodayText(lastSeen, now);
   if (days === 1) return 'yesterday';
   return `${days} days ago`;
 };

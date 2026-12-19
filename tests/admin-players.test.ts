@@ -90,14 +90,23 @@ describe('lastSeenText', () => {
   const now = Date.UTC(2026, 11, 18, 8, 1);
 
   it('counts local calendar days between last seen and now', () => {
-    expect(lastSeenText(Date.UTC(2026, 11, 18, 8, 0), now, LA)).toBe('today');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 8, 0), now, LA)).toBe('1 minute ago');
     expect(lastSeenText(Date.UTC(2026, 11, 18, 7, 59), now, LA)).toBe('yesterday');
     expect(lastSeenText(Date.UTC(2026, 11, 14, 12), now, LA)).toBe('4 days ago');
   });
 
-  it('reads a last-seen time on a later local day than now as today', () => {
+  it('reads a last-seen time after now as 0 minutes ago', () => {
     // 11:58 PM PST on Dec 17 is now; last seen is 1:00 AM PST on Dec 18.
-    expect(lastSeenText(Date.UTC(2026, 11, 18, 9, 0), Date.UTC(2026, 11, 18, 7, 58), LA)).toBe('today');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 9, 0), Date.UTC(2026, 11, 18, 7, 58), LA)).toBe('0 minutes ago');
+  });
+
+  it('words a last-seen time earlier today as hours and minutes ago', () => {
+    // 3:45 PM PST on Dec 18.
+    const afternoon = Date.UTC(2026, 11, 18, 23, 45);
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 23, 3), afternoon, LA)).toBe('42 minutes ago');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 22, 45), afternoon, LA)).toBe('1 hour 0 minutes ago');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 21, 44, 30), afternoon, LA)).toBe('2 hours 0 minutes ago');
+    expect(lastSeenText(Date.UTC(2026, 11, 18, 10, 14), afternoon, LA)).toBe('13 hours 31 minutes ago');
   });
 });
 
