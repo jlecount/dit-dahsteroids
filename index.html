@@ -13,13 +13,24 @@
       Heads up: mobile and touch devices aren't supported yet. Dit-Dahsteroids needs a keyboard, so please play on a computer.
     </div>
     <header id="hud" aria-live="off">
-      <span>SCORE <b id="score">0</b></span>
-      <span>STREAK <b id="streak">0</b></span>
-      <span>LIVES <b id="lives"></b></span>
-      <span>MODE <b id="mode"></b></span>
-      <span>DIFFICULTY <b id="difficulty"></b></span>
-      <span>CW <b id="wpm"></b> WPM</span>
-      <button id="settings-btn" type="button">Settings (Esc)</button>
+      <div class="hud-row">
+        <span>SCORE <b id="score">0</b></span>
+        <span>STREAK <b id="streak">0</b></span>
+        <span>MULT <b id="mult">×1.0</b></span>
+        <span>LIVES <b id="lives"></b></span>
+        <span class="hud-end">ACCURACY <b id="accuracy">—</b></span>
+      </div>
+      <div class="hud-row">
+        <span>MODE <b id="mode"></b></span>
+        <span>DIFFICULTY <b id="difficulty"></b></span>
+        <span>WPM <b id="wpm"></b></span>
+        <span>COURSE <b id="course"></b></span>
+        <button id="settings-btn" type="button">Settings (Esc)</button>
+      </div>
+      <div id="next-letter" hidden>
+        <div id="next-letter-fill"></div>
+        <span>NEXT LETTER</span>
+      </div>
     </header>
     <div id="stage">
       <canvas id="game" width="1280" height="720"></canvas>
