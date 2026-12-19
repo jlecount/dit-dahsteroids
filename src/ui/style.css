@@ -5,8 +5,9 @@ html, body { margin:0; height:100%; background:#000; color:var(--fg); font:14px 
 #mobile-banner { display:none; padding:8px 14px; background:var(--gold); color:#000; font-weight:bold; text-align:center; }
 @media (pointer: coarse), (max-width: 700px) { #mobile-banner { display:block; } }
 #hud { display:flex; flex-direction:column; background:var(--panel); border-bottom:1px solid var(--edge); }
-#hud .hud-row { display:flex; gap:22px; align-items:center; padding:8px 14px; }
+#hud .hud-row { display:flex; flex-wrap:wrap; gap:6px 22px; align-items:center; padding:8px 14px; }
 #hud .hud-row + .hud-row { padding-bottom:16px; }
+#hud .hud-row > * { white-space:nowrap; }
 #hud b { color:var(--gold); font-size:16px; }
 #hud #mode { color:var(--mode); } #hud #wpm { color:var(--wpm); }
 #hud .hud-end, #settings-btn { margin-left:auto; }

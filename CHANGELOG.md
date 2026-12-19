@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The HUD has two rows. Row 1: SCORE, STREAK, MULT, LIVES and ACCURACY. Row 2: MODE, DIFFICULTY, WPM, COURSE and Settings. MULT is its own slot and shows `×1.0` with no multiplier. COURSE shows `KOCH · ` and the current pool, or `CUSTOM`.
+- ACCURACY is whole-game first-try accuracy: correct first answers over all first answers, with hinted asteroids excluded. It shows `—` before the first answer.
+- On a Koch course, a NEXT LETTER strip along the bottom of the HUD fills toward the next letter: the smaller of level time over 3 minutes and ready letters over the pool. It turns gold and pulses when the level is close, and resets at each new level.
+- Once per level, when the next letter is close, an almost-there message pops at the centre of the field, docks at the top for about 4 seconds, then fades. It says how many seconds or right answers are left, and names no letter in Receive mode. The game does not pause.
+
 ## 1.4.1
 
 - A game ended by quitting is scored and ranked on the board like a game over. At startup the server scores the quit games stored without a score and moves them to the board.
