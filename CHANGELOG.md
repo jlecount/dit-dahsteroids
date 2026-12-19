@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
 
 - The HUD has two rows. Row 1: SCORE, STREAK, MULT, LIVES and ACCURACY. Row 2: MODE, DIFFICULTY, WPM, COURSE and Settings. MULT is its own slot and shows `×1.0` with no multiplier. COURSE shows `KOCH · ` and the current pool, or `CUSTOM`.
 - ACCURACY is whole-game first-try accuracy: correct first answers over all first answers, with hinted asteroids excluded. It shows `—` before the first answer.
