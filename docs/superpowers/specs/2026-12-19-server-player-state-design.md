@@ -33,9 +33,12 @@ This project treats every callsign the same way, registered or not.
   `kochLength` change on the other computer can be lost. The user ruled this out of scope.
 - Offline Progress page. With the server unreachable, the Progress page shows its existing error panel.
 - Bounding the growth of training history (see Open questions).
-- Read or write protection of any kind. Every endpoint here is open for any callsign; the accounts project adds
-  owner-only reads (404 otherwise) and writes for registered callsigns. Structure the handlers so that check can be
-  added in one place.
+- The sign-in check itself. Reads of a registered callsign's settings, progress and history are protected by the
+  session cookie (404 to anyone else), and so are its writes; both are specified in the
+  [accounts design](2026-12-19-player-accounts-design.md). This project ships first, when no callsign is registered
+  yet, so every callsign is treated as unregistered: open to read and write. Route every endpoint here through one
+  "may this request access this callsign" function that allows everything for now, so the accounts project adds the
+  cookie check in that one place.
 
 ## Anti-goals
 
