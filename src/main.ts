@@ -1,5 +1,5 @@
 import { ATTACK_STYLES, type AttackStyle } from './game/particles';
-import { applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, type Config } from './config';
+import { applyConfigPatch, arcadeValuesOf, changedFields, changesGame, levelUpConfig, type Config } from './config';
 import { CURRENT_SCORING_VERSION, arcadeMultiplier, getScoringVersion } from '../shared/scoring/scoring.js';
 import { render as renderMorse } from './cw/encoder';
 import { CwAudio } from './cw/audio';
@@ -17,6 +17,9 @@ import { howToPlayPanel } from './ui/howToPlay';
 import { courseLabel, formatMultiplier } from './ui/hud';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
 import { IdbHistoryStore, toStored, type SessionMeta } from './training/history';
+import { PlayerApi } from './training/playerApi';
+import { IdbPlayerOutboxStore, PlayerOutbox } from './training/playerOutbox';
+import { PlayerSettingsSync, clearTrainingHistory, localStorageMigrationMarker, migrateLocalHistory, settingsAfterCallsignSwitch, type SettingsRefresh } from './training/playerSync';
 import { addHighScore, type HighScore } from './training/highscores';
 import { fetchBoard } from './training/remote';
 import { boardSettings, defaultBoard, type Board } from './training/leaderboard';
@@ -57,7 +60,22 @@ let engine: Engine | null = null;
 /** Settings in effect for what is on screen: the running game's config, or the saved settings when no game runs. */
 const activeConfig = (): Config => engine?.config ?? config;
 let log = new TrainingLog();
+/** Local training history: read only to upload it once and to clear it. Progress reads come from the server. */
 const history = new IdbHistoryStore();
+const playerApi = new PlayerApi();
+const playerOutbox = new PlayerOutbox(new IdbPlayerOutboxStore(), playerApi);
+const settingsSync = new PlayerSettingsSync(playerApi, playerOutbox);
+const migrationMarker = localStorageMigrationMarker();
+/** Offline line on the title screen; empty when the last settings read reached the server. */
+let syncNote = '';
+/** True when setup found stored settings for the callsign, so setup does not write settings over them. */
+let welcomedBack = false;
+/**
+ * Stored settings read while a real game runs. They take effect when the next game starts, so the running game,
+ * including a Koch level-up in it, keeps its own settings. A local settings write discards them: the newest write wins.
+ */
+let storedSettingsForNextGame: Extract<SettingsRefresh, { kind: 'applied' }> | null = null;
+const realGameRunning = (): boolean => engine !== null && !engine.gameOver && state !== 'demo';
 let session: SessionMeta | null = null;
 let saved = true;
 let state: 'menu' | 'playing' | 'paused' | 'over' | 'demo' = 'menu';
@@ -123,7 +141,74 @@ function saveSession(): void {
   if (saved || !session) return;
   saved = true;
   if (log.attempts.length === 0) return;
-  void history.saveSession(session, toStored(session, log.attempts)).catch(() => {});
+  playerOutbox
+    .queueSession(loadCallsign(), { meta: session, attempts: toStored(session, log.attempts) })
+    .then(flushPlayerOutbox, (err: unknown) => console.error('player outbox: could not store training session', err));
+}
+
+/** Sends queued settings and training sessions. A failure is logged and the items stay queued for the next pass. */
+function flushPlayerOutbox(): void {
+  playerOutbox.flush().catch((err: unknown) => console.error('player outbox: flush failed', err));
+}
+
+/** Writes the current settings and theme for the stored callsign to the server, through the outbox. */
+function recordSettings(): void {
+  storedSettingsForNextGame = null;
+  settingsSync.record(loadCallsign(), config, theme.id).catch((err: unknown) => console.error('player sync: could not queue settings', err));
+}
+
+/** Reads a callsign's stored settings. A failed read is logged and treated as offline. */
+async function readSettings(callsign: string): Promise<SettingsRefresh> {
+  try {
+    return await settingsSync.refresh(callsign);
+  } catch (err) {
+    console.error('player sync: settings read failed', err);
+    return { kind: 'offline' };
+  }
+}
+
+/**
+ * Takes the result of a settings read. Stored settings replace the local ones; the running real game keeps its
+ * own settings, and the stored ones apply from the next game.
+ */
+function applyRefresh(r: SettingsRefresh): void {
+  syncNote = r.kind === 'offline' ? 'Offline: settings and progress not synced' : '';
+  const noteEl = overlay.querySelector<HTMLElement>('.sync-note');
+  if (noteEl) { noteEl.textContent = syncNote; noteEl.hidden = syncNote === ''; }
+  if (r.kind !== 'applied') return;
+  if (realGameRunning()) { storedSettingsForNextGame = r; return; }
+  applyStoredSettings(r);
+  applyConfig();
+  updateHud();
+}
+
+/**
+ * Replaces the local settings and theme with a callsign's stored ones. Does not push them into the engine or the
+ * audio: the caller does that (applyConfig), or startRound builds the next game from them.
+ */
+function applyStoredSettings(r: Extract<SettingsRefresh, { kind: 'applied' }>): void {
+  storedSettingsForNextGame = null;
+  config = r.config;
+  saveConfig(config);
+  if (r.themeId !== null) {
+    theme = themeById(r.themeId);
+    saveThemeId(theme.id);
+    applyTheme();
+  }
+}
+
+/** Replaces the local personal-best table with the server's, when the server answers. */
+function refreshPersonalBests(callsign: string): void {
+  playerApi.readPersonalBests(callsign).then(
+    (scores) => { if (scores !== null) saveHighScores(scores); },
+    (err: unknown) => console.error('player sync: personal bests read failed', err),
+  );
+}
+
+/** Uploads the local training history under the callsign, once per device. */
+function migrateHistory(callsign: string): void {
+  migrateLocalHistory(callsign, history, playerOutbox, migrationMarker)
+    .catch((err: unknown) => console.error('player sync: history migration failed', err));
 }
 
 /** Posts queued chunks to the server. A failure is logged and the chunks stay queued for the next pass. */
@@ -177,7 +262,7 @@ function showStart(): void {
   engine = null;
   renderer.clear();
   updateHud();
-  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress));
+  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress, syncNote));
   splashActive = true;
   progressKeyActive = true;
   // Swap the local table for the server board when the server answers and the player is still on the title screen.
@@ -189,8 +274,9 @@ function showStart(): void {
         saveConfig(config);
         applyConfig();
         updateHud();
+        recordSettings();
       };
-      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress));
+      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress, syncNote));
       splashActive = true; // show() clears it; the title screen is still up
       progressKeyActive = true;
     }
@@ -204,7 +290,9 @@ function showOver(): void {
 
 function openProgress(): void {
   const back = state === 'over' ? showOver : showStart;
-  void history.loadAttempts().then(
+  const callsign = loadCallsign();
+  if (!callsign) { show(progressPanel([]), back); return; }
+  void playerApi.readProgress(callsign).then(
     (rows) => show(progressPanel(rows), back),
     (err: unknown) => {
       console.error('Could not load training history', err);
@@ -223,6 +311,7 @@ const runConfig = (demo: boolean): Config => {
 function newGame(): void {
   if (!loadCallsign()) { startOnboarding(); return; }
   endDemo();
+  void readSettings(loadCallsign()).then(applyRefresh);
   startRound(false);
 }
 
@@ -239,6 +328,7 @@ function startRound(demo: boolean): void {
     queueChunk(chunker.final(engine!.gameRecord(), 'quit', state === 'paused'));
     endChunks();
   }
+  if (!demo && storedSettingsForNextGame) applyStoredSettings(storedSettingsForNextGame);
   if (!demo) roundStartedAt = Date.now();
   if (!audio) {
     audio = new CwAudio();
@@ -295,6 +385,7 @@ function startRound(demo: boolean): void {
     levelUp: (change) => {
       config = levelUpConfig(config, change.pool);
       saveConfig(config);
+      recordSettings();
       // The engine already holds the new pool when levelUp fires, so this setConfig does not hit the mid-level pool guard.
       eng.setConfig(runConfig(false));
       d.setConfig(runConfig(false));
@@ -323,6 +414,15 @@ function startOnboarding(): void {
     callsign: loadCallsign(),
     onChange: changeLive,
     onCallsign: saveCallsign,
+    onCallsignEntered: async (callsign) => {
+      saveCallsign(callsign);
+      const refresh = await readSettings(callsign);
+      applyRefresh(refresh);
+      refreshPersonalBests(callsign);
+      migrateHistory(callsign);
+      welcomedBack = refresh.kind === 'applied';
+      return welcomedBack;
+    },
     onStep: (id) => {
       botOn = id !== 'input' && id !== 'paddle';
       botFor = -1;
@@ -331,7 +431,12 @@ function startOnboarding(): void {
       else if (state !== 'demo') { startRound(true); $('stage').classList.add('split'); }
     },
     onLegend: (text) => { legendEl.textContent = text; legendEl.hidden = !text; },
-    onDone: () => { markOnboarded(); newGame(); },
+    onDone: () => {
+      markOnboarded();
+      if (!welcomedBack) recordSettings();
+      welcomedBack = false;
+      newGame();
+    },
   }));
 }
 
@@ -399,40 +504,75 @@ function openSettings(): void {
     if (resumeState === 'paused') show(showPaused());
     else (state === 'over' ? showOver : showStart)();
   };
+  const configAtOpen = config;
+  const themeAtOpen = theme.id;
   show(
     settingsPanel(
       config,
       theme.id,
       loadCallsign(),
       (next, themeId, callsign) => {
-        const gameInProgress = engine !== null && !engine.gameOver && state !== 'demo';
-        if (gameInProgress && changesGame(config, next)) {
-          if (!confirm('You will have to abort your current game to change settings. Is this OK?')) return;
-          // Stored before quit(): quit() scores with engine.config.wpm, the running game's value, not the saved config.
-          storeSettings(next, themeId, callsign);
-          quit();
-          return;
-        }
-        storeSettings(next, themeId, callsign);
-        applyConfig();
-        if (engine && !engine.gameOver) resume();
-        else (state === 'over' ? showOver : showStart)();
+        applySettings(next, themeId, callsign, configAtOpen, themeAtOpen).catch((err: unknown) => console.error('settings: apply failed', err));
       },
       closeSettings,
-      () => history.clear(),
+      () => clearTrainingHistory(loadCallsign(), playerApi, playerOutbox, history, migrationMarker),
     ),
     closeSettings,
   );
 }
 
-/** Saves the Settings panel's values and applies the theme. Does not change the running game. */
-function storeSettings(next: Config, themeId: string, callsign: string): void {
+/**
+ * Applies the Settings panel. Switching to another callsign first takes that callsign's stored settings and keeps the
+ * fields edited in this Apply; the result is written to the server only when something was edited.
+ */
+async function applySettings(next: Config, themeId: string, callsign: string, configAtOpen: Config, themeAtOpen: string): Promise<void> {
+  const switching = callsign !== loadCallsign();
+  const abortMessage = 'You will have to abort your current game to change settings. Is this OK?';
+  // A callsign switch ends a running game (its score belongs to the old callsign). Asked before anything changes,
+  // so a cancel leaves the callsign, scores and settings as they were.
+  const abortForSwitch = switching && realGameRunning();
+  if (abortForSwitch && !confirm(abortMessage)) return;
+  let final = { config: next, themeId };
+  let record = true;
+  if (switching) {
+    saveCallsign(callsign);
+    saveHighScores([]);
+    const refresh = await readSettings(callsign);
+    const result = settingsAfterCallsignSwitch(
+      { config, themeId: theme.id },
+      refresh,
+      changedFields(configAtOpen, next),
+      themeId !== themeAtOpen ? themeId : null,
+    );
+    final = { config: result.config, themeId: result.themeId };
+    record = result.changed;
+    syncNote = refresh.kind === 'offline' ? 'Offline: settings and progress not synced' : '';
+    refreshPersonalBests(callsign);
+    migrateHistory(callsign);
+  }
+  if (abortForSwitch || (realGameRunning() && changesGame(config, final.config))) {
+    if (!abortForSwitch && !confirm(abortMessage)) return;
+    // Stored before quit(): quit() scores with engine.config.wpm, the running game's value, not the saved config.
+    storeSettings(final.config, final.themeId, callsign, record);
+    quit();
+    return;
+  }
+  storeSettings(final.config, final.themeId, callsign, record);
+  applyConfig();
+  if (engine && !engine.gameOver) resume();
+  else (state === 'over' ? showOver : showStart)();
+}
+
+/** Saves the Settings panel's values, applies the theme and queues them for the server when `record`. Does not change the running game. */
+function storeSettings(next: Config, themeId: string, callsign: string, record: boolean): void {
+  storedSettingsForNextGame = null;
   saveCallsign(callsign);
   config = next;
   saveConfig(config);
   theme = themeById(themeId);
   saveThemeId(theme.id);
   applyTheme();
+  if (record) recordSettings();
 }
 
 function showPaused(): HTMLElement {
@@ -627,3 +767,13 @@ requestAnimationFrame(frame);
 deleteLegacyScoreQueue();
 flushChunks();
 setInterval(flushChunks, FLUSH_INTERVAL_MS);
+flushPlayerOutbox();
+setInterval(flushPlayerOutbox, FLUSH_INTERVAL_MS);
+{
+  const callsign = loadCallsign();
+  if (callsign) {
+    void readSettings(callsign).then(applyRefresh);
+    migrateHistory(callsign);
+    refreshPersonalBests(callsign);
+  }
+}

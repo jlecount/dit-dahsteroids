@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+- Settings, theme and Koch progress are stored on the server under the callsign, so they follow the callsign to any computer. Settings changed on one computer apply on another when the page loads or a new game starts.
+- In setup, entering a callsign the server has settings for shows `Welcome back, <callsign>` and skips the rest of setup.
+- Changing the callsign in Settings loads that callsign's stored settings, with any fields edited in the same Apply on top. Changing it during a game asks first and ends the game.
+- Progress reads the callsign's training history from the server. Each game's history is uploaded when it ends or is quit, in parts of at most 1000 answers and 256 KiB.
+- A browser's existing local training history is uploaded once under its callsign. Clear history deletes the callsign's history on the server and in the browser.
+- Personal bests come from the server's finished games for the callsign at the current scoring version. Bests stored only in the browser are dropped.
+- When the server cannot be reached, the title screen shows `Offline: settings and progress not synced`. Writes are queued in the browser and sent when the server answers.
+- New endpoints under `/api/players/:callsign/`:
+  - `GET settings`: 200 `{ config, themeId, updatedAt }`, or 404 when none are stored. `PUT settings` with `{ config, themeId }`: 204; 400 for bad JSON or fields; 413 over 16 KiB.
+  - `POST training-sessions` with `{ meta, part, attempts }`: 201, repeats of the same session id and part are ignored; 400 for a bad body; 413 over the body limit or over 5000 attempts. `DELETE training-sessions`: 204, removes every session for the callsign.
+  - `GET progress`: 200 `{ attempts }`, oldest session first. `GET personal-bests`: 200 `{ scores }`, the top 10.
+  - Writes are rate limited per IP (429). Other methods return 405. A callsign not in the cleaned form the game stores (for example lower case) returns 400 `bad callsign`.
+- Until accounts ship, anyone can read and change any callsign's stored settings and training history.
+
 ## 1.5.0
 
 - The HUD has two rows. Row 1: SCORE, STREAK, MULT and LIVES. Row 2: MODE, DIFFICULTY, WPM, COURSE and Settings. MULT is its own slot and shows `×1.0` with no multiplier. COURSE shows `KOCH · ` and the current pool, or `CUSTOM`.

@@ -21,6 +21,26 @@ describe('history', () => {
     expect(await store.loadAttempts()).toHaveLength(0);
   });
 
+  it('loads each stored session with its own attempts', async () => {
+    const store = new MemoryHistoryStore();
+    const second = { ...meta, id: 's2', startedAt: 2_000_000 };
+    await store.saveSession(meta, toStored(meta, [att('K', true), att('M', true)]));
+    await store.saveSession(second, toStored(second, [att('R', false)]));
+
+    const sessions = await store.loadSessions();
+
+    expect(sessions.map((s) => s.meta)).toEqual([meta, second]);
+    expect(sessions[0]!.attempts.map((a) => a.expected)).toEqual(['K', 'M']);
+    expect(sessions[1]!.attempts.map((a) => a.expected)).toEqual(['R']);
+  });
+
+  it('omits a session that has no attempts', async () => {
+    const store = new MemoryHistoryStore();
+    await store.saveSession(meta, []);
+
+    expect(await store.loadSessions()).toEqual([]);
+  });
+
   it('keeps the hinted flag on stored attempts for the Progress figures to filter on', () => {
     const [hinted] = toStored(meta, [att('K', true, { hinted: true })]);
     expect(hinted!.hinted).toBe(true);

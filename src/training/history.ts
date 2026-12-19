@@ -1,3 +1,4 @@
+import type { TrainingSessionUpload } from './playerApi';
 import type { Attempt } from './log';
 
 /** Conditions a session was played under (spec §11.4: tag data for later comparison). */
@@ -24,6 +25,8 @@ export interface StoredAttempt extends Attempt {
 export interface HistoryStore {
   saveSession(meta: SessionMeta, attempts: StoredAttempt[]): Promise<void>;
   loadAttempts(): Promise<StoredAttempt[]>;
+  /** Each stored session with its attempts, matched on `sessionId`. Sessions with no attempts are omitted. */
+  loadSessions(): Promise<TrainingSessionUpload[]>;
   clear(): Promise<void>;
 }
 
@@ -48,10 +51,20 @@ export class MemoryHistoryStore implements HistoryStore {
   async loadAttempts(): Promise<StoredAttempt[]> {
     return [...this.attempts];
   }
+  async loadSessions(): Promise<TrainingSessionUpload[]> {
+    return sessionsWithAttempts(this.sessions, this.attempts);
+  }
   async clear(): Promise<void> {
     this.sessions = [];
     this.attempts = [];
   }
+}
+
+/** Pairs each session with the attempts whose `sessionId` matches, and drops sessions that have none. */
+function sessionsWithAttempts(sessions: SessionMeta[], attempts: StoredAttempt[]): TrainingSessionUpload[] {
+  return sessions
+    .map((meta) => ({ meta, attempts: attempts.filter((a) => a.sessionId === meta.id) }))
+    .filter((session) => session.attempts.length > 0);
 }
 
 const DB_NAME = 'dit-dahsteroids';
@@ -108,6 +121,17 @@ export class IdbHistoryStore implements HistoryStore {
     const db = await this.open();
     if (!db) return [];
     return wrap(db.transaction('attempts').objectStore('attempts').getAll());
+  }
+
+  async loadSessions(): Promise<TrainingSessionUpload[]> {
+    const db = await this.open();
+    if (!db) return [];
+    const tx = db.transaction(['sessions', 'attempts'], 'readonly');
+    const [sessions, attempts] = await Promise.all([
+      wrap<SessionMeta[]>(tx.objectStore('sessions').getAll()),
+      wrap<StoredAttempt[]>(tx.objectStore('attempts').getAll()),
+    ]);
+    return sessionsWithAttempts(sessions, attempts);
   }
 
   async clear(): Promise<void> {

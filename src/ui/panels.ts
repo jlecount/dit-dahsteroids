@@ -9,18 +9,22 @@ import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
 
+/** How long the welcome-back line shows before setup finishes. */
+const WELCOME_BACK_MS = 1500;
+
 const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'asteroidSize'] as const;
 
 /**
  * Arcade-style title screen: the scores block (see leaderboardPanel.ts), a blinking prompt, and links.
- * Any key (handled in main) starts.
+ * Any key (handled in main) starts. `syncNote` is the offline line; empty hides it.
  */
-export function splashPanel(scoresBlock: HTMLElement, onHowToPlay: () => void, onSettings: () => void, onProgress: () => void): HTMLElement {
+export function splashPanel(scoresBlock: HTMLElement, onHowToPlay: () => void, onSettings: () => void, onProgress: () => void, syncNote: string): HTMLElement {
   const el = document.createElement('div');
   el.className = 'splash';
   el.innerHTML = `
     <h1 class="logo">DIT-DAHSTEROIDS</h1>
     <p class="tag">Learn Morse by ear. Shoot what you hear.</p>
+    <p class="sync-note" ${syncNote ? '' : 'hidden'}>${esc(syncNote)}</p>
     <div class="scores-slot"></div>
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
@@ -199,6 +203,8 @@ export interface OnboardingHooks {
   /** A live change to settings; the demo above reacts straight away. */
   onChange: (patch: Partial<Config>) => void;
   onCallsign: (name: string) => void;
+  /** Next was pressed on the callsign step. Resolves true when the callsign has stored settings, now applied: the panel then welcomes the player back and finishes setup. */
+  onCallsignEntered: (callsign: string) => Promise<boolean>;
   /** The step on screen changed (the demo stops auto-answering on the input steps). */
   onStep: (id: string) => void;
   /** What the demo is currently showing ('' = no caption). */
@@ -396,7 +402,11 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     // A body can reset the state canAdvance reads, so re-check Next after building it.
     syncNext();
     el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
-    el.querySelector('#ob-next')!.addEventListener('click', () => { if (at === list.length - 1) h.onDone(); else { at++; render(); } });
+    el.querySelector('#ob-next')!.addEventListener('click', () => {
+      if (at === list.length - 1) h.onDone();
+      else if (s.id === 'callsign') void enterCallsign();
+      else { at++; render(); }
+    });
     // Page 1 has no Skip: the callsign is required before anything else.
     el.querySelector('#ob-skip')?.addEventListener('click', h.onDone);
     h.onStep(s.id);
@@ -404,6 +414,24 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     const focusTarget = (grid.querySelector<HTMLElement>('input[type=radio]:checked') ?? grid.querySelector<HTMLElement>('input,select') ?? el.querySelector<HTMLElement>('#ob-next'))!;
     // The first render runs before the caller mounts the panel; focus() on a detached element is a no-op.
     queueMicrotask(() => focusTarget.focus());
+  };
+  /** Asks the hook whether the callsign has stored settings; if so welcomes the player back, else goes to the next step. */
+  const enterCallsign = async (): Promise<void> => {
+    const next = el.querySelector<HTMLButtonElement>('#ob-next')!;
+    next.disabled = true;
+    let welcomeBack = false;
+    try {
+      welcomeBack = await h.onCallsignEntered(callsign);
+    } catch (err) {
+      console.error('setup: could not look up the callsign', err);
+    }
+    if (welcomeBack) {
+      el.innerHTML = `<h2>Welcome back, ${esc(callsign)}</h2>`;
+      setTimeout(h.onDone, WELCOME_BACK_MS);
+    } else {
+      at++;
+      render();
+    }
   };
   // Enter advances, except on a button, which Enter already activates.
   el.addEventListener('keydown', (e) => {

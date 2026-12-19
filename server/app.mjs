@@ -12,8 +12,11 @@ import { adminStats, STATS_RANGES } from './adminStats.mjs';
 import { isTimeZone } from './localBuckets.mjs';
 import { boardEntry, parseBoardQuery } from './leaderboard.mjs';
 import { envelopeDsn } from './sentry.mjs';
+import { cleanName, MAX_NAME_LENGTH } from './callsign.mjs';
+import { createPlayerState, mayAccessCallsign, parsePlayerPath } from './playerState.mjs';
 
-export const MAX_NAME_LENGTH = 12; // keep in sync with src/training/highscores.ts (tests/server.test.mjs checks)
+export { cleanName, MAX_NAME_LENGTH };
+
 export const TOP_N = 10;
 export const MAX_BODY = 64 * 1024;
 // 24 hours of chunks at one chunk every 30 seconds.
@@ -135,8 +138,6 @@ function summaryOf(record) {
   ];
 }
 
-export const cleanName = (raw) => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9/-]/g, '').slice(0, MAX_NAME_LENGTH);
-
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon',
@@ -256,6 +257,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   ${GAMES_PLAYED_AT_INDEX_SQL};`);
   addCountryColumnIfMissing(db);
   addPausedColumnIfMissing(db);
+  const players = createPlayerState(db);
   const maintenance = createMaintenance(db);
   scoreStoredQuitGames(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
@@ -301,6 +303,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   };
   const chunksLimited = rateLimiter(rateLimitPerMin);
   const sentryLimited = rateLimiter(rateLimitPerMin);
+  const playerWritesLimited = rateLimiter(rateLimitPerMin);
 
   const clientIp = (req) => {
     if (trustProxy) {
@@ -328,14 +331,14 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   const sendMaintenancePage = (req, res) => send(res, 503, req.method === 'HEAD' ? undefined : MAINTENANCE_PAGE_HTML,
     { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', ...retryAfter });
 
-  function readBody(req) {
+  function readBody(req, maxBytes = MAX_BODY) {
     return new Promise((resolve, reject) => {
       let size = 0, over = false;
       const chunks = [];
       req.on('data', (c) => {
         size += c.length;
         if (over) return; // keep draining so the 413 can be delivered, but stop buffering
-        if (size > MAX_BODY) { over = true; chunks.length = 0; reject(Object.assign(new Error('too large'), { status: 413 })); return; }
+        if (size > maxBytes) { over = true; chunks.length = 0; reject(Object.assign(new Error('too large'), { status: 413 })); return; }
         chunks.push(c);
       });
       req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -437,6 +440,12 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       return json(res, 200, { sentryDsn: sentry?.dsn ?? null, release: sentry?.release ?? null });
     }
     if (path === '/api/sentry' && req.method === 'POST') return forwardSentryEnvelope(req, res);
+    const playerRoute = parsePlayerPath(path);
+    if (playerRoute !== null) {
+      if ('error' in playerRoute) return json(res, 400, playerRoute);
+      if (!mayAccessCallsign(req, playerRoute.callsign)) return json(res, 404, { error: 'not found' });
+      return players.handle(req, res, playerRoute, { json, send, readBody, writesLimited: playerWritesLimited, clientIp });
+    }
     return json(res, 404, { error: 'not found' });
   }
 

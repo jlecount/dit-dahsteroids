@@ -175,6 +175,20 @@ export function applyConfigPatch(config: Config, patch: Partial<Config>): Config
   return normalizeConfig(merged);
 }
 
+/** The fields of `after` whose values differ from `before`. Arrays are compared by value. */
+export function changedFields(before: Config, after: Config): Partial<Config> {
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(after) as (keyof Config)[]) {
+    const a = before[key];
+    const b = after[key];
+    const same = Array.isArray(a) && Array.isArray(b)
+      ? a.length === b.length && a.every((v, i) => v === b[i])
+      : a === b;
+    if (!same) changed[key] = b;
+  }
+  return changed as Partial<Config>;
+}
+
 /**
  * True when `next` differs from `current` in a field that changes the running game: mode, character
  * set, Koch length, CW and paddle speed, Playback, difficulty, Progressive, and the four arcade values.

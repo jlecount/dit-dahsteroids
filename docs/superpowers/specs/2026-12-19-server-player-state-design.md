@@ -75,17 +75,18 @@ This project treats every callsign the same way, registered or not.
   - on page load, when a callsign is stored in the browser;
   - before each game starts, so a change made on another computer applies to the next game.
 - Client writes it whenever settings change: Settings applied, theme changed, Koch level-up (`levelUpConfig`),
-  and setup completed.
+  board settings adopted on the title screen, and setup completed.
 - localStorage keeps the last known copy as a cache. Server data replaces it on every successful read.
 - Server validation is structural only (decided in review): the body is a JSON object under a size cap. The server
   cannot import `src/config.ts`, and `parseConfig` normalises rather than rejects. The client runs `parseConfig` on
   every record it reads, as it does today for localStorage, so an old or partial record still loads.
 - **Writes happen only on an explicit change** (the triggers above). The client never writes on load, on first
-  sync, or on a callsign change. A computer with default settings therefore never overwrites a real record.
+  sync, or on a callsign change alone. A computer with default settings therefore never overwrites a real record.
 - When no server record exists for a callsign, the client uses its local cache. The first explicit change creates
   the record.
 - When a player changes callsign in Settings, or enters one in setup, the client reads that callsign's record. If one
-  exists, it replaces the local settings. In setup, a found record ends setup with "Welcome back, KA7JAS" and skips
+  exists, it replaces the local settings. In Settings, fields the player changed in the same Apply are then applied
+  on top of the loaded record, and the result is written when any field changed (decided 2026-12-19). In setup, a found record ends setup with "Welcome back, KA7JAS" and skips
   the remaining steps.
 - Settings writes go through the same outbox as training uploads, so a level-up made offline is not lost. While a
   settings write is pending, the client ignores server reads of settings, so a read cannot revert an unsent change.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, changesGame, levelUpConfig, normalizeConfig, parseConfig, serializeConfig, type Config } from '../src/config';
+import { DEFAULT_CONFIG, applyConfigPatch, arcadeValuesOf, changedFields, changesGame, levelUpConfig, normalizeConfig, parseConfig, serializeConfig, type Config } from '../src/config';
 import { CURRENT_SCORING_VERSION, getScoringVersion } from '../shared/scoring/scoring.js';
 
 const EASY_VALUES = { asteroidSpeed: 35, spawnInterval: 5, maxAsteroids: 3, asteroidSize: 1.25 };
@@ -216,5 +216,21 @@ describe('config: customPool', () => {
   it('survives a save and load', () => {
     const c = normalizeConfig({ customPool: ['A', 'B'] });
     expect(parseConfig(serializeConfig(c)).customPool).toEqual(['A', 'B']);
+  });
+});
+
+describe('config: changedFields', () => {
+  it('reports no fields when nothing differs', () => {
+    expect(changedFields(DEFAULT_CONFIG, { ...DEFAULT_CONFIG })).toEqual({});
+  });
+
+  it('reports one changed field as one key with the new value', () => {
+    expect(changedFields(DEFAULT_CONFIG, { ...DEFAULT_CONFIG, wpm: 31 })).toEqual({ wpm: 31 });
+  });
+
+  it('compares arrays by value, so an unchanged pool is not reported', () => {
+    const same = { ...DEFAULT_CONFIG, pool: [...DEFAULT_CONFIG.pool] };
+    expect(changedFields(DEFAULT_CONFIG, same)).toEqual({});
+    expect(changedFields(DEFAULT_CONFIG, { ...DEFAULT_CONFIG, pool: ['K', 'M', 'R'] })).toEqual({ pool: ['K', 'M', 'R'] });
   });
 });
