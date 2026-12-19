@@ -64,11 +64,12 @@ function groupedCounts(db, column, inWindow) {
 
 /**
  * Per-callsign figures for the players panel over the buckets in `edges`, one entry per non-empty name that
- * played in the window, sorted by name ascending.
+ * played in the window, sorted by name ascending. `registered` is true when a users row has that name as its username.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {{ edges: { sql: string, params: number[] }, inWindow: number[], count: number, windowStart: number }} window
  */
 function playerRows(db, { edges, inWindow, count, windowStart }) {
+  const registeredNames = new Set(db.prepare("SELECT username FROM users").all().map((row) => row.username));
   const perBucketRows = db.prepare(`${edges.sql}
     SELECT g.name AS name, b.i AS bucket, COUNT(*) AS games, COALESCE(SUM(g.duration_seconds), 0) AS seconds
     FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e
@@ -111,6 +112,7 @@ function playerRows(db, { edges, inWindow, count, windowStart }) {
         secondsPlayed: Math.round(seconds),
         country: countryByName.get(name) ?? null,
         isNew: allTime.firstSeen >= windowStart,
+        registered: registeredNames.has(name),
         ips: (ipsByName.get(name) ?? []).map(({ value, games: count }) => ({ ip: value, games: count })),
         countries: (countriesByName.get(name) ?? []).map(({ value, games: count }) => ({ country: value, games: count })),
       };
@@ -261,6 +263,8 @@ export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
     ORDER BY uniqueIps DESC, country ASC`).all(...inWindow);
 
   const players = playerRows(db, { edges, inWindow, count: rangeSpec.count, windowStart });
+  const registeredCount = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
+  const callsignCount = db.prepare("SELECT COUNT(DISTINCT name) AS n FROM games WHERE name IS NOT NULL AND name <> ''").get().n;
   const unnamedGames = db.prepare(`SELECT COUNT(*) AS n FROM games
     WHERE played_at >= ? AND played_at < ? AND (name IS NULL OR name = '')`).get(...inWindow).n;
 
@@ -294,6 +298,8 @@ export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
       abandoned: series(rangeSpec.count, rowsByIndex, 'abandoned'),
     },
     uniqueIpsPerBucket: series(rangeSpec.count, rowsByIndex, 'uniqueIps'),
+    registeredCount,
+    callsignCount,
     players,
     unnamedGames,
     today: { started: todayRow.started, uniqueIps: todayRow.uniqueIps },

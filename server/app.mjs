@@ -13,7 +13,8 @@ import { isTimeZone } from './localBuckets.mjs';
 import { boardEntry, parseBoardQuery } from './leaderboard.mjs';
 import { envelopeDsn } from './sentry.mjs';
 import { cleanName, MAX_NAME_LENGTH } from './callsign.mjs';
-import { createPlayerState, mayAccessCallsign, parsePlayerPath } from './playerState.mjs';
+import { accessDecision, accessRefusal, createPlayerState, parsePlayerPath } from './playerState.mjs';
+import { createAuth } from './auth.mjs';
 
 export { cleanName, MAX_NAME_LENGTH };
 
@@ -144,6 +145,8 @@ const MIME = {
   '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.txt': 'text/plain; charset=utf-8',
 };
 
+// HTML pages need the origin in the referrer for Google Sign-In; every other response sends none.
+const HTML_REFERRER_POLICY = 'strict-origin-when-cross-origin';
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -236,9 +239,12 @@ function scoreStoredQuitGames(db) {
 
 /**
  * @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number,
- *   sentry: import('./sentry.mjs').SentryReporter | null, sentryIssuesUrl: string | null }} opts
+ *   sentry: import('./sentry.mjs').SentryReporter | null, sentryIssuesUrl: string | null,
+ *   auth: { googleClientId: string, verifyGoogleIdToken: (idToken: string) => Promise<{ sub: string }>,
+ *     sendPasswordResetMail: (to: string, link: string) => Promise<void>, siteUrl: string, authRateLimitPerMin?: number } }} opts
  */
-export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60, sentry, sentryIssuesUrl }) {
+export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60, sentry, sentryIssuesUrl, auth }) {
+  if (auth === undefined) throw new Error('createApp: auth is required');
   if (sentry === undefined) throw new Error('createApp: sentry must be a reporter or null');
   if (sentryIssuesUrl === undefined) throw new Error('createApp: sentryIssuesUrl must be a string or null');
   const db = new DatabaseSync(dbPath);
@@ -278,7 +284,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   const touchGame = db.prepare('UPDATE games SET last_chunk_at = ? WHERE game_id = ?');
   const setPaused = db.prepare('UPDATE games SET paused = ? WHERE game_id = ?');
   const setScoringVersion = db.prepare("UPDATE games SET scoring_version = ? WHERE game_id = ? AND state = 'playing'");
-  const gameRow = db.prepare('SELECT state, scoring_version FROM games WHERE game_id = ?');
+  const gameRow = db.prepare('SELECT name, state, scoring_version FROM games WHERE game_id = ?');
+  const firstChunkReceivedAt = db.prepare('SELECT MIN(received_at) AS at FROM game_chunks WHERE game_id = ?');
   const finalChunkSeq = db.prepare("SELECT seq FROM game_chunks WHERE game_id = ? AND json_extract(body, '$.final') IS NOT NULL ORDER BY seq LIMIT 1");
   const countChunksThrough = db.prepare('SELECT COUNT(*) AS stored FROM game_chunks WHERE game_id = ? AND seq <= ?');
   const chunksThrough = db.prepare('SELECT body FROM game_chunks WHERE game_id = ? AND seq <= ? ORDER BY seq');
@@ -321,7 +328,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   };
 
   function send(res, status, body, headers = {}) {
-    res.writeHead(status, { ...SECURITY, ...(status === 413 ? { Connection: 'close' } : {}), ...headers });
+    const isHtml = String(headers['Content-Type'] ?? '').startsWith('text/html');
+    res.writeHead(status, { ...SECURITY, ...(isHtml ? { 'Referrer-Policy': HTML_REFERRER_POLICY } : {}), ...(status === 413 ? { Connection: 'close' } : {}), ...headers });
     res.end(body);
   }
   const json = (res, status, obj) => send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -330,6 +338,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...retryAfter });
   const sendMaintenancePage = (req, res) => send(res, 503, req.method === 'HEAD' ? undefined : MAINTENANCE_PAGE_HTML,
     { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store', ...retryAfter });
+  const accounts = createAuth(db, auth, { json, send, readBody, clientIp, rateLimiter }, sentry);
 
   function readBody(req, maxBytes = MAX_BODY) {
     return new Promise((resolve, reject) => {
@@ -389,6 +398,32 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
     }
   }
 
+  /**
+   * The access decision for one game chunk. The game's first chunk decides: its callsign binds the whole game only
+   * when the registration existed by the time that chunk was received. A game with no stored chunk takes its name
+   * and receipt time from this chunk.
+   */
+  function chunkAccessDecision(req, body) {
+    const game = gameRow.get(body.gameId);
+    const callsign = game === undefined ? cleanName(body.name) : game.name;
+    const firstChunkAt = game === undefined ? Date.now() : firstChunkReceivedAt.get(body.gameId).at;
+    const createdAt = accounts.registeredAt(callsign);
+    return accessDecision({
+      registeredAt: createdAt !== null && createdAt <= firstChunkAt ? createdAt : null,
+      sessionUsername: accounts.sessionUser(req)?.username ?? null,
+      callsign,
+    });
+  }
+
+  /** The access decision for a player route's callsign, from its registration and the request's session. */
+  function playerAccessDecision(req, callsign) {
+    return accessDecision({
+      registeredAt: accounts.registeredAt(callsign),
+      sessionUsername: accounts.sessionUser(req)?.username ?? null,
+      callsign,
+    });
+  }
+
   /** Stores one validated game chunk and settles its game, in one transaction. */
   function ingestChunk(body, ip, country) {
     const now = Date.now();
@@ -427,6 +462,8 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       if (problem !== null) return json(res, 400, { error: problem });
       // Checked here, with no await between this check and the ingest, so no chunk is stored after maintenance is up.
       if (maintenance.isUp()) return sendMaintenanceApi(res);
+      const decision = chunkAccessDecision(req, body);
+      if (decision !== 'allow') return json(res, 403, { error: decision });
       ingestChunk(body, clientIp(req), countryOf(req));
       return json(res, 201, { ok: true });
     }
@@ -437,13 +474,16 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       return json(res, 200, rows.map((row) => boardEntry(row)));
     }
     if (path === '/api/client-config' && req.method === 'GET') {
-      return json(res, 200, { sentryDsn: sentry?.dsn ?? null, release: sentry?.release ?? null });
+      return json(res, 200, { sentryDsn: sentry?.dsn ?? null, release: sentry?.release ?? null, googleClientId: auth.googleClientId });
     }
     if (path === '/api/sentry' && req.method === 'POST') return forwardSentryEnvelope(req, res);
+    const authResponse = accounts.handle(req, res, url);
+    if (authResponse !== null) return authResponse;
     const playerRoute = parsePlayerPath(path);
     if (playerRoute !== null) {
       if ('error' in playerRoute) return json(res, 400, playerRoute);
-      if (!mayAccessCallsign(req, playerRoute.callsign)) return json(res, 404, { error: 'not found' });
+      const refusal = accessRefusal(req.method, playerRoute.resource, playerAccessDecision(req, playerRoute.callsign));
+      if (refusal !== null) return json(res, refusal.status, refusal.body);
       return players.handle(req, res, playerRoute, { json, send, readBody, writesLimited: playerWritesLimited, clientIp });
     }
     return json(res, 404, { error: 'not found' });

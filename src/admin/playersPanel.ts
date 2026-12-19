@@ -9,6 +9,7 @@ import {
   lastSeenText,
   durationText,
   playerDetailText,
+  playersHeadingText,
   qrzUrl,
   reconcileSelection,
   sortPlayers,
@@ -183,13 +184,27 @@ function sortByColumn(key: PlayerSortKey): void {
   redraw();
 }
 
+/** The R column header. It sorts nothing, so it has no click handler. */
+function registeredHeader(): HTMLElement {
+  const header = textElement('th', 'reg', 'R');
+  header.title = 'Registered callsign';
+  return header;
+}
+
 function renderTableHead(stats: AdminStats): void {
-  tableHead.replaceChildren(...playerColumns(stats).map((column) => {
+  const [swatchColumn, ...sortableColumns] = playerColumns(stats);
+  if (swatchColumn === undefined) throw new Error('player columns have no swatch column');
+  const sortableHeader = (column: PanelColumn): HTMLElement => {
     const header = textElement('th', column.textual ? 'text' : '', column.label);
     if (column.key === sortKey) header.setAttribute('aria-sort', sortDirection);
     header.addEventListener('click', () => sortByColumn(column.key));
     return header;
-  }));
+  };
+  tableHead.replaceChildren(
+    sortableHeader(swatchColumn),
+    registeredHeader(),
+    ...sortableColumns.map(sortableHeader),
+  );
 }
 
 /** A QRZ.com link opening in a new tab when the name is shaped like a callsign, otherwise the plain name. */
@@ -222,6 +237,13 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
   swatchCell.className = 'sel';
   swatchCell.append(document.createElement('span'));
 
+  const registeredCell = textElement('td', 'reg', '');
+  if (player.registered) {
+    const tag = textElement('span', 'reg-tag', 'R');
+    tag.title = 'Registered callsign';
+    registeredCell.append(tag);
+  }
+
   const callsignCell = textElement('td', 'text callsign', '');
   callsignCell.append(callsignElement(player.name));
   if (player.isNew) callsignCell.append(textElement('span', 'new-tag', 'NEW'));
@@ -234,6 +256,7 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
 
   row.append(
     swatchCell,
+    registeredCell,
     callsignCell,
     activeCell,
     textElement('td', '', String(player.games)),
@@ -266,7 +289,7 @@ export function renderPlayers(stats: AdminStats, now: number): void {
   renderedStats = { stats, now };
   selection = reconcileSelection(selection, stats.players);
 
-  requiredElement('players-count').textContent = `${stats.players.length} players`;
+  requiredElement('players-count').textContent = playersHeadingText(stats.players);
   requiredElement('players-note').textContent =
     `games per ${bucketUnitText(stats.bucket)}, ${stats.range} · click rows to add or remove lines (max ${MAX_SELECTED})`;
   unnamedNote.hidden = stats.unnamedGames === 0;

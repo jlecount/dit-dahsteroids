@@ -31,13 +31,13 @@ const gameIdOf = (body: string) => (JSON.parse(body) as { gameId: string }).game
 const seqOf = (body: string) => (JSON.parse(body) as { seq: number }).seq;
 
 /** A chunk with no levels; the queue never reads them. */
-const chunk = (gameId: string, seq: number, playedAt: number): GameChunk => ({
+const chunk = (gameId: string, seq: number, playedAt: number, name = 'K1ABC'): GameChunk => ({
   gameId,
   seq,
   playedAt,
   utcOffsetMinutes: 0,
   paused: false,
-  name: 'K1ABC',
+  name,
   levels: [],
 });
 
@@ -51,7 +51,7 @@ describe('chunk queue', () => {
     await store.add(chunk('game-a', 0, 1));
     const { post } = scriptedPost([{ status: 201 }]);
 
-    await new ChunkQueueSender(store, post).flush();
+    await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
     expect(await store.oldest(10)).toEqual([]);
   });
@@ -65,7 +65,7 @@ describe('chunk queue', () => {
       await store.add(chunk('game-b', 0, 2));
       const { post, bodies } = scriptedPost([failure]);
 
-      await new ChunkQueueSender(store, post).flush();
+      await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
       expect(bodies).toHaveLength(1);
       expect(await store.oldest(10)).toHaveLength(2);
@@ -80,7 +80,7 @@ describe('chunk queue', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { post } = scriptedPost(['network']);
 
-    await new ChunkQueueSender(store, post).flush();
+    await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]!.map(String).join(' ')).toContain('game-a');
@@ -96,7 +96,7 @@ describe('chunk queue', () => {
       { status: 201 }, { status: 201 }, { status: 201 }, { status: 201 }, { status: 201 },
       { status: 201 }, { status: 201 },
     ]);
-    const sender = new ChunkQueueSender(store, post);
+    const sender = new ChunkQueueSender(store, post, () => '', () => {});
 
     await sender.flush();
     await sender.flush();
@@ -126,7 +126,7 @@ describe('chunk queue', () => {
       { status: 201 },
     ]);
 
-    await new ChunkQueueSender(store, post).flush();
+    await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
     expect(bodies.map(gameIdOf)).toEqual(['game-rejected', 'game-accepted']);
     expect(await store.oldest(10)).toEqual([]);
@@ -146,7 +146,7 @@ describe('chunk queue', () => {
       posted.push(`${gameIdOf(body)}/${seqOf(body)}`);
       return { status: 201, text: async () => '' };
     };
-    const sender = new ChunkQueueSender(store, post);
+    const sender = new ChunkQueueSender(store, post, () => '', () => {});
 
     await Promise.all([sender.flush(), sender.flush()]);
 
@@ -160,7 +160,7 @@ describe('chunk queue', () => {
     await store.add(chunk('game-a', 1, 1));
     const { post, bodies } = scriptedPost([{ status: 201 }, { status: 201 }, { status: 201 }]);
 
-    await new ChunkQueueSender(store, post).flush();
+    await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
     expect(bodies.map(seqOf)).toEqual([0, 1, 2]);
   });
@@ -182,10 +182,59 @@ describe('chunk queue', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { post } = scriptedPost([{ status: 201 }, { status: 503 }]);
 
-    await new ChunkQueueSender(store, post).flush();
+    await new ChunkQueueSender(store, post, () => '', () => {}).flush();
 
     expect(warn).not.toHaveBeenCalled();
     expect((await store.oldest(10)).map((c) => c.seq)).toEqual([1]);
+  });
+
+  it('keeps a chunk refused with not_signed_in for the account callsign and calls onSignedOut', async () => {
+    const store = new MemoryChunkQueueStore();
+    const refused = chunk('game-a', 0, 1);
+    await store.add(refused);
+    await store.add(chunk('game-b', 0, 2));
+    const onSignedOut = vi.fn();
+    const { post, bodies } = scriptedPost([{ status: 403, body: '{"error":"not_signed_in"}' }]);
+
+    await new ChunkQueueSender(store, post, () => 'K1ABC', onSignedOut).flush();
+
+    expect(bodies).toHaveLength(1);
+    expect(await store.oldest(10)).toEqual([refused, chunk('game-b', 0, 2)]);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips kept chunks of the account callsign and sends the next callsign\'s chunk, even past a full batch of kept chunks', async () => {
+    const store = new MemoryChunkQueueStore();
+    for (let i = 0; i <= FLUSH_BATCH; i += 1) await store.add(chunk('game-a', i, 1));
+    const open = chunk('game-b', 0, 2, 'W2XYZ');
+    await store.add(open);
+    const onSignedOut = vi.fn();
+    const { post, bodies } = scriptedPost([{ status: 403, body: '{"error":"not_signed_in"}' }, { status: 201 }]);
+
+    await new ChunkQueueSender(store, post, () => 'K1ABC', onSignedOut).flush();
+
+    expect(bodies.map(gameIdOf)).toEqual(['game-a', 'game-b']);
+    expect((await store.oldest(20)).map((c) => c.gameId)).toEqual(Array(FLUSH_BATCH + 1).fill('game-a'));
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a chunk refused with registered_to_another_user', async () => {
+    const store = new MemoryChunkQueueStore();
+    await store.add(chunk('game-a', 0, 1));
+    await store.add(chunk('game-b', 0, 2));
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onSignedOut = vi.fn();
+    const { post, bodies } = scriptedPost([
+      { status: 403, body: '{"error":"registered_to_another_user"}' },
+      { status: 201 },
+    ]);
+
+    await new ChunkQueueSender(store, post, () => 'K1ABC', onSignedOut).flush();
+
+    expect(bodies.map(gameIdOf)).toEqual(['game-a', 'game-b']);
+    expect(await store.oldest(10)).toEqual([]);
+    expect(onSignedOut).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledTimes(1);
   });
 
   it('request body is the chunk plus sentAt', () => {

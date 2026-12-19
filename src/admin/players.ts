@@ -42,6 +42,12 @@ export const defaultSelection = (players: PlayerStats[]): PlayerSelection => {
   );
 };
 
+/** The Players heading count: the listed players and how many of them are registered. */
+export const playersHeadingText = (players: PlayerStats[]): string => {
+  const registered = players.filter((player) => player.registered).length;
+  return `${players.length} players · ${registered} registered`;
+};
+
 /** Keeps the previous selection entries whose players are still present, or the default selection when none remain. */
 export const reconcileSelection = (previous: PlayerSelection, players: PlayerStats[]): PlayerSelection => {
   const present = new Set(players.map((player) => player.name));

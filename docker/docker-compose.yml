@@ -18,6 +18,11 @@ services:
       SENTRY_DSN: "${SENTRY_DSN-}"
       SENTRY_ISSUES_URL: "${SENTRY_ISSUES_URL-}"
       SENTRY_RELAY_URL: http://relay:3000
+      # Empty values make the server refuse to start. RESEND_API_KEY may be "off" (logs reset links instead of mailing).
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID-}"
+      RESEND_API_KEY: "${RESEND_API_KEY-}"
+      RESEND_FROM: "${RESEND_FROM-}"
+      SITE_URL: "${SITE_URL-}"
     depends_on:
       - relay
     volumes:

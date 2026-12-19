@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.mjs';
+import { fakeAuth } from './fixtures/authOptions.mjs';
 import { parsePlayerPath } from '../server/playerState.mjs';
 import { GameChunker } from '../src/training/gameChunker.ts';
 import { chunkRequestBody } from '../src/training/chunkQueue.ts';
@@ -13,7 +14,7 @@ import { sampleGameRecord } from './fixtures/gameRecord.ts';
 const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-players-')), 'db.sqlite');
 
 const startServer = async (dbPath, rateLimitPerMin = 1000) => {
-  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, rateLimitPerMin, sentry: null, sentryIssuesUrl: null });
+  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, rateLimitPerMin, sentry: null, sentryIssuesUrl: null, auth: fakeAuth() });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };

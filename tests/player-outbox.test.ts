@@ -64,7 +64,7 @@ describe('player outbox', () => {
   it('keeps one settings item per callsign and sends the latest record', async () => {
     const store = new MemoryPlayerOutboxStore();
     const { api, sent } = scriptedApi([{ status: 204 }]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
 
     await outbox.queueSettings('K1ABC', record(20));
     await outbox.queueSettings('K1ABC', record(31));
@@ -76,7 +76,7 @@ describe('player outbox', () => {
   it('reports a pending settings write until the server accepts it', async () => {
     const store = new MemoryPlayerOutboxStore();
     const { api } = scriptedApi([{ status: 204 }]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
 
     await outbox.queueSettings('K1ABC', record(20));
     expect(await outbox.hasPendingSettings('K1ABC')).toBe(true);
@@ -90,7 +90,7 @@ describe('player outbox', () => {
     const first = upload('s1');
     const second = upload('s2');
     const { api, sent } = scriptedApi([{ status: 429 }]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     await outbox.queueSession(first.callsign, first.upload);
     await outbox.queueSession(second.callsign, second.upload);
 
@@ -107,7 +107,7 @@ describe('player outbox', () => {
     const first = upload('rejected');
     const second = upload('accepted');
     const { api, sent } = scriptedApi([{ status: 400, body: '{"error":"bad session"}' }, { status: 201 }]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     await outbox.queueSession(first.callsign, first.upload);
     await outbox.queueSession(second.callsign, second.upload);
 
@@ -124,7 +124,7 @@ describe('player outbox', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const only = upload('s1');
     const { api } = scriptedApi(['network']);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     await outbox.queueSession(only.callsign, only.upload);
 
     await outbox.flush();
@@ -139,7 +139,7 @@ describe('player outbox', () => {
       ...Array.from({ length: PLAYER_FLUSH_BATCH }, () => ({ status: 201 })),
       { status: 503 },
     ]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     for (let i = 0; i <= PLAYER_FLUSH_BATCH; i++) {
       const next = upload(`s${i}`);
       await outbox.queueSession(next.callsign, next.upload);
@@ -166,7 +166,7 @@ describe('player outbox', () => {
       },
       postTrainingSession: async () => ({ status: 201, text: async () => '' }),
     };
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     await outbox.queueSettings('K1ABC', record(20));
 
     const flushing = outbox.flush();
@@ -183,7 +183,7 @@ describe('player outbox', () => {
   it('queues one item per part of a long session, each under its own key', async () => {
     const store = new MemoryPlayerOutboxStore();
     const { api } = scriptedApi([]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     const attempts = Array.from({ length: 2500 }, () => ({
       sessionId: 'long', at: 1, mode: 'receive', wpm: 20,
       time: 5, asteroidId: 1, expected: 'K', typed: 'K', correct: true, latency: 1, early: false, heard: 1, hinted: false,
@@ -198,7 +198,7 @@ describe('player outbox', () => {
   it('discards only the callsign’s sessions and keeps its settings and other callsigns', async () => {
     const store = new MemoryPlayerOutboxStore();
     const { api } = scriptedApi([]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
     const mine = upload('s1', 'K1ABC');
     const theirs = upload('s2', 'W1AW');
     await outbox.queueSession(mine.callsign, mine.upload);
@@ -225,7 +225,7 @@ describe('player outbox', () => {
       },
       postTrainingSession: async (): Promise<SendResult> => ({ status: 204, text: async () => '' }),
     };
-    const outbox = new PlayerOutbox(store, api, () => 1000);
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, () => 1000);
 
     await outbox.queueSettings('K1ABC', record(20));
     const firstFlush = outbox.flush();
@@ -251,7 +251,7 @@ describe('player outbox', () => {
       },
       postTrainingSession: async (): Promise<SendResult> => ({ status: 204, text: async () => '' }),
     };
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
 
     await outbox.queueSettings('K1ABC', record(20));
     const flush = outbox.flush();
@@ -264,10 +264,63 @@ describe('player outbox', () => {
     expect(await store.has(sessionKey('s1', 0))).toBe(false);
   });
 
+  it('keeps a session refused with not_signed_in for the account callsign and calls onSignedOut', async () => {
+    const store = new MemoryPlayerOutboxStore();
+    const first = upload('s1');
+    const second = upload('s2');
+    const onSignedOut = vi.fn();
+    const { api, sent } = scriptedApi([{ status: 403, body: '{"error":"not_signed_in"}' }]);
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', onSignedOut, counterClock());
+    await outbox.queueSession(first.callsign, first.upload);
+    await outbox.queueSession(second.callsign, second.upload);
+
+    await outbox.flush();
+
+    expect(sent).toHaveLength(1);
+    expect(await store.has(sessionKey('s1', 0))).toBe(true);
+    expect(await store.has(sessionKey('s2', 0))).toBe(true);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips kept items of the account callsign and sends another callsign\'s item, even past a full batch of kept items', async () => {
+    const store = new MemoryPlayerOutboxStore();
+    const onSignedOut = vi.fn();
+    const { api, sent } = scriptedApi([{ status: 403, body: '{"error":"not_signed_in"}' }, { status: 201 }]);
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', onSignedOut, counterClock());
+    for (let i = 0; i <= PLAYER_FLUSH_BATCH; i += 1) await outbox.queueSession('K1ABC', upload(`kept-${i}`).upload);
+    await outbox.queueSession('W2XYZ', upload('open', 'W2XYZ').upload);
+
+    await outbox.flush();
+
+    expect(sent.map((s) => [s.callsign, (s.payload as TrainingSessionUpload).meta.id])).toEqual([['K1ABC', 'kept-0'], ['W2XYZ', 'open']]);
+    expect(await store.has(sessionKey('open', 0))).toBe(false);
+    expect(await store.has(sessionKey('kept-1', 0))).toBe(true);
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a session refused with registered_to_another_user', async () => {
+    const store = new MemoryPlayerOutboxStore();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first = upload('rejected');
+    const second = upload('accepted');
+    const onSignedOut = vi.fn();
+    const { api, sent } = scriptedApi([{ status: 403, body: '{"error":"registered_to_another_user"}' }, { status: 201 }]);
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', onSignedOut, counterClock());
+    await outbox.queueSession(first.callsign, first.upload);
+    await outbox.queueSession(second.callsign, second.upload);
+
+    await outbox.flush();
+
+    expect(sent.map((s) => (s.payload as TrainingSessionUpload).meta.id)).toEqual(['rejected', 'accepted']);
+    expect(await store.oldest(10)).toEqual([]);
+    expect(onSignedOut).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledTimes(1);
+  });
+
   it('does not run another pass after a pass that kept an item', async () => {
     const store = new MemoryPlayerOutboxStore();
     const { api, sent } = scriptedApi([{ status: 503 }]);
-    const outbox = new PlayerOutbox(store, api, counterClock());
+    const outbox = new PlayerOutbox(store, api, () => 'K1ABC', () => {}, counterClock());
 
     await outbox.queueSettings('K1ABC', record(20));
     await outbox.flush();

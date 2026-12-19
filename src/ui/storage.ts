@@ -14,6 +14,11 @@ export const saveConfig = (c: Config): void => safe(() => localStorage.setItem(C
 export const loadThemeId = (): string | null => safe(() => localStorage.getItem(THEME_KEY), null);
 export const saveThemeId = (id: string): void => safe(() => localStorage.setItem(THEME_KEY, id), undefined);
 
+const ACCOUNT_CALLSIGN_KEY = 'dit-dahsteroids.accountCallsign.v1';
+/** The callsign of the last successful sign-in or registration. Kept across sign-out. */
+export const loadAccountCallsign = (): string => safe(() => cleanName(localStorage.getItem(ACCOUNT_CALLSIGN_KEY) ?? ''), '');
+export const saveAccountCallsign = (name: string): void => safe(() => localStorage.setItem(ACCOUNT_CALLSIGN_KEY, name), undefined);
+
 const NAME_KEY = 'dit-dahsteroids.callsign.v1';
 export const loadCallsign = (): string => safe(() => cleanName(localStorage.getItem(NAME_KEY) ?? ''), '');
 export const saveCallsign = (n: string): void => safe(() => (n ? localStorage.setItem(NAME_KEY, n) : localStorage.removeItem(NAME_KEY)), undefined);

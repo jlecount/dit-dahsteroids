@@ -15,6 +15,10 @@ services:
       # The port is reachable directly here, so client IP headers must not be trusted.
       TRUST_PROXY: "0"
       SENTRY_DSN: "off"
+      # Reset links are printed to the container log instead of mailed.
+      RESEND_API_KEY: "off"
+      SITE_URL: http://localhost:8080
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID-}"
     # Drops the base file's dependency on relay, which is parked below.
     depends_on: !reset []
 

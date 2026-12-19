@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultSelection, durationText, lastSeenText, PLAYER_COLOR_VARS, playerDetailText, qrzUrl,
+  defaultSelection, durationText, lastSeenText, PLAYER_COLOR_VARS, playerDetailText, playersHeadingText, qrzUrl,
   reconcileSelection, sortPlayers, toggleSelection,
 } from '../src/admin/players';
 import type { PlayerStats } from '../src/admin/statsTypes';
@@ -18,6 +18,7 @@ const player = (name: string, overrides: Partial<PlayerStats> = {}): PlayerStats
   isNew: false,
   ips: [],
   countries: [],
+  registered: false,
   ...overrides,
 });
 
@@ -157,5 +158,11 @@ describe('player detail text', () => {
   it('says none when the range has no IPs or countries', () => {
     const detail = playerDetailText(player('ALPHA'), '1d', 'UTC');
     expect(detail.split('\n').slice(3)).toEqual(['IPs · 1d: none', 'Countries · 1d: none']);
+  });
+});
+
+describe('playersHeadingText', () => {
+  it('counts the listed players and how many of them are registered', () => {
+    expect(playersHeadingText([player('W1AW', { registered: true }), player('K1ABC')])).toBe('2 players · 1 registered');
   });
 });

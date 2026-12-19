@@ -1,4 +1,5 @@
 import type { GameChunk } from '../../shared/chunks/gameChunks';
+import { writeRefusalAction } from './writeRefusal';
 
 /**
  * Keeps game chunks until the server acknowledges them: the store holds queued chunks, and the sender posts them
@@ -128,18 +129,29 @@ export const FLUSH_INTERVAL_MS = 60_000;
 
 /**
  * Posts queued chunks oldest first. A 201, or a 4xx other than 429, removes the chunk; a 4xx other than 429 is
- * logged first. A 429, a 5xx or a network failure keeps the chunk and ends the flush; a network failure is logged.
+ * logged first. A 403 `not_signed_in` for the signed-in callsign keeps the chunk, skips that callsign's later chunks
+ * for the rest of the flush and calls `onSignedOut` once. A 429, a 5xx or a network failure keeps the chunk and ends the flush; a network failure is logged.
  * Store errors propagate.
  */
 export class ChunkQueueSender {
   private readonly store: ChunkQueueStore;
   private readonly post: PostChunk;
+  private readonly accountCallsign: () => string;
+  private readonly onSignedOut: () => void;
   private readonly now: () => number;
   private inFlight: Promise<void> | null = null;
 
-  constructor(store: ChunkQueueStore, post: PostChunk, now: () => number = () => Date.now()) {
+  constructor(
+    store: ChunkQueueStore,
+    post: PostChunk,
+    accountCallsign: () => string,
+    onSignedOut: () => void,
+    now: () => number = () => Date.now(),
+  ) {
     this.store = store;
     this.post = post;
+    this.accountCallsign = accountCallsign;
+    this.onSignedOut = onSignedOut;
     this.now = now;
   }
 
@@ -151,25 +163,47 @@ export class ChunkQueueSender {
     return this.inFlight;
   }
 
+  /**
+   * Sends up to `FLUSH_BATCH` chunks per round. A chunk kept for `not_signed_in` is skipped, with every later chunk
+   * of the same callsign so that callsign's writes stay in order; chunks of other callsigns are still sent. Rounds
+   * repeat, asking the store for the skipped chunks as well, until a round keeps nothing new.
+   */
   private async sendOldest(): Promise<void> {
-    for (const queued of await this.store.oldest(FLUSH_BATCH)) {
-      let response: { status: number; text(): Promise<string> };
-      try {
-        response = await this.post(chunkRequestBody(queued, this.now()));
-      } catch (err) {
-        console.warn('chunk queue: send failed, chunk kept for the next flush', queued.gameId, queued.seq, err);
-        return;
+    const keptCallsigns = new Set<string>();
+    let skippedCount = 0;
+    for (;;) {
+      const keptBefore = keptCallsigns.size;
+      const candidates = await this.store.oldest(FLUSH_BATCH + skippedCount);
+      skippedCount = 0;
+      for (const queued of candidates) {
+        if (keptCallsigns.has(queued.name)) {
+          skippedCount += 1;
+          continue;
+        }
+        let response: { status: number; text(): Promise<string> };
+        try {
+          response = await this.post(chunkRequestBody(queued, this.now()));
+        } catch (err) {
+          console.warn('chunk queue: send failed, chunk kept for the next flush', queued.gameId, queued.seq, err);
+          return;
+        }
+        if (response.status === 201) {
+          await this.store.remove(queued.gameId, queued.seq);
+        } else if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          const bodyText = await response.text();
+          if (writeRefusalAction(response.status, bodyText, queued.name, this.accountCallsign()) === 'keep-signed-out') {
+            if (keptCallsigns.size === 0) this.onSignedOut();
+            keptCallsigns.add(queued.name);
+            skippedCount += 1;
+            continue;
+          }
+          console.error(`chunk queue: dropped chunk ${queued.gameId} seq ${queued.seq}: ${response.status} ${bodyText}`);
+          await this.store.remove(queued.gameId, queued.seq);
+        } else {
+          return;
+        }
       }
-      if (response.status === 201) {
-        await this.store.remove(queued.gameId, queued.seq);
-      } else if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        console.error(
-          `chunk queue: dropped chunk ${queued.gameId} seq ${queued.seq}: ${response.status} ${await response.text()}`,
-        );
-        await this.store.remove(queued.gameId, queued.seq);
-      } else {
-        return;
-      }
+      if (keptCallsigns.size === keptBefore || skippedCount === 0) return;
     }
   }
 }

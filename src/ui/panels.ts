@@ -8,6 +8,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring
 import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
+import { nudgeText, registeredElsewhereText, unexpectedFailureText } from './accountText';
 
 /** How long the welcome-back line shows before setup finishes. */
 const WELCOME_BACK_MS = 1500;
@@ -16,9 +17,16 @@ const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'aster
 
 /**
  * Arcade-style title screen: the scores block (see leaderboardPanel.ts), a blinking prompt, and links.
- * Any key (handled in main) starts. `syncNote` is the offline line; empty hides it.
+ * Any key (handled in main) starts. `syncNote` is the offline line; empty hides it. `signIn` is null when signed in.
  */
-export function splashPanel(scoresBlock: HTMLElement, onHowToPlay: () => void, onSettings: () => void, onProgress: () => void, syncNote: string): HTMLElement {
+export function splashPanel(
+  scoresBlock: HTMLElement,
+  onHowToPlay: () => void,
+  onSettings: () => void,
+  onProgress: () => void,
+  syncNote: string,
+  signIn: { onSignIn: () => void } | null,
+): HTMLElement {
   const el = document.createElement('div');
   el.className = 'splash';
   el.innerHTML = `
@@ -29,18 +37,34 @@ export function splashPanel(scoresBlock: HTMLElement, onHowToPlay: () => void, o
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
     <p class="help task">type the character you hear, or key the character you see</p>
-    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button><button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button>${signIn ? '<button id="signin" type="button" class="link">Sign in</button>' : ''}<button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('.scores-slot')!.replaceWith(scoresBlock);
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
+  el.querySelector('#signin')?.addEventListener('click', () => signIn?.onSignIn());
   return el;
+}
+
+/** The account state the Settings panel shows, and the check it runs before applying a different callsign. */
+export interface SettingsAccount {
+  /** The callsign of the signed-in session, or null when signed out. */
+  signedInAs: string | null;
+  /** Resolves true when the callsign has an account that the browser's session does not own. */
+  isRegisteredElsewhere: (callsign: string) => Promise<boolean>;
+  /** Ends the session. Rejects when the request cannot be made. */
+  onSignOut: () => Promise<void>;
+  /** Resolves the email of a signed-in password account, or null when the account has none to change (Google, or signed out). */
+  passwordAccountEmail: () => Promise<string | null>;
+  /** Opens the change-email screen. */
+  onChangeEmail: () => void;
 }
 
 export function settingsPanel(
   config: Config,
   themeId: string,
   callsign: string,
+  account: SettingsAccount,
   onApply: (c: Config, themeId: string, callsign: string) => void,
   onClose: () => void,
   onClearHistory: () => Promise<void>,
@@ -77,7 +101,7 @@ export function settingsPanel(
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
-      <label for="callsign">Callsign</label><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table">
+      <label for="callsign">Callsign</label><div><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table" ${account.signedInAs !== null ? 'readonly' : ''}>${account.signedInAs !== null ? `<p class="account-small">Signed in as ${esc(account.signedInAs)} · <button id="sign-out" type="button" class="link">Sign out</button><span id="change-email-slot" hidden> · <button id="change-email" type="button" class="link">Change email</button></span></p>` : ''}</div>
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
       <label for="clear-history">Training history</label><div><button id="clear-history" type="button">Clear history</button></div>
     </div>
@@ -114,8 +138,8 @@ export function settingsPanel(
   }
   q('apply').addEventListener('click', () => {
     if (characters.pool.length < 1) { q('err').textContent = 'The character pool needs at least one supported character.'; return; }
-    const callsign = cleanName(q<HTMLInputElement>('callsign').value);
-    if (!callsign) { q('err').textContent = 'A callsign is required: letters, digits, / or -.'; return; }
+    const typed = cleanName(q<HTMLInputElement>('callsign').value);
+    if (!typed) { q('err').textContent = 'A callsign is required: letters, digits, / or -.'; return; }
     const n = (id: string) => Number(q<HTMLInputElement>(id).value);
     const next = normalizeConfig({
       mode: q<HTMLSelectElement>('mode').value, playback: q<HTMLSelectElement>('playback').value, pool: characters.pool, customPool: characters.customPool,
@@ -127,8 +151,30 @@ export function settingsPanel(
       difficulty, progressive: q<HTMLSelectElement>('progressive').value === 'on',
       hints: q<HTMLSelectElement>('hints').value === 'on',
     });
-    onApply(next, q<HTMLSelectElement>('theme').value, callsign);
+    const themeId = q<HTMLSelectElement>('theme').value;
+    if (account.signedInAs !== null || typed === callsign) { onApply(next, themeId, typed); return; }
+    q('err').textContent = '';
+    account.isRegisteredElsewhere(typed).then(
+      (registered) => { if (registered) q('err').textContent = registeredElsewhereText; else onApply(next, themeId, typed); },
+      (err: unknown) => { console.error('settings: callsign check failed', err); q('err').textContent = unexpectedFailureText; },
+    );
   });
+  if (account.signedInAs !== null) {
+    q('sign-out').addEventListener('click', () => {
+      q('err').textContent = '';
+      account.onSignOut().catch((err: unknown) => {
+        console.error('settings: sign out failed', err);
+        q('err').textContent = unexpectedFailureText;
+      });
+    });
+  }
+  if (account.signedInAs !== null) {
+    account.passwordAccountEmail().then(
+      (email) => { if (email !== null) q('change-email-slot').hidden = false; },
+      (err: unknown) => console.error('settings: account email read failed', err),
+    );
+    q('change-email').addEventListener('click', account.onChangeEmail);
+  }
   q('cancel').addEventListener('click', onClose);
   q('clear-history').addEventListener('click', () => {
     if (!confirm('Delete all saved training history?')) return;
@@ -142,7 +188,20 @@ export function settingsPanel(
   return el;
 }
 
-export function gameOverPanel(score: number, rank: number, log: TrainingLog, onAgain: () => void, onSettings: () => void, onProgress: () => void, onTitle: () => void): HTMLElement {
+/**
+ * The game-over card. `nudge` is the claim line for an unregistered callsign, or null. `notice` is the sync line; empty hides it.
+ */
+export function gameOverPanel(
+  score: number,
+  rank: number,
+  log: TrainingLog,
+  onAgain: () => void,
+  onSettings: () => void,
+  onProgress: () => void,
+  onTitle: () => void,
+  nudge: { callsign: string; onClaim: () => void } | null,
+  notice: string,
+): HTMLElement {
   const s = log.summary();
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const el = document.createElement('div');
@@ -155,12 +214,17 @@ export function gameOverPanel(score: number, rank: number, log: TrainingLog, onA
       <tr><td>Correct</td><td>${s.correct} (${pct(s.accuracy)})</td></tr>
       <tr><td>Median latency</td><td>${s.medianLatency === null ? '—' : s.medianLatency.toFixed(2) + ' s after the tone ended'}</td></tr>
     </table>
+    ${nudge ? `<p class="account-nudge" style="color:var(--accent)">${esc(nudgeText(nudge.callsign))}  <a href="#" class="nudge-claim">CLAIM IT ›</a></p>` : ''}
+    <p class="sync-note" ${notice ? '' : 'hidden'}>${esc(notice)}</p>
     <div class="row"><button id="again" type="button">Play again</button><button id="cfg" type="button">Settings</button><button id="prog" type="button">Progress</button><button id="title" type="button">Title</button></div>`;
   el.querySelector('#title')!.addEventListener('click', onTitle);
   el.querySelector('#again')!.addEventListener('click', onAgain);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
-  (el.querySelector('#again') as HTMLButtonElement).focus();
+  el.querySelector('.nudge-claim')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    nudge?.onClaim();
+  });
   return el;
 }
 
@@ -195,6 +259,8 @@ interface Step {
   canAdvance?: () => boolean;
   /** Extra markup placed after the controls. Receives this step so its rows can report legend changes. */
   body?: (s: Step) => HTMLElement;
+  /** A whole page that replaces the step's usual layout. Receives the function that moves to the next step. */
+  page?: (next: () => void) => HTMLElement;
 }
 
 export interface OnboardingHooks {
@@ -205,6 +271,12 @@ export interface OnboardingHooks {
   onCallsign: (name: string) => void;
   /** Next was pressed on the callsign step. Resolves true when the callsign has stored settings, now applied: the panel then welcomes the player back and finishes setup. */
   onCallsignEntered: (callsign: string) => Promise<boolean>;
+  /** Resolves true when the callsign has an account the browser's session does not own. Next then stays on the callsign step. */
+  isRegisteredElsewhere: (callsign: string) => Promise<boolean>;
+  /** Resolves true when the register step follows the callsign step. Setup then continues there, even on the welcome-back path. */
+  needsRegistrationStep: (callsign: string) => Promise<boolean>;
+  /** The registration page for the callsign. `onDone` runs when the player registers or skips. */
+  registration: (callsign: string, onDone: () => void) => HTMLElement;
   /** The step on screen changed (the demo stops auto-answering on the input steps). */
   onStep: (id: string) => void;
   /** What the demo is currently showing ('' = no caption). */
@@ -274,6 +346,12 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       controls: () => [{ id: 'callsign', label: 'Callsign or name', type: 'text', value: () => callsign, apply: (v) => { callsign = cleanName(v); h.onCallsign(callsign); } }],
       canAdvance: () => callsign !== '',
       note: 'Used on the high score table.',
+    },
+    {
+      id: 'register', title: 'Claim your callsign', blurb: '',
+      controls: () => [],
+      // On the welcome-back path, finishing the register step finishes setup; the wizard's settings were not uploaded.
+      page: (next) => h.registration(callsign, finishSetupAfterRegistration ? h.onDone : next),
     },
     {
       id: 'input', title: 'Do you want to use a paddle or key?',
@@ -383,16 +461,30 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     if (p) p.textContent = (e as CustomEvent<string>).detail === 'mouse' ? '✔ Heard your Lakey (mouse buttons): left = dit, right = dah' : '✔ Heard your paddle on the keyboard keys (Vail / Ctrl / [ ])';
   });
   let at = 0;
+  /** Set on the welcome-back path: the register step then finishes setup instead of leading into the wizard. */
+  let finishSetupAfterRegistration = false;
   const visible = () => steps.filter((s) => s.id !== 'paddle' || paddle());
+  /** Moves to the next step, or finishes setup on the last one. */
+  const advance = (): void => {
+    if (at === visible().length - 1) h.onDone();
+    else { at++; render(); }
+  };
   const render = (): void => {
     const list = visible();
     at = Math.min(at, list.length - 1);
     const s = list[at]!;
+    if (s.page) {
+      h.onStep(s.id);
+      h.onLegend('');
+      el.replaceChildren(s.page(advance));
+      return;
+    }
     el.innerHTML = `
       <div class="ob-head"><span class="ob-n">SETUP ${at + 1}/${list.length}</span><h2>${esc(s.title)}</h2>${at === 0 ? '' : '<button id="ob-skip" type="button" class="link">Skip setup</button>'}</div>
       <p>${esc(s.blurb)}</p>
       ${s.points ? `<ul class="ob-points">${s.points().map(([term, text]) => `<li><b>${esc(term)}</b>: ${esc(text)}</li>`).join('')}</ul>` : ''}
       <div class="grid" id="ob-grid"></div>
+      <p class="ob-message" role="alert"></p>
       ${s.id === 'input' && paddle() ? '<p class="ob-detect" id="ob-detect">Press your paddle…</p>' : ''}
       ${s.note ? `<p class="ob-note">${esc(s.note)}</p>` : ''}
       <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button" ${s.canAdvance?.() === false ? 'disabled' : ''}>${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
@@ -403,9 +495,8 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     syncNext();
     el.querySelector('#ob-back')!.addEventListener('click', () => { at--; render(); });
     el.querySelector('#ob-next')!.addEventListener('click', () => {
-      if (at === list.length - 1) h.onDone();
-      else if (s.id === 'callsign') void enterCallsign();
-      else { at++; render(); }
+      if (s.id === 'callsign') void enterCallsign();
+      else advance();
     });
     // Page 1 has no Skip: the callsign is required before anything else.
     el.querySelector('#ob-skip')?.addEventListener('click', h.onDone);
@@ -418,26 +509,46 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
   /** Asks the hook whether the callsign has stored settings; if so welcomes the player back, else goes to the next step. */
   const enterCallsign = async (): Promise<void> => {
     const next = el.querySelector<HTMLButtonElement>('#ob-next')!;
+    const message = el.querySelector<HTMLElement>('.ob-message')!;
     next.disabled = true;
+    message.textContent = '';
+    try {
+      if (await h.isRegisteredElsewhere(callsign)) {
+        message.textContent = registeredElsewhereText;
+        next.disabled = false;
+        return;
+      }
+    } catch (err) {
+      console.error('setup: could not check the callsign registration', err);
+    }
     let welcomeBack = false;
     try {
       welcomeBack = await h.onCallsignEntered(callsign);
     } catch (err) {
       console.error('setup: could not look up the callsign', err);
     }
-    if (welcomeBack) {
+    // An unknown registration status keeps the step, so the player can register or skip.
+    let registrationNeeded = true;
+    try {
+      registrationNeeded = await h.needsRegistrationStep(callsign);
+    } catch (err) {
+      console.error('setup: could not read the callsign registration', err);
+    }
+    if (welcomeBack && !registrationNeeded) {
       el.innerHTML = `<h2>Welcome back, ${esc(callsign)}</h2>`;
       setTimeout(h.onDone, WELCOME_BACK_MS);
     } else {
-      at++;
-      render();
+      finishSetupAfterRegistration = welcomeBack;
+      advance();
     }
   };
   // Enter advances, except on a button, which Enter already activates.
+  // Enter inside a form belongs to that form (the registration page), so it does not advance.
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.repeat || e.target instanceof HTMLButtonElement) return;
+    if (e.target instanceof Element && e.target.closest('form')) return;
     e.preventDefault();
-    el.querySelector<HTMLButtonElement>('#ob-next')!.click();
+    el.querySelector<HTMLButtonElement>('#ob-next')?.click();
   });
   render();
   return el;

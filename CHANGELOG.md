@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.0
+
+- Accounts are optional. A callsign can be registered with a password or with Google. Registered players sign in and out; sign-in state persists across visits until sign-out or a password reset.
+- Setup, Settings, the title screen and game over offer registration and sign-in. On the welcome-back path in setup, an unregistered callsign is offered registration.
+- Registered callsigns: scores and settings can be written only by the signed-in owner (403 `not_signed_in` without a session, 403 `registered_to_another_user` for another player's session). Their settings and progress are readable only by the owner. Unregistered callsigns work as in 1.6.0.
+- Signed-out play: scores and settings that the server refuses stay queued in the browser and are sent after sign-in. The game shows a signed-out notice.
+- Forgotten passwords are reset by email. The reset link is `?reset=` on the game's address. Password users can change their email.
+- Account screens show every refusal and request failure. Registration keeps its confirmation until the player continues.
+- Google sign-in verifies the ID token against Google's signing keys. Key fetch failures answer 503 and are reported to Sentry.
+- Mail failures are reported to Sentry.
+- `/admin` has a tile for the number of registered callsigns. The players table has an `R` column that marks registered players.
+- New endpoints under `/api/auth/`: `GET me`, `POST register`, `POST sign-in`, `POST google`, `POST sign-out`, `POST password-reset-requests`, `POST password-resets`, and `PUT email`. Auth POST and PUT bodies must be `Content-Type: application/json` (415 otherwise).
+- Sessions are kept in the `dd_session` cookie: `HttpOnly; Secure; SameSite=Lax`, 400 days. Sessions do not expire by time; they end by sign-out or password reset.
+- The server refuses to start unless these environment variables are set: `GOOGLE_CLIENT_ID`, `RESEND_API_KEY`, `RESEND_FROM`, `SITE_URL`. `RESEND_API_KEY=off` is the only opt-out from mail: reset links are then written to stdout. `SITE_URL` is the game's origin, used to build reset links. There is no Google client secret.
+- Deploys: `deploy/portainer/redeploy.sh` requires the four variables in the stack environment before it redeploys.
+
 ## 1.6.0
 
 - Settings, theme and Koch progress are stored on the server under the callsign, so they follow the callsign to any computer. Settings changed on one computer apply on another when the page loads or a new game starts.

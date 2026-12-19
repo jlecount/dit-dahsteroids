@@ -8,6 +8,23 @@
 - A Portainer stack created from this Git repository ("Repository" build method). The script refuses stacks that aren't git-backed, because `app` uses `build: context: ..` and the image exists only locally.
 - A Portainer API access token: **My account → Access tokens → Add access token**.
 
+## One-time account setup
+
+Status: done 2026-12-19. Kept as a record of what the stack's account settings depend on.
+
+This setup is manual because it lives in third-party consoles (Google Cloud and Resend) and in Cloudflare's DNS, none of which this repo can reach through an API. Re-do a step only when its credential or domain changes.
+
+1. **Google OAuth client** (Google Cloud Console → APIs & Services → Credentials → OAuth client ID, type Web application):
+   - Authorized JavaScript origins, with no trailing slash and the port included when there is one. Google matches them exactly. Register `https://dit-dahsteroids.dit-dah.net`, `http://localhost`, `http://localhost:8080` (the Docker local override) and `http://localhost:5057` (the local browser check). Google's guidance for local testing is to add both `http://localhost` and `http://localhost:<port_number>`; without the plain `http://localhost` origin the Google button fails with "The given origin is not allowed for the given client ID". `http://localhost:5173` (the Vite dev server) is also registered in the console but is not needed: that server has no `/api`, so account pages do not work on it.
+   - Authorized redirect URIs: none. The game uses Google Identity Services to return an ID token to the page, so no redirect URI is registered.
+   - Copy the client id into the stack's `GOOGLE_CLIENT_ID`. No client secret is needed; the server does not exchange codes.
+2. **Resend sending domain** `mail.dit-dah.net`:
+   - Add the domain in Resend and create the DNS records it lists (SPF, DKIM) in the Cloudflare DNS zone for `dit-dah.net`. Wait until Resend shows the domain as verified.
+   - Add a DMARC record on `dit-dah.net` in Cloudflare so receivers have a policy for mail from the domain.
+   - Set the stack's `RESEND_FROM` to a sender address on `mail.dit-dah.net`.
+3. **Resend API key**: create a key with sending access only, restricted to the `mail.dit-dah.net` domain. Copy it into the stack's `RESEND_API_KEY`. A full-access key is not needed; the server only sends mail.
+4. **`SITE_URL`**: set the stack's `SITE_URL` to `https://dit-dahsteroids.dit-dah.net`. Password reset links are built from it.
+
 ## Configuration
 
 The script reads everything from environment variables. Nothing is stored in the repo.
@@ -24,7 +41,7 @@ The script reads everything from environment variables. Nothing is stored in the
 | `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | yes | Cloudflare Access service token that may reach `/admin*` |
 | `SKIP_MAINTENANCE` | no | `1` skips the idle wait, the maintenance page, and its dismissal. Required on the first run, against a server that predates the maintenance page |
 
-The stack must have `SENTRY_DSN` and `SENTRY_ISSUES_URL` in its Portainer environment. The script exits before any change if either is missing.
+The stack must have `SENTRY_DSN`, `SENTRY_ISSUES_URL`, `GOOGLE_CLIENT_ID`, `RESEND_API_KEY`, `RESEND_FROM` and `SITE_URL` in its Portainer environment. The script exits before any change if one is missing. The values come from the account setup above.
 
 A convenient setup is a git-ignored `.envrc` in the repo root, loaded by [direnv](https://direnv.net/):
 

@@ -38,7 +38,7 @@ function stalledOutbox() {
     putSettings: () => new Promise<never>(() => {}),
     postTrainingSession: () => new Promise<never>(() => {}),
   };
-  return new PlayerOutbox(new MemoryPlayerOutboxStore(), api, () => 1);
+  return new PlayerOutbox(new MemoryPlayerOutboxStore(), api, () => '', () => {}, () => 1);
 }
 
 /** An outbox whose sends are accepted at once, so nothing stays queued. */
@@ -47,7 +47,7 @@ function acceptingOutbox() {
     putSettings: async () => ({ status: 204, text: async () => '' }),
     postTrainingSession: async () => ({ status: 201, text: async () => '' }),
   };
-  return new PlayerOutbox(new MemoryPlayerOutboxStore(), api, () => 1);
+  return new PlayerOutbox(new MemoryPlayerOutboxStore(), api, () => '', () => {}, () => 1);
 }
 
 const readsAs = (read: SettingsRead) => ({

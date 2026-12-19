@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { ABANDONED_AFTER_MS, MAX_BODY, cleanName, createApp, gameStatus } from '../server/app.mjs';
+import { fakeAuth } from './fixtures/authOptions.mjs';
 import { getScoringVersion, scoreGameRecord, streakMultiplier } from '../shared/scoring/scoring.js';
 import { MAX_NAME_LENGTH, cleanName as clientClean } from '../src/training/highscores.ts';
 import { GameChunker } from '../src/training/gameChunker.ts';
@@ -18,7 +19,7 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'dist/index.html'), '<h1>hi</h1>');
   writeFileSync(join(dir, 'dist/assets/a.js'), 'x');
   writeFileSync(join(dir, 'secret.txt'), 'nope');
-  server = createApp({ dbPath: join(dir, 'db.sqlite'), distDir: join(dir, 'dist'), trustProxy: true, rateLimitPerMin: 5, sentry: null, sentryIssuesUrl: null });
+  server = createApp({ dbPath: join(dir, 'db.sqlite'), distDir: join(dir, 'dist'), trustProxy: true, rateLimitPerMin: 5, sentry: null, sentryIssuesUrl: null, auth: fakeAuth() });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -35,6 +36,10 @@ describe('server', () => {
     expect((await fetch(`${base}/nope`)).status).toBe(404);
     const raw = await fetch(`${base}/..%2Fsecret.txt`);
     expect(raw.status).not.toBe(200);
+  });
+  it('sends strict-origin-when-cross-origin on html and no-referrer on API responses', async () => {
+    expect((await fetch(base)).headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect((await fetch(`${base}/api/auth/me`)).headers.get('referrer-policy')).toBe('no-referrer');
   });
   it('rate limits per client address', async () => {
     const codes = [];
@@ -62,7 +67,7 @@ const tempDbPath = () => join(mkdtempSync(join(tmpdir(), 'dd-hints-')), 'db.sqli
 const ALL_BOARD_QUERIES = ['receive', 'send'].flatMap((mode) => ['easy', 'medium', 'hard', 'custom'].flatMap((difficulty) =>
   ['0', '1'].map((progressive) => `mode=${mode}&difficulty=${difficulty}&progressive=${progressive}`)));
 const startServer = async (dbPath) => {
-  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, sentry: null, sentryIssuesUrl: null });
+  const server = createApp({ dbPath, distDir: join(dbPath, '..', 'dist'), trustProxy: true, sentry: null, sentryIssuesUrl: null, auth: fakeAuth() });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { server, base: `http://127.0.0.1:${server.address().port}` };
 };

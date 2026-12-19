@@ -2,6 +2,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
+import { readAuthConfig } from './authConfig.mjs';
+import { createGoogleIdTokenVerifier, fetchGoogleSigningKeys } from './googleIdToken.mjs';
+import { createPasswordResetMailer } from './resendMail.mjs';
 import { createSentryReporter, readSentryConfig, RELAY_POST_TIMEOUT_MS } from './sentry.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,7 +23,24 @@ const sentry = sentryConfig === null ? null : createSentryReporter({
   relayTimeoutMs: RELAY_POST_TIMEOUT_MS,
 });
 
+const authConfig = readAuthConfig(process.env);
+// RESEND_API_KEY=off logs reset links to stdout instead of mailing them (local development).
+const sendPasswordResetMail = authConfig.resendApiKey === 'off'
+  ? async (to, link) => console.log(`password reset link for ${to}: ${link}`)
+  : createPasswordResetMailer({ apiKey: authConfig.resendApiKey, from: authConfig.resendFrom, post: fetch });
+const auth = {
+  googleClientId: authConfig.googleClientId,
+  verifyGoogleIdToken: createGoogleIdTokenVerifier({
+    clientId: authConfig.googleClientId,
+    fetchKeys: fetchGoogleSigningKeys,
+    now: Date.now,
+  }),
+  sendPasswordResetMail,
+  siteUrl: authConfig.siteUrl,
+};
+
 const server = createApp({
+  auth,
   dbPath,
   distDir: resolve(process.env.DIST_DIR ?? `${root}/dist`),
   trustProxy: process.env.TRUST_PROXY === '1',

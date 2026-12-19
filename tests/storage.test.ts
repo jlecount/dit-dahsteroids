@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isOnboarded, retireOldScaleScores } from '../src/ui/storage';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isOnboarded, loadAccountCallsign, retireOldScaleScores, saveAccountCallsign } from '../src/ui/storage';
 
 const OLD_SCORES = 'dit-dahsteroids.highscores.v1';
 const ONBOARDED = 'dit-dahsteroids.onboarded.v1';
@@ -60,5 +60,22 @@ describe('isOnboarded', () => {
 
   it('is false when the stored callsign cleans to nothing', () => {
     expect(isOnboarded(mapStore({ [ONBOARDED]: '1', [CALLSIGN]: '!!' }))).toBe(false);
+  });
+});
+
+describe('account callsign storage', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('loads an empty string when nothing is saved', () => {
+    vi.stubGlobal('localStorage', mapStore());
+    expect(loadAccountCallsign()).toBe('');
+  });
+
+  it('round-trips the saved callsign under its own key', () => {
+    const store = mapStore();
+    vi.stubGlobal('localStorage', store);
+    saveAccountCallsign('K1ABC');
+    expect(store.entries.get('dit-dahsteroids.accountCallsign.v1')).toBe('K1ABC');
+    expect(loadAccountCallsign()).toBe('K1ABC');
   });
 });

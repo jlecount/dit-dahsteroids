@@ -487,13 +487,13 @@ describe('stats', () => {
       expect(stats.unnamedGames).toBe(2);
       expect(stats.players[0]).toEqual({
         name: 'ALPHA', perBucket: [0, 0, 0, 1, 0, 0, 2], activeBuckets: 2, games: 3, gamesAll: 4,
-        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false, ips: [], countries: [
+        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false, registered: false, ips: [], countries: [
           { country: 'US', games: 2 }, { country: 'DE', games: 1 },
         ],
       });
       expect(stats.players[1]).toEqual({
         name: 'BRAVO', perBucket: [0, 0, 0, 0, 0, 0, 1], activeBuckets: 1, games: 1, gamesAll: 1,
-        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true, ips: [], countries: [],
+        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true, registered: false, ips: [], countries: [],
       });
       expect((await getStats(base, '30d')).players.map((p) => p.name)).toEqual(['ALPHA', 'BRAVO', 'CHARLIE']);
     });
@@ -522,6 +522,35 @@ describe('stats', () => {
       seedGame(dbPath, { name: 'BEFORE', state: 'finished', playedAt: windowStart });
       const { players } = await getStats(base, '1d');
       expect(players.map((p) => [p.name, p.isNew])).toEqual([['BEFORE', false], ['EDGE', true]]);
+    });
+  });
+
+  it('counts registered callsigns and all named callsigns, and marks registered players', async () => {
+    await withServer({}, async ({ base, dbPath }) => {
+      const now = Date.now();
+      const registration = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ callsign: 'K1ABC', password: 'correct horse', email: 'op@example.com' }),
+      });
+      expect(registration.status).toBe(201);
+      seedGame(dbPath, { name: 'K1ABC', state: 'finished', playedAt: now });
+      seedGame(dbPath, { name: 'W1AW', state: 'finished', playedAt: now });
+      seedGame(dbPath, { name: 'N0OLD', state: 'finished', playedAt: now - 400 * DAY });
+      seedGame(dbPath, { name: null, state: 'finished', playedAt: now });
+
+      const stats = await getStats(base, '7d');
+      expect(stats.registeredCount).toBe(1);
+      expect(stats.callsignCount).toBe(3);
+      expect(stats.players.map((p) => [p.name, p.registered])).toEqual([['K1ABC', true], ['W1AW', false]]);
+    });
+  });
+
+  it('counts no registrations or callsigns on an empty database', async () => {
+    await withServer({}, async ({ base }) => {
+      const stats = await getStats(base, '7d');
+      expect(stats.registeredCount).toBe(0);
+      expect(stats.callsignCount).toBe(0);
     });
   });
 

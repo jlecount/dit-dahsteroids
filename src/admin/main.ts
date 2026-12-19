@@ -202,6 +202,8 @@ function renderKpis(stats: AdminStatsResponse): void {
   requiredElement('kpi-players-label').textContent = `Players · ${range}`;
   requiredElement('kpi-players').textContent = String(players.length);
   requiredElement('kpi-players-new').textContent = `${players.filter((player) => player.isNew).length} new`;
+  requiredElement('kpi-registered').textContent = String(stats.registeredCount);
+  requiredElement('kpi-registered-sub').textContent = `of ${stats.callsignCount} callsigns · all time`;
 }
 
 function renderCountries(countries: AdminStatsResponse['countries']): void {

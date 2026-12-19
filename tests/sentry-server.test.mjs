@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.mjs';
+import { fakeAuth } from './fixtures/authOptions.mjs';
 import { createSentryReporter, envelopeDsn, parseSentryDsn, readSentryConfig } from '../server/sentry.mjs';
 import { chunksFor, postChunkAt, stopServer, tempDbPath, withServer } from './fixtures/serverHarness.mjs';
 import { sampleGameRecord } from './fixtures/gameRecord.ts';
@@ -130,13 +131,19 @@ describe('server: Sentry routes', () => {
   it('GET /api/client-config returns the DSN and release', async () => {
     const { post } = recordingPost();
     await withServer({ sentry: reporterWith(post) }, async ({ base }) => {
-      expect(await (await fetch(`${base}/api/client-config`)).json()).toEqual({ sentryDsn: DSN, release: RELEASE });
+      expect(await (await fetch(`${base}/api/client-config`)).json()).toEqual({ sentryDsn: DSN, release: RELEASE, googleClientId: 'test-client-id.apps.googleusercontent.com' });
+    });
+  });
+
+  it('GET /api/client-config returns the Google client ID from the auth options', async () => {
+    await withServer({ sentry: null, auth: fakeAuth({ googleClientId: 'other-id.apps.googleusercontent.com' }) }, async ({ base }) => {
+      expect((await (await fetch(`${base}/api/client-config`)).json()).googleClientId).toBe('other-id.apps.googleusercontent.com');
     });
   });
 
   it('GET /api/client-config returns nulls when Sentry is off', async () => {
     await withServer({ sentry: null }, async ({ base }) => {
-      expect(await (await fetch(`${base}/api/client-config`)).json()).toEqual({ sentryDsn: null, release: null });
+      expect(await (await fetch(`${base}/api/client-config`)).json()).toEqual({ sentryDsn: null, release: null, googleClientId: 'test-client-id.apps.googleusercontent.com' });
     });
   });
 
@@ -203,7 +210,7 @@ describe('server: Sentry routes', () => {
     const { calls, post } = recordingPost();
     const emptyDist = mkdtempSync(join(tmpdir(), 'dd-sentry-dist-'));
     const server = createApp({
-      dbPath: tempDbPath(), distDir: emptyDist, trustProxy: true, sentry: reporterWith(post), sentryIssuesUrl: null,
+      dbPath: tempDbPath(), distDir: emptyDist, trustProxy: true, sentry: reporterWith(post), sentryIssuesUrl: null, auth: fakeAuth(),
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     try {
@@ -227,12 +234,12 @@ describe('server: Sentry routes', () => {
 
 describe('createApp Sentry options', () => {
   it('throws when sentry is not given', () => {
-    expect(() => createApp({ dbPath: tempDbPath(), distDir: '/nonexistent', sentryIssuesUrl: null }))
+    expect(() => createApp({ dbPath: tempDbPath(), distDir: '/nonexistent', sentryIssuesUrl: null, auth: fakeAuth() }))
       .toThrow('createApp: sentry must be a reporter or null');
   });
 
   it('throws when sentryIssuesUrl is not given', () => {
-    expect(() => createApp({ dbPath: tempDbPath(), distDir: '/nonexistent', sentry: null }))
+    expect(() => createApp({ dbPath: tempDbPath(), distDir: '/nonexistent', sentry: null, auth: fakeAuth() }))
       .toThrow('createApp: sentryIssuesUrl must be a string or null');
   });
 });

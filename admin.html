@@ -332,6 +332,9 @@
     .players td.callsign a { color: inherit; text-decoration: underline dotted var(--edge); text-underline-offset: 3px; }
     .players td.callsign a:hover { color: var(--mode); text-decoration-style: solid; }
     .players td.days { color: var(--gold); font-weight: bold; }
+    .players th.reg { cursor: default; }
+    .reg-tag { font-size: 10px; font-weight: bold; color: var(--mode); border: 1px solid var(--mode); padding: 0 3px; }
+    #kpi-registered { color: var(--mode); }
     .players td.dim { color: var(--dim); }
     .days-bar { display: inline-block; height: 6px; background: var(--gold); opacity: .55; margin-right: 8px; vertical-align: 1px; }
     .new-tag { font-size: 10px; color: #000; background: var(--gold); padding: 0 4px; margin-left: 6px; letter-spacing: .1em; font-weight: bold; vertical-align: 1px; }
@@ -408,6 +411,11 @@
         <span class="kpi-label" id="kpi-players-label">Players</span>
         <strong class="kpi-value" id="kpi-players">…</strong>
         <span class="kpi-sub"><span id="kpi-players-new"></span> · first seen in range</span>
+      </div>
+      <div class="panel kpi">
+        <span class="kpi-label">Registered</span>
+        <strong class="kpi-value" id="kpi-registered">…</strong>
+        <span class="kpi-sub" id="kpi-registered-sub"></span>
       </div>
     </section>
 

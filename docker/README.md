@@ -13,9 +13,10 @@ Everything needed to build and run the game with its shared leaderboard. Run eve
 
 ## Start locally
 
-No tunnel, no account, no `.env` needed.
+No tunnel and no `.env` needed. The server refuses to start without `GOOGLE_CLIENT_ID`, so export it in the shell first (the value is the public OAuth client id).
 
 ```sh
+export GOOGLE_CLIENT_ID=<client id>
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.local.yml up --build
 ```
 
@@ -51,6 +52,10 @@ Set these in `docker/.env`. Compose reads that file automatically.
 | `TRUST_PROXY` | No | `1` | `1` means the server takes the client address from `CF-Connecting-IP` or `X-Forwarded-For` for its rate limit. Correct behind the tunnel. Use `0` if you publish the port yourself; the local override already does. |
 | `SENTRY_DSN` | Yes | none | Sentry DSN, or `off` to disable error reporting. The server refuses to start when it is empty. The local override sets `off`. |
 | `SENTRY_ISSUES_URL` | Yes, unless `SENTRY_DSN` is `off` | none | `https` link to the Sentry issues page, used by `/admin`. |
+| `GOOGLE_CLIENT_ID` | Yes | none | Google OAuth client id for the sign-in button. No client secret is used. The local override reads it from the host environment, so the Google button needs it exported there. |
+| `RESEND_API_KEY` | Yes | none | Resend API key with sending access to the mail domain, or `off`. With `off`, password reset links are printed to the container log instead of mailed. The local override sets `off`. |
+| `RESEND_FROM` | Yes | none | Sender address on the Resend mail domain. May be empty when `RESEND_API_KEY` is `off`. |
+| `SITE_URL` | Yes | none | Origin of the game, such as `https://dit-dahsteroids.dit-dah.net`. Reset links are built from it. The local override sets `http://localhost:8080`. |
 
 The server also reads `PORT` (8080) and `DB_PATH` (`/data/scores.db`). The image sets both, so you shouldn't need to change them.
 

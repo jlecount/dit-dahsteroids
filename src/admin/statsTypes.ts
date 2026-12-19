@@ -20,6 +20,8 @@ export interface PlayerStats {
   secondsPlayed: number;
   country: string | null;
   isNew: boolean;
+  /** True when a registered account has this callsign as its username. */
+  registered: boolean;
   /** IPs used in the range with the games from each, most games first. */
   ips: { ip: string; games: number }[];
   /** Countries seen in the range with the games from each, most games first. */
@@ -65,6 +67,10 @@ export interface AdminStats {
     wpm: { from: number; count: number }[];
     wpmBucketWidth: number;
   };
+  /** Accounts in the users table, all time. */
+  registeredCount: number;
+  /** Distinct non-empty callsigns on games, all time. */
+  callsignCount: number;
   players: PlayerStats[];
   unnamedGames: number;
 }

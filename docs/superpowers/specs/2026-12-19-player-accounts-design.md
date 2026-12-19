@@ -1,6 +1,6 @@
 # Player accounts: registered callsigns, password and Google sign-in
 
-Status: design approved in conversation 2026-12-19, pending doc review. Second of two projects; builds on
+Status: approved 2026-12-19. Second of two projects; builds on
 [server-side player state](2026-12-19-server-player-state-design.md), which ships first. Plan this project assuming
 its endpoints and tables exist.
 
@@ -39,11 +39,13 @@ its data stay open to anyone who uses the same name.
 
 - Server: plain Node `http` and `node:sqlite`, no runtime dependencies. Hashing, Google token checks and mail
   sending use `node:crypto` and `fetch`.
-- Email goes through Resend's HTTP API. New stack env: `RESEND_API_KEY`, a sender address on the site's domain, and
-  `GOOGLE_CLIENT_ID`. `deploy/portainer/redeploy.sh` already refuses to deploy when listed stack env is missing; add
+- Email goes through Resend's HTTP API. New stack env: `RESEND_API_KEY` (sending-only key restricted to the sending domain),
+  `RESEND_FROM` (sender, e.g. `Dit-Dahsteroids <noreply@mail.dit-dah.net>`) and `GOOGLE_CLIENT_ID`. No Google client
+  secret: the server only verifies ID tokens. `deploy/portainer/redeploy.sh` already refuses to deploy when listed stack env is missing; add
   these to its list.
 - One-time setup that cannot be scripted from this repo: create the Google OAuth client ID in Google Cloud Console,
-  create the Resend account and add its DNS records in Cloudflare. Document these in `deploy/portainer/README.md`.
+  create the Resend account, add the sending subdomain `mail.dit-dah.net` and its DNS records in Cloudflare, plus a
+  DMARC record for `dit-dah.net`. (Done 2026-12-19.) Document these in `deploy/portainer/README.md`.
 - Same-origin client and server; sessions use a cookie.
 
 ## Approaches considered
@@ -179,6 +181,18 @@ registered-name check as setup applies when not signed in.
 - Shown at every game over until the callsign is registered; no dismiss.
 - A link, not a button. "Play again" keeps keyboard focus.
 - CLAIM IT opens the registration screen and returns to the game-over card.
+
+### Admin page
+
+- **Registered tile:** a KPI tile after "Players · <range>" showing the number of registered callsigns, with
+  "of N callsigns · all time" below. The count is all-time and ignores the range picker: it reports who is registered
+  now, not when they registered.
+- **Players table:** a narrow `R` column between the selection swatch and Callsign. A registered player's row shows
+  an outlined "R" badge; an unregistered row leaves the cell empty. The column is not sortable.
+- **Players heading:** "N players · M registered", where M counts registered players among those in the range.
+- `/admin/api/stats` adds the registered count, the all-time callsign count, and a `registered` flag per player,
+  joined from `users` by callsign.
+- The live sessions roster does not show registration.
 
 ### Release
 

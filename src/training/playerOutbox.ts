@@ -1,8 +1,10 @@
 import { splitSession, type PlayerApi, type PlayerSettingsRecord, type SendResult, type TrainingSessionPart, type TrainingSessionUpload } from './playerApi';
+import { writeRefusalAction } from './writeRefusal';
 
 /**
  * Holds player-state writes (settings and training sessions) until the server accepts them. The store keeps the
  * queued items; the outbox sends them oldest first and removes each one the server has accepted or rejected for good.
+ * A 403 `not_signed_in` for the signed-in callsign keeps the item, skips that callsign's later items and calls `onSignedOut`.
  */
 
 export type OutboxItem =
@@ -146,6 +148,8 @@ export const PLAYER_FLUSH_BATCH = 20;
 export class PlayerOutbox {
   private readonly store: PlayerOutboxStore;
   private readonly api: Pick<PlayerApi, 'putSettings' | 'postTrainingSession'>;
+  private readonly accountCallsign: () => string;
+  private readonly onSignedOut: () => void;
   private readonly now: () => number;
   private inFlight: Promise<void> | null = null;
   private lastQueuedAt = 0;
@@ -154,10 +158,14 @@ export class PlayerOutbox {
   constructor(
     store: PlayerOutboxStore,
     api: Pick<PlayerApi, 'putSettings' | 'postTrainingSession'>,
+    accountCallsign: () => string,
+    onSignedOut: () => void,
     now: () => number = () => Date.now(),
   ) {
     this.store = store;
     this.api = api;
+    this.accountCallsign = accountCallsign;
+    this.onSignedOut = onSignedOut;
     this.now = now;
   }
 
@@ -217,30 +225,51 @@ export class PlayerOutbox {
     }
   }
 
-  /** One pass. `handled` counts items the server accepted or rejected for good; `keptItem` is set when the pass ended on a kept item. */
+  /**
+   * One pass. `handled` counts items the server accepted or rejected for good; `keptItem` is set when the pass ended on
+   * a 429, a 5xx or a network failure. An item kept for `not_signed_in` is skipped, with every later item of the same
+   * callsign so that callsign's writes stay in order; items of other callsigns are still sent. Rounds repeat, asking
+   * the store for the skipped items as well, until a round keeps nothing new.
+   */
   private async sendOldest(): Promise<{ handled: number; keptItem: boolean }> {
     let handled = 0;
-    for (const item of await this.store.oldest(PLAYER_FLUSH_BATCH)) {
-      let response: SendResult;
-      try {
-        response = await this.send(item);
-      } catch (err) {
-        console.warn('player outbox: send failed, item kept for the next flush', item.key, err);
-        return { handled, keptItem: true };
+    const keptCallsigns = new Set<string>();
+    let skippedCount = 0;
+    for (;;) {
+      const keptBefore = keptCallsigns.size;
+      const candidates = await this.store.oldest(PLAYER_FLUSH_BATCH + skippedCount);
+      skippedCount = 0;
+      for (const item of candidates) {
+        if (keptCallsigns.has(item.callsign)) {
+          skippedCount += 1;
+          continue;
+        }
+        let response: SendResult;
+        try {
+          response = await this.send(item);
+        } catch (err) {
+          console.warn('player outbox: send failed, item kept for the next flush', item.key, err);
+          return { handled, keptItem: true };
+        }
+        if (response.status >= 200 && response.status < 300) {
+          await this.store.remove(item.key, item.queuedAt);
+        } else if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+          const bodyText = await response.text();
+          if (writeRefusalAction(response.status, bodyText, item.callsign, this.accountCallsign()) === 'keep-signed-out') {
+            if (keptCallsigns.size === 0) this.onSignedOut();
+            keptCallsigns.add(item.callsign);
+            skippedCount += 1;
+            continue;
+          }
+          console.error(`player outbox: dropped ${item.key}: ${response.status} ${bodyText}`);
+          await this.store.remove(item.key, item.queuedAt);
+        } else {
+          return { handled, keptItem: true };
+        }
+        handled += 1;
       }
-      if (response.status >= 200 && response.status < 300) {
-        await this.store.remove(item.key, item.queuedAt);
-      } else if (response.status >= 400 && response.status < 500 && response.status !== 429) {
-        console.error(
-          `player outbox: dropped ${item.key}: ${response.status} ${await response.text()}`,
-        );
-        await this.store.remove(item.key, item.queuedAt);
-      } else {
-        return { handled, keptItem: true };
-      }
-      handled += 1;
+      if (keptCallsigns.size === keptBefore || skippedCount === 0) return { handled, keptItem: false };
     }
-    return { handled, keptItem: false };
   }
 
   private send(item: OutboxItem): Promise<SendResult> {

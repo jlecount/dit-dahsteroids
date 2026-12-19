@@ -34,12 +34,35 @@ export function parsePlayerPath(pathname) {
 }
 
 /**
- * Decides whether the request may read or change this callsign's state.
- * The accounts project adds the session-cookie check here.
- * @returns {boolean}
+ * Decides whether a request may read or change a callsign's state. A callsign is registered when its account's
+ * created_at is given; registration binds the callsign to that account's owner.
+ * @param {{ registeredAt: number | null, sessionUsername: string | null, callsign: string }} input
+ * @returns {'allow' | 'not_signed_in' | 'registered_to_another_user'}
  */
-export function mayAccessCallsign(req, callsign) {
-  return true;
+export function accessDecision({ registeredAt, sessionUsername, callsign }) {
+  if (registeredAt === null) return 'allow';
+  if (sessionUsername === callsign) return 'allow';
+  if (sessionUsername === null) return 'not_signed_in';
+  return 'registered_to_another_user';
+}
+
+/**
+ * The refusal for one player route, or null when the route may proceed. GET of settings, progress and training
+ * sessions answers 404 so the callsign's registration is not revealed; writes to settings and training sessions
+ * answer 403 with the decision. Personal bests are public.
+ * @param {string} method
+ * @param {string} resource
+ * @param {'allow' | 'not_signed_in' | 'registered_to_another_user'} decision
+ * @returns {{ status: number, body: object } | null}
+ */
+export function accessRefusal(method, resource, decision) {
+  if (decision === 'allow' || resource === 'personal-bests') return null;
+  if (method === 'GET') return { status: 404, body: { error: 'not found' } };
+  const writesProtected = resource === 'settings' || resource === 'training-sessions';
+  if (writesProtected && (method === 'PUT' || method === 'POST' || method === 'DELETE')) {
+    return { status: 403, body: { error: decision } };
+  }
+  return null;
 }
 
 /**

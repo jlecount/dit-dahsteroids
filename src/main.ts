@@ -13,7 +13,11 @@ import { applyThemeVars, themeById } from './render/theme';
 import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
-import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel } from './ui/panels';
+import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel, type SettingsAccount } from './ui/panels';
+import { changeEmailPanel, newPasswordPanel, passwordResetRequestPanel, registrationPanel, signInPanel } from './ui/accountPanels';
+import { continueLabel, signedOutNotice, skipLine, unexpectedFailureText } from './ui/accountText';
+import { AccountApi, type WhoAmIResult } from './training/accountApi';
+import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge } from './training/accountSession';
 import { howToPlayPanel } from './ui/howToPlay';
 import { courseLabel, formatMultiplier } from './ui/hud';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
@@ -28,7 +32,7 @@ import { localScoresBlock, serverBoardBlock } from './ui/leaderboardPanel';
 import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
-import { isOnboarded, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { isOnboarded, loadAccountCallsign, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveAccountCallsign, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
 import { startErrorReportingInBrowser } from './telemetry/errorReporting';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -64,7 +68,20 @@ let log = new TrainingLog();
 /** Local training history: read only to upload it once and to clear it. Progress reads come from the server. */
 const history = new IdbHistoryStore();
 const playerApi = new PlayerApi();
-const playerOutbox = new PlayerOutbox(new IdbPlayerOutboxStore(), playerApi);
+const accountApi = new AccountApi();
+/** The Google client ID from /api/client-config, read at startup. Account pages wait for it before they render. */
+const googleClientIdLoaded: Promise<string> = loadGoogleClientId();
+googleClientIdLoaded.catch((err: unknown) => console.error('account: client config read failed', err));
+/** The account callsign and the signed-out notice flag. The notice is added to the title and game-over screens. */
+const accountState = new AccountSessionState({ load: loadAccountCallsign, save: saveAccountCallsign });
+/** The last registration read: whether `callsign` has an account. Null until a read succeeds. */
+let registrationKnown: { callsign: string; registered: boolean } | null = null;
+/** Ends the browser's signed-in state when the server refuses a queued write as signed out. The account callsign, scores and queued writes stay. */
+const onSignedOut = (): void => {
+  accountState.sessionEnded();
+  updateSyncNote();
+};
+const playerOutbox = new PlayerOutbox(new IdbPlayerOutboxStore(), playerApi, loadAccountCallsign, onSignedOut);
 const settingsSync = new PlayerSettingsSync(playerApi, playerOutbox);
 const migrationMarker = localStorageMigrationMarker();
 /** Offline line on the title screen; empty when the last settings read reached the server. */
@@ -98,7 +115,7 @@ let chunker: GameChunker | null = null;
 /** Timer that queues a tick chunk every CHUNK_INTERVAL_MS while a chunker is running. */
 let chunkTimer: ReturnType<typeof setInterval> | null = null;
 const chunkQueue = new IdbChunkQueueStore();
-const chunkSender = new ChunkQueueSender(chunkQueue, postChunk);
+const chunkSender = new ChunkQueueSender(chunkQueue, postChunk, loadAccountCallsign, onSignedOut);
 let thrustAt = -10;
 let thrustDir: 1 | -1 = 1;
 let last = performance.now();
@@ -168,14 +185,186 @@ async function readSettings(callsign: string): Promise<SettingsRefresh> {
   }
 }
 
+/** The sync line shown on the title and game-over screens: the signed-out notice, then the offline line. */
+function syncLine(): string {
+  return [accountState.signedOutNoticeShown() ? signedOutNotice : '', syncNote].filter((line) => line !== '').join(' ');
+}
+
+/** Refreshes the sync line on the screen showing it, if any. */
+function updateSyncNote(): void {
+  const noteEl = overlay.querySelector<HTMLElement>('.sync-note');
+  if (noteEl) { noteEl.textContent = syncLine(); noteEl.hidden = syncLine() === ''; }
+}
+
+/** Reads whether a callsign has an account, for the game-over nudge. An offline read leaves the last known answer. */
+function refreshRegistration(callsign: string): void {
+  if (callsign === '') return;
+  accountApi.isRegistered(callsign).then(
+    (registered) => { if (registered !== 'offline') registrationKnown = { callsign, registered }; },
+    (err: unknown) => console.error('account: registration read failed', err),
+  );
+}
+
+/** True when the callsign has an account that the browser's session does not own. An offline read does not block. */
+async function isRegisteredElsewhere(callsign: string): Promise<boolean> {
+  if (callsign === accountState.signedInCallsign()) return false;
+  return (await accountApi.isRegistered(callsign)) === true;
+}
+
+/** Reads the Google client ID from /api/client-config. A missing or unusable ID is an error. */
+async function loadGoogleClientId(): Promise<string> {
+  const response = await fetch('./api/client-config');
+  if (!response.ok) throw new Error(`client-config: HTTP ${response.status}`);
+  const body = (await response.json()) as { googleClientId?: unknown };
+  if (typeof body.googleClientId !== 'string' || body.googleClientId === '') throw new Error('client-config: googleClientId is missing');
+  return body.googleClientId;
+}
+
+/**
+ * Builds an account page once the Google client ID is known. The container is returned at once, so the caller can place
+ * it in the document before the page's Google button renders. A failed config read shows the failure with a Continue
+ * button that runs `back`.
+ */
+function accountPageWhenReady(build: (googleClientId: string) => HTMLElement, back: () => void): HTMLElement {
+  const container = document.createElement('div');
+  container.className = 'account-page';
+  googleClientIdLoaded.then(
+    (googleClientId) => container.replaceChildren(build(googleClientId)),
+    (err: unknown) => {
+      console.error('account: Google client ID is unavailable', err);
+      const failure = document.createElement('div');
+      failure.className = 'card account-panel';
+      const message = document.createElement('p');
+      message.className = 'account-message error';
+      message.setAttribute('role', 'status');
+      message.textContent = unexpectedFailureText;
+      const continueButton = document.createElement('button');
+      continueButton.type = 'button';
+      continueButton.textContent = continueLabel;
+      continueButton.addEventListener('click', back);
+      failure.append(message, continueButton);
+      container.replaceChildren(failure);
+    },
+  );
+  return container;
+}
+
+/** Whether setup shows the registration step after the callsign: reads the callsign's registration status. */
+async function needsRegistrationStep(callsign: string): Promise<boolean> {
+  return registrationStepRequired(callsign, accountState.signedInCallsign(), await accountApi.isRegistered(callsign));
+}
+
+/** Reads the browser's session. A failed read is logged and treated as offline. */
+async function readSession(): Promise<WhoAmIResult> {
+  try {
+    return await accountApi.whoAmI();
+  } catch (err) {
+    console.error('account: session read failed', err);
+    return { kind: 'offline' };
+  }
+}
+
+/**
+ * Reads the session on load, then syncs the callsign it leaves in place. A signed-in session with another callsign
+ * replaces the local one. A session that ended since the last visit clears the account callsign and shows the notice.
+ */
+async function startSession(): Promise<void> {
+  const who = await readSession();
+  if (who.kind === 'signed-in') accountState.signedIn(who.callsign);
+  if (who.kind === 'signed-out' && loadAccountCallsign() !== '') onSignedOut();
+  const { callsign, adopt } = callsignAfterWhoAmI(loadCallsign(), who);
+  if (adopt) saveCallsign(callsign);
+  updateSyncNote();
+  if (!callsign) return;
+  refreshRegistration(callsign);
+  void readSettings(callsign).then(applyRefresh);
+  migrateHistory(callsign);
+  refreshPersonalBests(callsign);
+}
+
+/**
+ * Runs after a sign-in or registration: the callsign becomes both the browser's and the account's, the server's settings
+ * and personal bests replace the local ones, and queued writes are sent. Local settings are never uploaded here.
+ */
+function accountEstablished(callsign: string): void {
+  saveCallsign(callsign);
+  accountState.signedIn(callsign);
+  registrationKnown = { callsign, registered: true };
+  void readSettings(callsign).then(applyRefresh);
+  refreshPersonalBests(callsign);
+  migrateHistory(callsign);
+  flushPlayerOutbox();
+  flushChunks();
+}
+
+/** The registration page for a callsign. Registering runs accountEstablished; registering and Skip both call onDone. */
+function registrationPage(callsign: string, onDone: () => void): HTMLElement {
+  return accountPageWhenReady((googleClientId) => registrationPanel({
+    callsign,
+    googleClientId,
+    api: accountApi,
+    onRegistered: (registered) => { accountEstablished(registered); onDone(); },
+    onSkip: onDone,
+    skipLabel: skipLine(callsign),
+  }), onDone);
+}
+
+/** Shows the registration page; Skip and a finished registration both return to `back`. */
+function openRegistration(callsign: string, back: () => void): void {
+  show(registrationPage(callsign, back), back);
+}
+
+/** Shows the sign-in page. `back` runs on Cancel and after a sign-in. */
+function openSignIn(back: () => void = showStart): void {
+  show(accountPageWhenReady((googleClientId) => signInPanel({
+    googleClientId,
+    api: accountApi,
+    browserCallsign: loadCallsign() || null,
+    onSignedIn: (callsign) => { accountEstablished(callsign); back(); },
+    onRegisterWithGoogle: () => openRegistration(loadCallsign(), showStart),
+    onForgot: () => openPasswordReset(back),
+    onCancel: back,
+  }), back), back);
+}
+
+/** Shows the password-reset request page; Back returns to sign-in. */
+function openPasswordReset(back: () => void): void {
+  const toSignIn = (): void => openSignIn(back);
+  show(passwordResetRequestPanel({ api: accountApi, onDone: toSignIn }), toSignIn);
+}
+
+/** Shows the new-password page for a reset link. A finished reset goes to sign-in. */
+function openNewPassword(token: string): void {
+  show(newPasswordPanel({ token, api: accountApi, onDone: () => openSignIn(showStart) }), showStart);
+}
+
+/** Shows the change-email page for the signed-in password account; Back returns to Settings. */
+function openChangeEmail(): void {
+  readSession().then(
+    (who) => {
+      if (who.kind !== 'signed-in' || who.method !== 'password' || who.email === null) { openSettings(); return; }
+      show(changeEmailPanel({ api: accountApi, currentEmail: who.email, onDone: openSettings }), openSettings);
+    },
+    (err: unknown) => console.error('account: change email page failed', err),
+  );
+}
+
+/** The title screen's Sign in link, or null while a session is signed in. */
+const titleSignIn = (): { onSignIn: () => void } | null => (accountState.signedInCallsign() === '' ? { onSignIn: () => openSignIn(showStart) } : null);
+
+/** The game-over claim line for the current callsign, or null when it is registered or its status is unknown. */
+function nudgeFor(callsign: string): { callsign: string; onClaim: () => void } | null {
+  const registered = registrationKnown?.callsign === callsign ? registrationKnown.registered : 'offline';
+  return showNudge(callsign, registered) ? { callsign, onClaim: () => openRegistration(callsign, showOver) } : null;
+}
+
 /**
  * Takes the result of a settings read. Stored settings replace the local ones; the running real game keeps its
  * own settings, and the stored ones apply from the next game.
  */
 function applyRefresh(r: SettingsRefresh): void {
   syncNote = r.kind === 'offline' ? 'Offline: settings and progress not synced' : '';
-  const noteEl = overlay.querySelector<HTMLElement>('.sync-note');
-  if (noteEl) { noteEl.textContent = syncNote; noteEl.hidden = syncNote === ''; }
+  updateSyncNote();
   if (r.kind !== 'applied') return;
   if (realGameRunning()) { storedSettingsForNextGame = r; return; }
   applyStoredSettings(r);
@@ -263,7 +452,7 @@ function showStart(): void {
   engine = null;
   renderer.clear();
   updateHud();
-  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress, syncNote));
+  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn()));
   splashActive = true;
   progressKeyActive = true;
   // Swap the local table for the server board when the server answers and the player is still on the title screen.
@@ -277,7 +466,7 @@ function showStart(): void {
         updateHud();
         recordSettings();
       };
-      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress, syncNote));
+      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn()));
       splashActive = true; // show() clears it; the title screen is still up
       progressKeyActive = true;
     }
@@ -285,7 +474,9 @@ function showStart(): void {
 }
 
 function showOver(): void {
-  show(gameOverPanel(engine!.score, lastRank, log, newGame, openSettings, openProgress, showStart), showStart);
+  show(gameOverPanel(engine!.score, lastRank, log, newGame, openSettings, openProgress, showStart, nudgeFor(loadCallsign()), syncLine()), showStart);
+  // Focus after attach: an element not yet in the document ignores focus().
+  (overlay.querySelector('#again') as HTMLButtonElement).focus();
   progressKeyActive = true;
 }
 
@@ -415,8 +606,12 @@ function startOnboarding(): void {
     callsign: loadCallsign(),
     onChange: changeLive,
     onCallsign: saveCallsign,
+    isRegisteredElsewhere,
+    needsRegistrationStep,
+    registration: (callsign, onDone) => registrationPage(callsign, onDone),
     onCallsignEntered: async (callsign) => {
       saveCallsign(callsign);
+      refreshRegistration(callsign);
       const refresh = await readSettings(callsign);
       applyRefresh(refresh);
       refreshPersonalBests(callsign);
@@ -512,6 +707,7 @@ function openSettings(): void {
       config,
       theme.id,
       loadCallsign(),
+      settingsAccount(),
       (next, themeId, callsign) => {
         applySettings(next, themeId, callsign, configAtOpen, themeAtOpen).catch((err: unknown) => console.error('settings: apply failed', err));
       },
@@ -521,6 +717,22 @@ function openSettings(): void {
     closeSettings,
   );
 }
+
+/** The account state the Settings panel shows. Signing out reopens Settings, which then shows the signed-out fields. */
+const settingsAccount = (): SettingsAccount => ({
+  signedInAs: accountState.signedInCallsign() || null,
+  isRegisteredElsewhere,
+  passwordAccountEmail: async () => {
+    const who = await readSession();
+    return who.kind === 'signed-in' && who.method === 'password' ? who.email : null;
+  },
+  onChangeEmail: openChangeEmail,
+  onSignOut: async () => {
+    await accountApi.signOut();
+    accountState.signedOut();
+    openSettings();
+  },
+});
 
 /**
  * Applies the Settings panel. Switching to another callsign first takes that callsign's stored settings and keeps the
@@ -537,6 +749,7 @@ async function applySettings(next: Config, themeId: string, callsign: string, co
   let record = true;
   if (switching) {
     saveCallsign(callsign);
+    refreshRegistration(callsign);
     saveHighScores([]);
     const refresh = await readSettings(callsign);
     const result = settingsAfterCallsignSwitch(
@@ -755,7 +968,14 @@ function frame(now: number): void {
 
 applyTheme();
 updateHud();
-playIntro($('stage'), PAGES, showStart, theme, () => {
+// A reset link opens the new-password page once the intro has finished; the parameter is then removed from the address.
+const resetToken = resetTokenFromSearch(location.search);
+if (resetToken !== null) {
+  const addressWithoutReset = new URL(location.href);
+  addressWithoutReset.searchParams.delete('reset');
+  window.history.replaceState(window.history.state, '', addressWithoutReset);
+}
+playIntro($('stage'), PAGES, () => (resetToken !== null ? openNewPassword(resetToken) : showStart()), theme, () => {
   audio ??= new CwAudio();
   audio.setVolume(config.volume);
   audio.setSfx(config.sfx, config.sfxVolume);
@@ -771,11 +991,4 @@ flushChunks();
 setInterval(flushChunks, FLUSH_INTERVAL_MS);
 flushPlayerOutbox();
 setInterval(flushPlayerOutbox, FLUSH_INTERVAL_MS);
-{
-  const callsign = loadCallsign();
-  if (callsign) {
-    void readSettings(callsign).then(applyRefresh);
-    migrateHistory(callsign);
-    refreshPersonalBests(callsign);
-  }
-}
+void startSession();

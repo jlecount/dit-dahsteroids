@@ -50,7 +50,7 @@ fi
 
 stack_env_names=$(jq -r '(.Env // [])[].name' <<<"$stack")
 missing_env=()
-for name in SENTRY_DSN SENTRY_ISSUES_URL; do
+for name in SENTRY_DSN SENTRY_ISSUES_URL GOOGLE_CLIENT_ID RESEND_API_KEY RESEND_FROM SITE_URL; do
   grep -qx "$name" <<<"$stack_env_names" || missing_env+=("$name")
 done
 if (( ${#missing_env[@]} > 0 )); then
