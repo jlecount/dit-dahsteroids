@@ -19,3 +19,21 @@ describe('AnswerTally', () => {
     }
   });
 });
+
+describe('AnswerTally.recent', () => {
+  it('returns the last window of results, oldest first', () => {
+    const t = new AnswerTally();
+    for (const ok of [true, false, true, true]) t.record('K', ok);
+    expect(t.recent('K', 3)).toEqual([false, true, true]);
+  });
+
+  it('returns an empty list for a character with no answers', () => {
+    expect(new AnswerTally().recent('K', 3)).toEqual([]);
+  });
+
+  it('rejects a window that is not a positive integer', () => {
+    const t = new AnswerTally();
+    t.record('K', true);
+    expect(() => t.recent('K', 0)).toThrow(/window/);
+  });
+});

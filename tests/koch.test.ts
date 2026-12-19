@@ -81,3 +81,74 @@ describe('kochLevelRule', () => {
     expect(rule.nextPool(full, tally(Object.fromEntries(full.map((c) => [c, all10]))), 999)).toBeNull();
   });
 });
+
+describe('kochLevelRule progress', () => {
+  const rule = kochLevelRule();
+
+  it('reports time as the fill when every character is ready and time is behind', () => {
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 90);
+    expect(p).toEqual({ fill: 0.5, close: null });
+  });
+
+  it('reports the ready share as the fill when a character is behind', () => {
+    const p = rule.progress(['K', 'M'], tally({ K: all10 }), 300);
+    expect(p?.fill).toBe(0.5);
+  });
+
+  it('reports a full fill and no close when time is up and every character is ready', () => {
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 180);
+    expect(p).toEqual({ fill: 1, close: null });
+  });
+
+  it('shows no time close before 30 seconds remain', () => {
+    expect(rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 149)?.close).toBeNull();
+  });
+
+  it('shows a time close at exactly 30 seconds remaining', () => {
+    expect(rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 150)?.close).toEqual({ kind: 'time', secondsLeft: 30 });
+  });
+
+  it('rounds the time close up to whole seconds', () => {
+    expect(rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 150.4)?.close).toEqual({ kind: 'time', secondsLeft: 30 });
+  });
+
+  it('shows a letter close for the one character behind once time is done', () => {
+    const nine = Array<boolean>(9).fill(true);
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: nine }), 200);
+    expect(p?.close).toEqual({ kind: 'letter', char: 'M', moreRight: 1 });
+  });
+
+  it('shows a letter close for the one character behind at 30 seconds remaining', () => {
+    const nine = Array<boolean>(9).fill(true);
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: nine }), 150);
+    expect(p?.close).toEqual({ kind: 'letter', char: 'M', moreRight: 1 });
+  });
+
+  it('shows no close when two characters are behind', () => {
+    const nine = Array<boolean>(9).fill(true);
+    expect(rule.progress(['K', 'M'], tally({ K: nine, M: nine }), 300)?.close).toBeNull();
+  });
+
+  it('counts the answers still needed for the character behind', () => {
+    const four = Array<boolean>(4).fill(true);
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: four }), 300);
+    expect(p?.close).toEqual({ kind: 'letter', char: 'M', moreRight: 6 });
+  });
+
+  it('counts only the answers inside the accuracy window for moreRight', () => {
+    const old = [true, false, false, ...Array<boolean>(7).fill(true)];
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: old }), 300);
+    expect(p?.close).toEqual({ kind: 'letter', char: 'M', moreRight: 2 });
+  });
+
+  it('returns null once every Koch character is in the pool', () => {
+    const full = [...KOCH_ORDER];
+    expect(rule.progress(full, tally(Object.fromEntries(full.map((c) => [c, all10]))), 999)).toBeNull();
+  });
+
+  it('fills the time part fully when minSeconds is 0', () => {
+    const instant = kochLevelRule({ minSeconds: 0, minAnswers: 2, minAccuracy: 0 });
+    const p = instant.progress(['K', 'M'], tally({ K: [true, true], M: [true] }), 0);
+    expect(p).toEqual({ fill: 0.5, close: { kind: 'letter', char: 'M', moreRight: 1 } });
+  });
+});

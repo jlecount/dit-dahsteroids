@@ -543,6 +543,7 @@ describe('levels', () => {
         s.seen.push({ k: t.answers('K'), kAcc: t.recentAccuracy('K', 10), secs });
         return s.ready ? [...pool, 'R'] : null;
       },
+      progress: () => null,
     };
     return { s, rule };
   };
@@ -618,7 +619,7 @@ describe('levels', () => {
   });
 
   it('rejects a rule pool that is not the current pool plus exactly one character', () => {
-    const rule: LevelRule = { nextPool: () => ['K', 'R'] };
+    const rule: LevelRule = { nextPool: () => ['K', 'R'], progress: () => null };
     const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
     expect(() => kill(e, 1, 'K')).toThrow();
   });
@@ -823,6 +824,7 @@ describe('hints', () => {
         s.seen.push({ k: t.answers('K') });
         return s.ready ? [...pool, 'R'] : null;
       },
+      progress: () => null,
     };
     return { s, rule };
   };
