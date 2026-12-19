@@ -1,4 +1,4 @@
-import { arcadeValuesOf, showsCharacters, type Config } from '../config';
+import { arcadeValuesOf, showsCharacters, type Config, type GameMode } from '../config';
 import type { ArcadeValues } from '../../shared/scoring/scoring.js';
 import {
   CURRENT_SCORING_VERSION,
@@ -11,7 +11,7 @@ import type { Rng } from '../rng';
 import { range } from '../rng';
 import { render as renderMorse } from '../cw/encoder';
 import { CharacterPool } from '../training/character-pool';
-import { AnswerTally, type LevelRule } from './level-rule';
+import { AnswerTally, type LevelClose, type LevelProgress, type LevelRule } from './level-rule';
 import type { Bonus } from './bonus';
 import type { BonusKind } from './bonus';
 import { BONUS_DEFS, BONUS_INTERVAL, nextBonusDelay, pickBonusKind, spawnBonus, updateBonus } from './bonus';
@@ -94,6 +94,13 @@ export interface LevelChange {
   pool: readonly string[];
 }
 
+/** A level that became close to its goal: the close hint, the mode it was fired in, and the game time it fired at. */
+export interface AlmostThere {
+  close: LevelClose;
+  mode: GameMode;
+  at: number;
+}
+
 export interface EngineOptions {
   /** Decides after each correct answer whether to enter the next level. Without it, the game stays on level 1. */
   levelRule?: LevelRule;
@@ -141,6 +148,8 @@ export class Engine {
   bonus: Bonus | null = null;
   /** The level change whose intro is running; null once beginLevel() ends it. */
   levelIntro: LevelChange | null = null;
+  /** The close event of the current level, once it has fired; null until then and after a level change or game over. */
+  almostThere: AlmostThere | null = null;
   private pulseSeq = 0;
   ship: Ship | null;
   lives = START_LIVES;
@@ -191,6 +200,12 @@ export class Engine {
   private readonly wrongAsteroidIds = new Set<number>();
   /** The character drawn at NEW_CHARACTER_WEIGHT until it has NEW_CHARACTER_ANSWERS answers; null otherwise. */
   private weightedNewChar: string | null = null;
+  /** Whether the current level's close event has fired. Reset by enterLevel. */
+  private closeFired = false;
+  /** Counted asteroids this game (the tally's rules: not hinted, first answer only). */
+  private firstTryCounted = 0;
+  /** Of the counted asteroids, those answered right on the first try. */
+  private firstTryCorrect = 0;
 
   constructor(
     config: Config,
@@ -288,11 +303,31 @@ export class Engine {
     };
   }
 
+  /** Game time spent in the current level so far, in seconds. */
+  private levelSeconds(): number {
+    const current = this.levelStarts[this.levelStarts.length - 1]!;
+    return this.eventTime() - current.startSeconds;
+  }
+
+  /** Progress toward the next level, from the level rule; null without a level rule. */
+  levelProgress(): LevelProgress | null {
+    if (!this.levelRule) return null;
+    return this.levelRule.progress(this.config.pool, this.tally, this.levelSeconds());
+  }
+
+  /** Records the close event the first time the current level reports a close hint. */
+  private checkAlmostThere(): void {
+    if (this.closeFired || this.gameOver || this.levelIntro !== null) return;
+    const close = this.levelProgress()?.close;
+    if (!close) return;
+    this.closeFired = true;
+    this.almostThere = { close, mode: this.config.mode, at: this.time };
+  }
+
   /** Asks the level rule about the next level, after a correct answer. */
   private offerLevelChange(): void {
     if (!this.levelRule) return;
-    const current = this.levelStarts[this.levelStarts.length - 1]!;
-    const next = this.levelRule.nextPool(this.config.pool, this.tally, this.eventTime() - current.startSeconds);
+    const next = this.levelRule.nextPool(this.config.pool, this.tally, this.levelSeconds());
     if (next !== null) this.enterLevel(next);
   }
 
@@ -307,6 +342,8 @@ export class Engine {
     const newChar = added[0]!;
     this.config = { ...this.config, pool: [...nextPool] };
     this.tally = new AnswerTally();
+    this.closeFired = false;
+    this.almostThere = null;
     this.weightedNewChar = newChar;
     this.pool = new CharacterPool(nextPool, { [newChar]: NEW_CHARACTER_WEIGHT });
     this.levelStarts.push(this.startLevel());
@@ -348,6 +385,8 @@ export class Engine {
     if (a.hinted) return;
     if (this.wrongAsteroidIds.has(a.id)) return;
     if (!correct) this.wrongAsteroidIds.add(a.id);
+    this.firstTryCounted++;
+    if (correct) this.firstTryCorrect++;
     this.tally.record(a.char, correct);
     if (this.weightedNewChar !== null && this.tally.answers(this.weightedNewChar) >= NEW_CHARACTER_ANSWERS) {
       this.weightedNewChar = null;
@@ -357,6 +396,11 @@ export class Engine {
 
   get selected(): Asteroid | null {
     return this.asteroids.find((a) => a.id === this.selectedId) ?? null;
+  }
+
+  /** Share of counted asteroids answered right on the first try, over the whole game; null before the first counted answer. */
+  get firstTryAccuracy(): number | null {
+    return this.firstTryCounted === 0 ? null : this.firstTryCorrect / this.firstTryCounted;
   }
 
   /** Asteroids nearest-first by time to impact. */
@@ -410,6 +454,7 @@ export class Engine {
     updateParticles(this.particles, dt);
     updateRings(this.rings, dt);
     updatePulses(this.pulses, dt);
+    this.checkAlmostThere();
   }
 
   private updateBonusObject(dt: number): void {
@@ -538,6 +583,7 @@ export class Engine {
     this.tallyAnswer(target, true);
     this.destroy(target);
     if (!target.hinted) this.offerLevelChange();
+    this.checkAlmostThere();
     return 'correct';
   }
 
@@ -616,6 +662,7 @@ export class Engine {
     this.events.shipLost?.(this.lives);
     if (this.lives <= 0) {
       this.gameOver = true;
+      this.almostThere = null;
       this.events.gameOver?.();
     } else {
       this.respawnTimer = RESPAWN_DELAY;

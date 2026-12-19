@@ -12,7 +12,7 @@ import { TrainingLog } from '../src/training/log';
 import { GameChunker } from '../src/training/gameChunker';
 import { rebuildGameRecord } from '../shared/chunks/gameChunks';
 import type { LevelChange, ScoreEvent } from '../src/game/engine';
-import type { LevelRule } from '../src/game/level-rule';
+import type { LevelProgress, LevelRule } from '../src/game/level-rule';
 import { awardPoints, getScoringVersion, scoreGameRecord } from '../shared/scoring/scoring.js';
 
 const W = { width: 1000, height: 600 };
@@ -535,15 +535,15 @@ describe('game record', () => {
 
 describe('levels', () => {
   const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
-  /** A rule that records what it was shown and adds 'R' once `ready` is set. */
+  /** A rule that records what it was shown, adds 'R' once `ready` is set, and reports `progress` as set. */
   const stubRule = () => {
-    const s = { ready: false, seen: [] as { k: number; kAcc: number; secs: number }[] };
+    const s = { ready: false, progress: null as LevelProgress | null, seen: [] as { k: number; kAcc: number; secs: number }[] };
     const rule: LevelRule = {
       nextPool: (pool, t, secs) => {
         s.seen.push({ k: t.answers('K'), kAcc: t.recentAccuracy('K', 10), secs });
         return s.ready ? [...pool, 'R'] : null;
       },
-      progress: () => null,
+      progress: () => s.progress,
     };
     return { s, rule };
   };
@@ -728,6 +728,92 @@ describe('levels', () => {
     expect(shareOf(chars, 'R')).toBeLessThan(0.54);
   });
 
+  it('reports the level rule progress, and null without a rule', () => {
+    const { s, rule } = stubRule();
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+    s.progress = { fill: 0.4, close: null };
+    expect(e.levelProgress()).toEqual({ fill: 0.4, close: null });
+    const none = new Engine(cfg, W, seeded(3), manualClock());
+    expect(none.levelProgress()).toBeNull();
+  });
+
+  describe('almost-there event', () => {
+    const close = { kind: 'time' as const, secondsLeft: 30 };
+
+    it('fires once per level, the first time the level is close', () => {
+      const { s, rule } = stubRule();
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      e.time = 5;
+      s.progress = { fill: 0.5, close };
+      e.update(0.1);
+      expect(e.almostThere).toEqual({ close, mode: 'receive', at: e.time });
+      const at = e.time;
+      s.progress = { fill: 0.6, close: null };
+      e.update(0.1);
+      s.progress = { fill: 0.7, close };
+      e.update(0.1);
+      expect(e.almostThere!.at).toBe(at);
+    });
+
+    it('fires again in the next level', () => {
+      const { s, rule } = stubRule();
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      s.progress = { fill: 0.5, close };
+      e.update(0.1);
+      const firstAt = e.almostThere!.at;
+      s.progress = null;
+      s.ready = true;
+      kill(e, 1, 'K');
+      expect(e.almostThere).toBeNull();
+      e.beginLevel();
+      s.ready = false;
+      s.progress = { fill: 0.5, close };
+      e.update(0.1);
+      expect(e.almostThere).toEqual({ close, mode: 'receive', at: e.time });
+      expect(e.almostThere!.at).not.toBe(firstAt);
+    });
+
+    it('does not fire on the answer that unlocks the next level', () => {
+      const { s, rule } = stubRule();
+      s.ready = true;
+      s.progress = { fill: 0.9, close };
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      kill(e, 1, 'K');
+      expect(e.levelIntro).not.toBeNull();
+      expect(e.almostThere).toBeNull();
+    });
+
+    it('does not fire without a level rule', () => {
+      const e = new Engine(cfg, W, seeded(3), manualClock());
+      e.update(0.1);
+      e.update(0.1);
+      expect(e.almostThere).toBeNull();
+    });
+
+    it('keeps the mode it fired in when the config changes later', () => {
+      const { s, rule } = stubRule();
+      const e = new Engine({ ...cfg, mode: 'learning' }, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      s.progress = { fill: 0.5, close };
+      e.update(0.1);
+      e.setConfig({ ...e.config, mode: 'receive' });
+      expect(e.almostThere!.mode).toBe('learning');
+    });
+
+    it('is cleared by game over', () => {
+      const { s, rule } = stubRule();
+      const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: rule });
+      s.progress = { fill: 0.5, close };
+      e.update(0.1);
+      expect(e.almostThere).not.toBeNull();
+      e.lives = 1;
+      const ship = e.ship!;
+      e.asteroids = [ast(100, ship.x, ship.y)];
+      e.update(0.016);
+      expect(e.gameOver).toBe(true);
+      expect(e.almostThere).toBeNull();
+    });
+  });
+
   describe('level intro', () => {
     it('clears the field and holds the game while the intro runs', () => {
       const { s, rule } = stubRule();
@@ -811,6 +897,53 @@ describe('levels', () => {
       const e = new Engine(cfg, W, seeded(3), manualClock());
       expect(() => e.beginLevel()).toThrow('No level intro to end');
     });
+  });
+});
+
+describe('first-try accuracy', () => {
+  const cfg = normalizeConfig({ pool: ['K', 'M'], wpm: 15 });
+  const kill = (e: Engine, id: number, ch: string) => {
+    e.asteroids = [ast(id, 800, 300, 0, 0, ch)];
+    e.selectNearest();
+    e.submit(ch);
+  };
+  const miss = (e: Engine, id: number, ch: string, typed: string) => {
+    e.asteroids = [ast(id, 800, 300, 0, 0, ch)];
+    e.selectNearest();
+    e.submit(typed);
+  };
+
+  it('is null before the first counted answer', () => {
+    const e = new Engine(cfg, W, seeded(3), manualClock());
+    expect(e.firstTryAccuracy).toBeNull();
+  });
+
+  it('counts an asteroid once: a miss then a correct answer to it is one wrong answer', () => {
+    const e = new Engine(cfg, W, seeded(3), manualClock());
+    miss(e, 1, 'K', 'm');
+    kill(e, 1, 'K');
+    expect(e.firstTryAccuracy).toBe(0);
+    kill(e, 2, 'K');
+    expect(e.firstTryAccuracy).toBe(0.5);
+  });
+
+  it('ignores hinted asteroids', () => {
+    const e = new Engine(cfg, W, seeded(3), manualClock());
+    kill(e, 1, 'K');
+    e.asteroids = [{ ...ast(2, 800, 300, 0, 0, 'K'), hinted: true }];
+    e.selectNearest();
+    e.submit('K');
+    expect(e.firstTryAccuracy).toBe(1);
+  });
+
+  it('spans levels and is not reset by a level change', () => {
+    const e = new Engine(cfg, W, seeded(3), manualClock(), {}, { levelRule: { nextPool: (p) => (p.includes('R') ? null : [...p, 'R']), progress: () => null } });
+    miss(e, 1, 'K', 'm');
+    kill(e, 2, 'K');
+    expect(e.level).toBe(2);
+    e.beginLevel();
+    kill(e, 3, 'K');
+    expect(e.firstTryAccuracy).toBeCloseTo(2 / 3);
   });
 });
 
