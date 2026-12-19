@@ -13,13 +13,13 @@ export interface AlmostThereMessage {
 
 export type AlmostThereStage = 'pop' | 'glide' | 'hold' | 'fade';
 
-/** Stage start times in seconds. Each stage runs until the next one starts. */
+/** Stage end times in seconds. Each stage starts where the previous one ends. */
 export const ALMOST_THERE_POP_END_SECONDS = 0.9;
 export const ALMOST_THERE_GLIDE_END_SECONDS = 1.3;
 export const ALMOST_THERE_HOLD_END_SECONDS = 5.6;
 export const ALMOST_THERE_SECONDS = 6.1;
 
-const STAGE_ENDS: ReadonlyArray<{ stage: AlmostThereStage; end: number; start: number }> = [
+const STAGES: ReadonlyArray<{ stage: AlmostThereStage; end: number; start: number }> = [
   { stage: 'pop', start: 0, end: ALMOST_THERE_POP_END_SECONDS },
   { stage: 'glide', start: ALMOST_THERE_POP_END_SECONDS, end: ALMOST_THERE_GLIDE_END_SECONDS },
   { stage: 'hold', start: ALMOST_THERE_GLIDE_END_SECONDS, end: ALMOST_THERE_HOLD_END_SECONDS },
@@ -49,7 +49,7 @@ export function almostThereTimeline(
   age: number,
 ): { stage: AlmostThereStage; progress: number } | null {
   if (age < 0 || age >= ALMOST_THERE_SECONDS) return null;
-  const current = STAGE_ENDS.find(({ end }) => age < end);
+  const current = STAGES.find(({ end }) => age < end);
   if (current === undefined) return null;
   const span = current.end - current.start;
   return { stage: current.stage, progress: (age - current.start) / span };
