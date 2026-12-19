@@ -15,6 +15,9 @@
   - `GET progress`: 200 `{ attempts }`, oldest session first. `GET personal-bests`: 200 `{ scores }`, the top 10.
   - Writes are rate limited per IP (429). Other methods return 405. A callsign not in the cleaned form the game stores (for example lower case) returns 400 `bad callsign`.
 - Until accounts ship, anyone can read and change any callsign's stored settings and training history.
+- The NEXT LETTER bar counts partial progress per letter: a letter not yet ready counts the smaller of its answers over 10 and its accuracy over its last 10 answers divided by 90%. The bar rises with each right answer. The rule for adding the next letter is unchanged.
+- A TIME TO RESPOND plate sits beside ACCURACY. It shows the median time from the end of the tone to a correct answer over the last 10 correct answers, as a dial from 0 to 3 s (green under 1 s, yellow 1–2 s, red above 2 s) with a cyan needle and the time beside it. Slower times pin the needle at 3 s; an answer before the tone ended counts as 0.0 s. Above 2 s the plate turns red and pulses, or glows steadily with reduced motion. It shows `—` and no needle before the first such answer.
+- ACCURACY, TIME TO RESPOND and NEXT LETTER are plates of the same size with no background fill. NEXT LETTER shows the percent in large type with the bar beside it.
 
 ## 1.5.0
 

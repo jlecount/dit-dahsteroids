@@ -34,12 +34,15 @@ export interface RenderState {
   thrustAge: number;
   thrustDir: 1 | -1;
   paused: boolean;
+  /** Median response time of recent correct answers, in seconds; null before the first. */
+  responseSeconds: number | null;
 }
 
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private backdrop: HTMLCanvasElement | null = null;
   private backdropTheme = '';
+  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   theme: Theme;
 
   constructor(canvas: HTMLCanvasElement, theme: Theme) {
@@ -86,7 +89,7 @@ export class Renderer {
       ctx.fillStyle = rgba('#ff2d2d', engine.hitFlash * 0.5);
       ctx.fillRect(0, 0, W, H);
     }
-    drawPlayfieldStatus(ctx, t, playfieldStatus(engine.firstTryAccuracy, engine.levelProgress()), W, st.clock);
+    drawPlayfieldStatus(ctx, t, playfieldStatus(engine.firstTryAccuracy, engine.levelProgress(), st.responseSeconds), W, st.clock, this.reducedMotion.matches);
     if (engine.levelIntro) this.drawLevelIntro(engine.levelIntro.newChar, W, H);
     else this.drawAlmostThere(engine, W, H);
   }

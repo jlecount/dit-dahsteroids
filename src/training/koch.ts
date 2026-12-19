@@ -46,6 +46,17 @@ export function kochLevelRule(thresholds: KochThresholds = KOCH_THRESHOLDS): Lev
     tally.recentAccuracy(ch, thresholds.minAnswers) >= thresholds.minAccuracy;
 
   /**
+   * How far `ch` is toward ready, in 0..1: 1 when ready, otherwise the smaller of its answer count over minAnswers
+   * and its recent accuracy over minAccuracy. A character that is not ready is below 1.
+   */
+  const letterShare = (tally: AnswerTally, ch: string): number => {
+    if (isReady(tally, ch)) return 1;
+    const answerShare = Math.min(1, tally.answers(ch) / thresholds.minAnswers);
+    const accuracyShare = thresholds.minAccuracy === 0 ? 1 : Math.min(1, tally.recentAccuracy(ch, thresholds.minAnswers) / thresholds.minAccuracy);
+    return Math.min(answerShare, accuracyShare);
+  };
+
+  /**
    * Smallest count k >= 1 of further correct answers for `ch` after which `ch` is ready,
    * assuming each of those k answers is correct.
    */
@@ -72,9 +83,8 @@ export function kochLevelRule(thresholds: KochThresholds = KOCH_THRESHOLDS): Lev
       if (next === undefined) return null;
 
       const notReady = pool.filter((ch) => !isReady(tally, ch));
-      const readyCount = pool.length - notReady.length;
       const timeFill = thresholds.minSeconds === 0 ? 1 : Math.min(1, levelSeconds / thresholds.minSeconds);
-      const letterFill = readyCount / pool.length;
+      const letterFill = pool.reduce((sum, ch) => sum + letterShare(tally, ch), 0) / pool.length;
       const fill = Math.min(timeFill, letterFill);
 
       const timeLeft = thresholds.minSeconds - levelSeconds;

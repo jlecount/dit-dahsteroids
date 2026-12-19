@@ -59,16 +59,31 @@ export class TrainingLog {
     return a;
   }
 
+  /** Median latency of the last `count` correct answers that followed a finished tone; null when there are none. */
+  recentMedianLatency(count: number): number | null {
+    const recent: number[] = [];
+    for (let i = this.attempts.length - 1; i >= 0 && recent.length < count; i--) {
+      const a = this.attempts[i]!;
+      if (a.correct && a.latency !== null) recent.push(a.latency);
+    }
+    return median(recent);
+  }
+
   summary(): { attempts: number; correct: number; accuracy: number; medianLatency: number | null } {
     const correct = this.attempts.filter((a) => a.correct);
-    const lat = correct.map((a) => a.latency).filter((l): l is number => l !== null).sort((x, y) => x - y);
-    const mid = Math.floor(lat.length / 2);
-    const median = lat.length === 0 ? null : lat.length % 2 ? lat[mid]! : (lat[mid - 1]! + lat[mid]!) / 2;
+    const lat = correct.map((a) => a.latency).filter((l): l is number => l !== null);
     return {
       attempts: this.attempts.length,
       correct: correct.length,
       accuracy: this.attempts.length ? correct.length / this.attempts.length : 0,
-      medianLatency: median,
+      medianLatency: median(lat),
     };
   }
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((x, y) => x - y);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }

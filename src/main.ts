@@ -8,6 +8,7 @@ import { PaddleInput, paddleForCode } from './input/paddle';
 import { BONUS_DEFS, type BonusKind } from './game/bonus';
 import { Engine, streakMultiplier } from './game/engine';
 import { Renderer } from './render/renderer';
+import { RESPONSE_TIME_WINDOW } from './render/playfieldStatus';
 import { applyThemeVars, themeById } from './render/theme';
 import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
@@ -745,6 +746,7 @@ function frame(now: number): void {
     renderer.draw(engine, {
       config: engine.config, clock: wall,
       thrustAge: wall - thrustAt, thrustDir, paused: state === 'paused',
+      responseSeconds: log.recentMedianLatency(RESPONSE_TIME_WINDOW),
     });
     updateHud();
   }

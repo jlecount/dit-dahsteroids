@@ -95,6 +95,30 @@ describe('kochLevelRule progress', () => {
     expect(p?.fill).toBe(0.5);
   });
 
+  it('counts a character with fewer than 10 answers by its share of the 10', () => {
+    const five = Array<boolean>(5).fill(true);
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: five }), 300);
+    expect(p?.fill).toBeCloseTo((1 + 0.5) / 2);
+  });
+
+  it('counts a character below 90% by its accuracy over the 90%', () => {
+    const eightOfTen = [false, false, ...Array<boolean>(8).fill(true)];
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: eightOfTen }), 300);
+    expect(p?.fill).toBeCloseTo((1 + 0.8 / 0.9) / 2);
+  });
+
+  it('counts a character by the smaller of its answer share and its accuracy share', () => {
+    const halfOfFour = [true, false, true, false];
+    const p = rule.progress(['K', 'M'], tally({ K: all10, M: halfOfFour }), 300);
+    expect(p?.fill).toBeCloseTo((1 + 0.4) / 2);
+  });
+
+  it('rises with each right answer for a character behind', () => {
+    const fills = [1, 2, 3].map((n) => rule.progress(['K', 'M'], tally({ K: all10, M: Array<boolean>(n).fill(true) }), 300)!.fill);
+    expect(fills[0]).toBeLessThan(fills[1]!);
+    expect(fills[1]).toBeLessThan(fills[2]!);
+  });
+
   it('reports a full fill and no close when time is up and every character is ready', () => {
     const p = rule.progress(['K', 'M'], tally({ K: all10, M: all10 }), 180);
     expect(p).toEqual({ fill: 1, close: null });
@@ -149,6 +173,6 @@ describe('kochLevelRule progress', () => {
   it('fills the time part fully when minSeconds is 0', () => {
     const instant = kochLevelRule({ minSeconds: 0, minAnswers: 2, minAccuracy: 0 });
     const p = instant.progress(['K', 'M'], tally({ K: [true, true], M: [true] }), 0);
-    expect(p).toEqual({ fill: 0.5, close: { kind: 'letter', char: 'M', moreRight: 1 } });
+    expect(p).toEqual({ fill: 0.75, close: { kind: 'letter', char: 'M', moreRight: 1 } });
   });
 });
