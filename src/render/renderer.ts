@@ -122,6 +122,8 @@ export class Renderer {
     }
 
     ctx.save();
+    // Drop the screen-shake translation so the message stays steady.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.globalAlpha = alpha;
@@ -144,6 +146,7 @@ export class Renderer {
     if (stage !== 'pop') {
       const sentenceAlpha = stage === 'glide' ? progress : 1;
       ctx.font = sentenceFont;
+      // Minimum 200px keeps the plate from collapsing around short sentences.
       const plateWidth = Math.max(ctx.measureText(sentence).width, 200) + 36;
       const plateTop = 8;
       const plateHeight = sentenceY + 16 - plateTop;
@@ -162,6 +165,7 @@ export class Renderer {
 
     ctx.globalAlpha = alpha;
     ctx.shadowColor = t.select.halo;
+    // Floor of 0.5 keeps some glow on low-glow (light) themes, as in drawLevelIntro.
     ctx.shadowBlur = 18 * Math.max(0.5, t.glow);
     ctx.font = `bold ${headlinePx}px ui-monospace, Menlo, Consolas, monospace`;
     ctx.fillStyle = t.gold;
