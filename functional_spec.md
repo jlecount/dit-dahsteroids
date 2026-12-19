@@ -581,15 +581,14 @@ Players must be able to play without authentication or an internet connection on
 
 The server accepts `POST /api/games` with one game chunk per request. The body fields are `gameId`, `seq`, `playedAt`, `sentAt`, `utcOffsetMinutes`, `scoringVersion` (chunk 0 only), `paused` (every chunk; a boolean), `name` (every chunk; required, and must not clean to empty), `levels` and `final` (the final chunk only). It rejects unknown fields, a `paused` that is not a boolean (400 `bad paused`), and chunks whose shape or levels cannot be rebuilt into a game record, with 400. Transitional: a chunk without `paused` is accepted and counts as paused; the next release rejects it. Request bodies are limited to 64 KiB. Each client address may send 60 requests per minute; further requests get 429. A game is limited to 2880 chunks (24 hours at one chunk every 30 seconds); a chunk with `seq` 2880 or more gets 400.
 
-Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId` and `seq`) is ignored and still answered 201. A game is in one of three states:
+Each chunk is stored as it arrives, in any order. A repeated chunk (same `gameId` and `seq`) is ignored and still answered 201. A game is in one of two states:
 
 - `playing`: chunks are arriving. A playing game with no chunk for 10 minutes is shown as abandoned. The stored state stays `playing`.
-- `finished`: the final chunk has reason `over` and every chunk from 0 to the final chunk's `seq` is stored. The record is rebuilt from those chunks and scored by the server.
-- `quit`: the final chunk has reason `quit`. The record is rebuilt and stored with no score. Quit games are never on the board.
+- `finished`: the final chunk has reason `over` or `quit` and every chunk from 0 to the final chunk's `seq` is stored. The record is rebuilt from those chunks and scored by the server. A quit game is scored and ranked like a game over.
 
 A game whose chunk 0 never arrives is never scored. A game whose record cannot be rebuilt or scored stays `playing` and the server logs the reason.
 
-The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only, and is NULL for quit games. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The game takes its callsign from whichever of its chunks arrives first.
+The server computes each game's score from its record with the shared scoring code. The client's `finalScore` is stored for comparison only. `played_at` is corrected for client clock skew using `sentAt`; the raw client time is kept as well. The callsign is cleaned to uppercase letters, digits, `/` and `-`, at most 12 characters. The game takes its callsign from whichever of its chunks arrives first.
 
 `GET /api/scores` returns the top 10 finished games with a score above 0 of the current scoring version, ranked by server score, then earliest received. Each entry has `score`, `wpm`, `at` and, when named, `name`.
 

@@ -323,15 +323,16 @@ describe('server: games', () => {
     }
   });
 
-  it('stores a quit game with its record and no score, off the board', async () => {
+  it('scores a quit game like a game over and puts it on the board', async () => {
     expect(await postGame({ reason: 'quit' })).toEqual([201, 201, 201]);
 
+    const score = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
     const [row] = readGames();
-    expect(row.state).toBe('quit');
-    expect(row.score).toBeNull();
-    expect(row.client_score).toBeNull();
+    expect(row.state).toBe('finished');
+    expect(row.score).toBe(score);
+    expect(row.client_score).toBe(sampleGameRecord().finalScore);
     expect(JSON.parse(row.record)).toEqual(sampleGameRecord());
-    expect(await readBoard()).toEqual([]);
+    expect((await readBoard()).map((entry) => entry.score)).toEqual([score]);
   });
 
   it('stores a zero-score game but leaves it off the board', async () => {
@@ -502,14 +503,13 @@ describe('server: games', () => {
     expect((await readBoard()).map((row) => row.score)).toEqual([scoreV1]);
   });
 
-  it('leaves playing, quit and zero-score games off the board', async () => {
+  it('leaves playing and zero-score games off the board', async () => {
     await postGame({ gameId: 'counted-game' });
     const scoreCounted = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
 
     const db = new DatabaseSync(dbPath);
     const insert = db.prepare("INSERT INTO games (game_id, scoring_version, score, played_at, client_played_at, received_at, state) VALUES (?, 'v1', ?, 1, 1, 1, ?)");
     insert.run('playing-game', 999999, 'playing');
-    insert.run('quit-game', 999999, 'quit');
     insert.run('zero-game', 0, 'finished');
     db.close();
 
@@ -604,9 +604,6 @@ describe('server: game status', () => {
   it('reports a finished game as finished', () => {
     expect(gameStatus({ state: 'finished' }, now)).toBe('finished');
   });
-  it('reports a quit game as abandoned', () => {
-    expect(gameStatus({ state: 'quit' }, now)).toBe('abandoned');
-  });
   it('reports a playing game as abandoned once its last chunk is older than ABANDONED_AFTER_MS', () => {
     expect(gameStatus({ state: 'playing', last_chunk_at: now - ABANDONED_AFTER_MS - 1 }, now)).toBe('abandoned');
   });
@@ -659,6 +656,37 @@ describe('server: games table migration', () => {
       for (const query of ALL_BOARD_QUERIES) {
         expect(await (await fetch(`${base}/api/scores?${query}`)).json(), query).toEqual([]);
       }
+    } finally {
+      await stopServer(server);
+    }
+  });
+});
+
+describe('server: quit games stored before they were scored', () => {
+  it('scores them at startup, marks them finished and puts them on the board', async () => {
+    const dbPath = tempDbPath();
+    const first = await startServer(dbPath);
+    await stopServer(first.server);
+    const seed = new DatabaseSync(dbPath);
+    seed.prepare(`INSERT INTO games (game_id, name, scoring_version, score, client_score, mode, difficulty, progressive,
+      wpm, hints, played_at, client_played_at, received_at, record, state)
+      VALUES ('quit-game', 'K1ABC', 'v1', NULL, NULL, 'receive', 'medium', 0, 15, 0, 1000, 1000, 1000, ?, 'quit')`)
+      .run(JSON.stringify(sampleGameRecord()));
+    seed.close();
+
+    const { server, base } = await startServer(dbPath);
+    try {
+      const score = scoreGameRecord(getScoringVersion('v1'), sampleGameRecord());
+      const check = new DatabaseSync(dbPath);
+      try {
+        expect(check.prepare('SELECT state, score, client_score FROM games').all()).toEqual([
+          { state: 'finished', score, client_score: sampleGameRecord().finalScore },
+        ]);
+      } finally {
+        check.close();
+      }
+      const board = await (await fetch(`${base}/api/scores?mode=receive&difficulty=medium&progressive=0`)).json();
+      expect(board.map((entry) => entry.score)).toEqual([score]);
     } finally {
       await stopServer(server);
     }

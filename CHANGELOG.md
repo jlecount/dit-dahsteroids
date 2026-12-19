@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.1
+
+- A game ended by quitting is scored and ranked on the board like a game over. At startup the server scores the quit games stored without a score and moves them to the board.
+- `/admin` no longer has a separate quit outcome: quit games count as finished in the games chart, the settings panel and the live sessions roster. `GET /admin/api/stats` drops `gamesPerBucket.quit`.
+
 ## 1.4.0
 
 - The title screen shows the high score board for the player's current mode, difficulty and progressive setting. Three cyclers browse all 16 boards without changing the game settings. Hovering or focusing a row shows its detail panel: score, settings, date, character set, arcade values and longest streak.

@@ -83,7 +83,6 @@ function renderOutcomeLegend(): void {
   const entries: [string, string][] = [
     ['started', 'var(--started)'],
     ['finished', 'var(--finished)'],
-    ['quit', 'var(--quit)'],
     ['abandoned', 'var(--abandoned)'],
   ];
   legend.replaceChildren(
@@ -173,12 +172,11 @@ function renderCharts(stats: AdminStatsResponse): void {
   );
   const outcomes = [
     { label: 'finished', values: gamesPerBucket.finished, colorVar: 'finished' },
-    { label: 'quit', values: gamesPerBucket.quit, colorVar: 'quit' },
     { label: 'abandoned', values: gamesPerBucket.abandoned, colorVar: 'abandoned' },
   ];
   renderBucketPlot(
-    requiredElement('games-outcome-chart'), 'Finished · quit · abandoned', 'var(--finished)',
-    stackedBarsSvg(labels, outcomes, `Games finished, quit and abandoned per ${unit}`),
+    requiredElement('games-outcome-chart'), 'Finished · abandoned', 'var(--finished)',
+    stackedBarsSvg(labels, outcomes, `Games finished and abandoned per ${unit}`),
     Math.max(0, ...bucketTotals(labels.length, outcomes)), range, buckets,
   );
   renderBucketPlot(
@@ -257,7 +255,6 @@ const LIVE_DOT_STYLE: Record<LiveSessionStatus, { className: string; color: stri
   paused: { className: '', color: 'paused' },
   silent: { className: 'silent', color: 'running' },
   finished: { className: 'ended', color: 'finished' },
-  quit: { className: 'ended', color: 'quit' },
   abandoned: { className: 'ended', color: 'abandoned' },
 };
 
@@ -315,7 +312,7 @@ function render(stats: AdminStatsResponse): void {
   requiredElement('countries-note').textContent = `unique IPs, ${stats.range}`;
   renderCountries(stats.countries);
   renderPlayers(stats, Date.now());
-  requiredElement('settings-note').textContent = `finished and quit games, ${stats.range}`;
+  requiredElement('settings-note').textContent = `finished games, ${stats.range}`;
   renderSettings(stats.settings);
   requiredElement('loaded-at').textContent = `loaded ${dateTimeText(Date.now(), BROWSER_TIME_ZONE)}`;
 }

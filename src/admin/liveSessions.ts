@@ -45,7 +45,6 @@ export const statusText = (game: LiveTimelineGame, now: number): string => {
       return `paused ${minutesText(now - game.pausedSince)}`;
     case 'silent': return `silent ${minutesText(now - game.lastChunkAt)}`;
     case 'finished':
-    case 'quit':
     case 'abandoned':
       return game.status;
   }

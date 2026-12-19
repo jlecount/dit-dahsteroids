@@ -26,7 +26,7 @@ export interface PlayerStats {
   countries: { country: string; games: number }[];
 }
 
-export type LiveSessionStatus = 'playing' | 'paused' | 'silent' | 'finished' | 'quit' | 'abandoned';
+export type LiveSessionStatus = 'playing' | 'paused' | 'silent' | 'finished' | 'abandoned';
 
 export interface LiveSessionSegment { from: number; to: number; paused: boolean }
 
@@ -53,7 +53,7 @@ export interface AdminStats {
   pausedNow: number;
   /** Chunks received in the last hour, per game, independent of the range. */
   liveTimeline: LiveTimeline;
-  gamesPerBucket: { started: number[]; finished: number[]; quit: number[]; abandoned: number[] };
+  gamesPerBucket: { started: number[]; finished: number[]; abandoned: number[] };
   uniqueIpsPerBucket: number[];
   today: { started: number; uniqueIps: number };
   countries: { country: string; uniqueIps: number }[];

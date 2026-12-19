@@ -30,7 +30,6 @@ const ARCADE_VALUE_FIELDS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', '
  */
 export function gameStatus(row, now) {
   if (row.state === 'finished') return 'finished';
-  if (row.state === 'quit') return 'abandoned';
   if (row.state === 'playing') {
     if (!isFiniteNumber(row.last_chunk_at)) throw new Error(`playing game ${row.game_id ?? '?'} has no last_chunk_at`);
     return now - row.last_chunk_at > ABANDONED_AFTER_MS ? 'abandoned' : 'playing';
@@ -211,6 +210,30 @@ function migrateGamesTableWithoutState(db) {
 }
 
 /**
+ * Scores the games stored as 'quit', which were kept without a score and off the board, and marks them finished.
+ * A quit game is now scored like a game over. Runs in one transaction; a stored record that cannot be scored throws.
+ */
+function scoreStoredQuitGames(db) {
+  const quitGames = db.prepare("SELECT game_id, scoring_version, record FROM games WHERE state = 'quit'").all();
+  if (quitGames.length === 0) return;
+  const markFinished = db.prepare("UPDATE games SET state = 'finished', score = ?, client_score = ? WHERE game_id = ?");
+  db.exec('BEGIN');
+  try {
+    for (const game of quitGames) {
+      if (typeof game.record !== 'string') throw new Error(`quit game ${game.game_id} has no record`);
+      const record = JSON.parse(game.record);
+      const score = scoreGameRecord(getScoringVersion(game.scoring_version), record);
+      if (!Number.isFinite(score)) throw new Error(`non-finite score for quit game ${game.game_id}: ${score}`);
+      markFinished.run(score, finiteOrNull(record.finalScore), game.game_id);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/**
  * @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number,
  *   sentry: import('./sentry.mjs').SentryReporter | null, sentryIssuesUrl: string | null }} opts
  */
@@ -234,6 +257,7 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
   addCountryColumnIfMissing(db);
   addPausedColumnIfMissing(db);
   const maintenance = createMaintenance(db);
+  scoreStoredQuitGames(db);
   // Interim v1 scores live in the former scores table. Those with a scoring version become games rows once;
   // rows without one are on the old flat scale and are not carried over. The scores table is left in place.
   // This runs on every startup, so a scores-<id> row deleted from games is re-inserted unless its scores row is also deleted.
@@ -346,10 +370,6 @@ export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin
       return;
     }
 
-    if (finalChunk.final.reason === 'quit') {
-      finishGame.run('quit', null, null, ...summaryOf(record), JSON.stringify(record), gameId);
-      return;
-    }
     const score = scoreGameRecord(getScoringVersion(scoringVersion), record);
     if (!Number.isFinite(score)) {
       const text = `non-finite score for game ${gameId}: ${score}`;

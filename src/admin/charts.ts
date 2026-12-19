@@ -221,7 +221,7 @@ export function timelineGameName(name: string): string {
 export const SESSION_BAR_HEIGHT = 18;
 /** Narrowest a session segment is drawn, in view units, so a segment of one chunk stays visible. */
 export const SESSION_MIN_WIDTH = 2;
-/** Width in view units of the tick that marks a finished or quit game's last chunk. */
+/** Width in view units of the tick that marks a finished game's last chunk. */
 const SESSION_TICK_WIDTH = 3;
 /** Minutes between the gridlines of a session bar. */
 const SESSION_GRID_MINUTES = 15;
@@ -293,16 +293,14 @@ function sessionSegmentSvg(
 }
 
 /**
- * The end marker of a game: a tick at the last chunk for finished and quit games, a dashed tail from the last chunk
+ * The end marker of a game: a tick at the last chunk for finished games, a dashed tail from the last chunk
  * to abandonedAt for abandoned games, and nothing for games still in a session.
  */
 function sessionEndSvg(game: LiveTimelineGame, start: number, end: number, timeZone: string): string {
   switch (game.status) {
-    case 'finished':
-    case 'quit': {
+    case 'finished': {
       const x = fitInBar(sessionX(game.lastChunkAt, start, end), SESSION_TICK_WIDTH).toFixed(2);
-      const fill = game.status === 'finished' ? 'var(--finished)' : 'var(--quit)';
-      return `<rect x="${x}" y="0" width="${SESSION_TICK_WIDTH.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="${fill}">`
+      return `<rect x="${x}" y="0" width="${SESSION_TICK_WIDTH.toFixed(2)}" height="${SESSION_BAR_HEIGHT}" fill="var(--finished)">`
         + `<title>${game.status} ${clockText(game.lastChunkAt, timeZone)}</title></rect>`;
     }
     case 'abandoned': {

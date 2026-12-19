@@ -1,5 +1,5 @@
 // Read-only statistics over the games table for the /admin page.
-// Owns the definitions of started, finished, quit, abandoned, playing-now, paused-now, the live timeline, unique IPs, countries and settings
+// Owns the definitions of started, finished, abandoned, playing-now, paused-now, the live timeline, unique IPs, countries and settings
 // as written in the build spec (section 5), and the time ranges the page can request with their bucket layout.
 // Bucket boundaries and "today" follow the request's time zone (see localBuckets.mjs).
 // Does not write to the database.
@@ -119,18 +119,17 @@ function playerRows(db, { edges, inWindow, count, windowStart }) {
 }
 
 /**
- * Status of a game in the live roster at `now`, from its games row. `finished` and `quit` are the stored states.
+ * Status of a game in the live roster at `now`, from its games row. `finished` is the stored ended state.
  * A playing game is `abandoned` past `abandonedAfterMs` without a chunk, `silent` past ACTIVE_WITHIN_MS, and otherwise
  * `playing` when its paused column is 0 and `paused` when it is 1 or NULL. Any other state throws, as does a playing
  * game without a finite lastChunkAt.
  * @param {{ gameId: string, state: string, lastChunkAt: number | null, gamePaused: number | null }} game
  * @param {number} now
  * @param {number} abandonedAfterMs
- * @returns {'playing' | 'paused' | 'silent' | 'abandoned' | 'finished' | 'quit'}
+ * @returns {'playing' | 'paused' | 'silent' | 'abandoned' | 'finished'}
  */
 function liveStatus({ gameId, state, lastChunkAt, gamePaused }, now, abandonedAfterMs) {
   if (state === 'finished') return 'finished';
-  if (state === 'quit') return 'quit';
   if (state !== 'playing') throw new Error(`unknown game state: ${state}`);
   if (!Number.isFinite(lastChunkAt)) throw new Error(`playing game ${gameId} has no last_chunk_at`);
   const sinceLastChunk = now - lastChunkAt;
@@ -178,7 +177,7 @@ function sessionSegments(chunks, { now, extendToNow }) {
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {number} now
  * @param {number} abandonedAfterMs
- * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: 'playing' | 'paused' | 'silent' | 'abandoned' | 'finished' | 'quit', playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, segments: { from: number, to: number, paused: boolean }[] }[] }}
+ * @returns {{ start: number, end: number, games: { gameId: string, name: string, status: 'playing' | 'paused' | 'silent' | 'abandoned' | 'finished', playedAt: number, lastChunkAt: number, pausedSince: number | null, abandonedAt: number | null, segments: { from: number, to: number, paused: boolean }[] }[] }}
  */
 function liveTimeline(db, now, abandonedAfterMs) {
   const start = now - LIVE_TIMELINE_MS;
@@ -250,7 +249,6 @@ export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
     SELECT b.i AS bucket,
       COUNT(*) AS started,
       SUM(g.state = 'finished') AS finished,
-      SUM(g.state = 'quit') AS quit,
       SUM(g.state = 'playing' AND g.last_chunk_at < ?) AS abandoned,
       COUNT(DISTINCT g.ip) AS uniqueIps
     FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e
@@ -266,7 +264,7 @@ export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
   const unnamedGames = db.prepare(`SELECT COUNT(*) AS n FROM games
     WHERE played_at >= ? AND played_at < ? AND (name IS NULL OR name = '')`).get(...inWindow).n;
 
-  const settingsWhere = "state IN ('finished', 'quit') AND played_at >= ? AND played_at < ?";
+  const settingsWhere = "state = 'finished' AND played_at >= ? AND played_at < ?";
   const countBy = (expression) => Object.fromEntries(db.prepare(`SELECT ${expression} AS key, COUNT(*) AS n
     FROM games WHERE ${settingsWhere} GROUP BY key`).all(...inWindow).map((row) => [row.key, row.n]));
   const progressive = db.prepare(`SELECT
@@ -293,7 +291,6 @@ export function adminStats(db, { now, abandonedAfterMs, range, timeZone }) {
     gamesPerBucket: {
       started: series(rangeSpec.count, rowsByIndex, 'started'),
       finished: series(rangeSpec.count, rowsByIndex, 'finished'),
-      quit: series(rangeSpec.count, rowsByIndex, 'quit'),
       abandoned: series(rangeSpec.count, rowsByIndex, 'abandoned'),
     },
     uniqueIpsPerBucket: series(rangeSpec.count, rowsByIndex, 'uniqueIps'),

@@ -32,7 +32,7 @@ describe('defaultSelection', () => {
       player('F', { activeBuckets: 5 }),
     ];
     expect([...defaultSelection(players)]).toEqual([
-      ['F', 'started'], ['C', 'finished'], ['B', 'quit'], ['D', 'abandoned'], ['E', 'ips'],
+      ['F', 'started'], ['C', 'finished'], ['B', 'gold'], ['D', 'abandoned'], ['E', 'ips'],
     ]);
   });
 });
@@ -53,12 +53,12 @@ describe('toggleSelection', () => {
 
 describe('reconcileSelection', () => {
   it('keeps present players with their colours', () => {
-    const previous = new Map([['A', 'quit'], ['GONE', 'started']]);
-    expect([...reconcileSelection(previous, [player('A'), player('B')])]).toEqual([['A', 'quit']]);
+    const previous = new Map([['A', 'abandoned'], ['GONE', 'started']]);
+    expect([...reconcileSelection(previous, [player('A'), player('B')])]).toEqual([['A', 'abandoned']]);
   });
 
   it('falls back to the default when none remain', () => {
-    expect([...reconcileSelection(new Map([['GONE', 'quit']]), [player('B')])]).toEqual([['B', 'started']]);
+    expect([...reconcileSelection(new Map([['GONE', 'abandoned']]), [player('B')])]).toEqual([['B', 'started']]);
   });
 });
 
@@ -80,7 +80,7 @@ describe('sortPlayers', () => {
   });
 
   it('sorts selected players first when descending', () => {
-    expect(namesOf(sortPlayers(players, 'selected', 'descending', new Map([['C', 'quit']])))).toEqual(['C', 'A', 'B']);
+    expect(namesOf(sortPlayers(players, 'selected', 'descending', new Map([['C', 'abandoned']])))).toEqual(['C', 'A', 'B']);
   });
 });
 

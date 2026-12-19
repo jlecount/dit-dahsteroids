@@ -274,7 +274,7 @@ describe('stats', () => {
       expect(stats.buckets.at(-1).start).toBeLessThanOrEqual(Date.now());
       expect(stats.buckets.at(-1).start + DAY).toBeGreaterThan(Date.now());
       expect(stats.buckets[1].start - stats.buckets[0].start).toBe(DAY);
-      expect(stats.gamesPerBucket).toEqual({ started: zeros(7), finished: zeros(7), quit: zeros(7), abandoned: zeros(7) });
+      expect(stats.gamesPerBucket).toEqual({ started: zeros(7), finished: zeros(7), abandoned: zeros(7) });
       expect(stats.uniqueIpsPerBucket).toEqual(zeros(7));
       expect(stats.today).toEqual({ started: 0, uniqueIps: 0 });
       expect(stats.playingNow).toBe(0);
@@ -387,19 +387,19 @@ describe('stats', () => {
     });
   });
 
-  it('counts started, finished, quit and abandoned per bucket', async () => {
+  it('counts started, finished and abandoned per bucket', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();
       seedGame(dbPath, { state: 'finished', playedAt: now });
-      seedGame(dbPath, { state: 'quit', playedAt: now });
+      seedGame(dbPath, { state: 'finished', playedAt: now });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now - 11 * 60_000 });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, paused: 0 });
       seedGame(dbPath, { state: 'finished', playedAt: now - 31 * DAY });
       const stats = await getStats(base);
       const last = 6;
       expect(stats.gamesPerBucket.started[last]).toBe(4);
-      expect(stats.gamesPerBucket.finished[last]).toBe(1);
-      expect(stats.gamesPerBucket.quit[last]).toBe(1);
+      expect(stats.gamesPerBucket.finished[last]).toBe(2);
+      expect(stats.gamesPerBucket).not.toHaveProperty('quit');
       expect(stats.gamesPerBucket.abandoned[last]).toBe(1);
       expect(stats.playingNow).toBe(1);
       expect(stats.gamesPerBucket.started.reduce((a, b) => a + b, 0)).toBe(4);
@@ -452,11 +452,11 @@ describe('stats', () => {
     });
   });
 
-  it('counts settings over finished and quit games only', async () => {
+  it('counts settings over finished games only', async () => {
     await withServer({}, async ({ base, dbPath }) => {
       const now = Date.now();
       seedGame(dbPath, { state: 'finished', playedAt: now, mode: 'receive', difficulty: 'medium', progressive: 1, hints: 2, wpm: 22 });
-      seedGame(dbPath, { state: 'quit', playedAt: now, mode: 'send', difficulty: null, progressive: 0, hints: 0, wpm: 18 });
+      seedGame(dbPath, { state: 'finished', playedAt: now, mode: 'send', difficulty: null, progressive: 0, hints: 0, wpm: 18 });
       seedGame(dbPath, { state: 'playing', playedAt: now, lastChunkAt: now, mode: 'receive' });
       const { settings } = await getStats(base);
       expect(settings.mode).toEqual({ receive: 1, send: 1 });
@@ -474,7 +474,7 @@ describe('stats', () => {
       const old = todayStart - 20 * DAY;
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: old, country: 'FR' });
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: todayStart - 3 * DAY + 1000, durationSeconds: 100, country: 'US' });
-      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: todayStart, durationSeconds: 300, country: 'US' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: todayStart, durationSeconds: 300, country: 'US' });
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, durationSeconds: 600, country: 'DE' });
       seedGame(dbPath, { name: 'BRAVO', state: 'playing', playedAt: now, lastChunkAt: now });
       seedGame(dbPath, { name: 'CHARLIE', state: 'finished', playedAt: old, durationSeconds: 50 });
@@ -505,9 +505,9 @@ describe('stats', () => {
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now - 30 * DAY, ip: '9.9.9.9' });
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: '2.2.2.2' });
       seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: '1.1.1.1' });
-      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: now, ip: '2.2.2.2' });
-      seedGame(dbPath, { name: 'ALPHA', state: 'quit', playedAt: now, ip: null });
-      seedGame(dbPath, { name: 'BRAVO', state: 'quit', playedAt: now, ip: '3.3.3.3' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: '2.2.2.2' });
+      seedGame(dbPath, { name: 'ALPHA', state: 'finished', playedAt: now, ip: null });
+      seedGame(dbPath, { name: 'BRAVO', state: 'finished', playedAt: now, ip: '3.3.3.3' });
       const { players } = await getStats(base, '7d');
       expect(players[0].ips).toEqual([{ ip: '2.2.2.2', games: 2 }, { ip: '1.1.1.1', games: 1 }]);
       expect(players[1].ips).toEqual([{ ip: '3.3.3.3', games: 1 }]);
@@ -652,7 +652,7 @@ describe('stats', () => {
     it('liveTimeline derives status from state, last chunk age and paused', async () => {
       await withServer({}, async ({ base, dbPath }) => {
         const now = Date.now();
-        const ids = Object.fromEntries(['P', 'Q', 'N', 'S', 'A', 'F', 'U'].map((key) => [key, randomUUID()]));
+        const ids = Object.fromEntries(['P', 'Q', 'N', 'S', 'A', 'F'].map((key) => [key, randomUUID()]));
         const seedLive = (key, state, lastChunkAt, paused, body) => {
           seedGame(dbPath, { gameId: ids[key], state, playedAt: lastChunkAt - MINUTE, lastChunkAt, paused });
           seedChunk(dbPath, ids[key], 0, lastChunkAt, body);
@@ -663,12 +663,11 @@ describe('stats', () => {
         seedLive('S', 'playing', now - 90_000, 0, { paused: false });
         seedLive('A', 'playing', now - 11 * MINUTE, 0, { paused: false });
         seedLive('F', 'finished', now - 20 * MINUTE, 0, { paused: false });
-        seedLive('U', 'quit', now - 30 * MINUTE, 0, { paused: false });
         const { liveTimeline, playingNow, pausedNow } = await getStats(base);
         const statusById = Object.fromEntries(liveTimeline.games.map((g) => [g.gameId, g.status]));
         expect(statusById).toEqual({
           [ids.P]: 'playing', [ids.Q]: 'paused', [ids.N]: 'paused', [ids.S]: 'silent',
-          [ids.A]: 'abandoned', [ids.F]: 'finished', [ids.U]: 'quit',
+          [ids.A]: 'abandoned', [ids.F]: 'finished',
         });
         expect(playingNow).toBe(liveTimeline.games.filter((g) => g.status === 'playing').length);
         expect(pausedNow).toBe(liveTimeline.games.filter((g) => g.status === 'paused').length);

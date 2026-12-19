@@ -3,7 +3,7 @@
 import { dateTimeText, localDaysBetween } from './localTime';
 import type { PlayerStats } from './statsTypes';
 
-export const PLAYER_COLOR_VARS = ['started', 'finished', 'quit', 'abandoned', 'ips', 'wpm'] as const;
+export const PLAYER_COLOR_VARS = ['started', 'finished', 'gold', 'abandoned', 'ips', 'wpm'] as const;
 export const MAX_SELECTED = 6;
 export const DEFAULT_SELECTED = 5;
 

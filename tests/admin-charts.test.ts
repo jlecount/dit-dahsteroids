@@ -18,12 +18,12 @@ describe('stackedBarsSvg', () => {
   it('draws one rect per non-zero value with a title', () => {
     const svg = stackedBarsSvg(['2026-12-14', '2026-12-15'], [
       { label: 'finished', values: [1, 0], colorVar: 'finished' },
-      { label: 'quit', values: [2, 3], colorVar: 'quit' },
+      { label: 'abandoned', values: [2, 3], colorVar: 'abandoned' },
     ], 'Games per day');
     expect(svg).toMatch(/^<svg/);
     expect(countRects(svg)).toBe(3);
     expect(svg).toContain('<title>finished 2026-12-14: 1</title>');
-    expect(svg).toContain('<title>quit 2026-12-15: 3</title>');
+    expect(svg).toContain('<title>abandoned 2026-12-15: 3</title>');
   });
 
   it('draws an empty chart for all-zero data', () => {
@@ -157,7 +157,7 @@ describe('bucketTitleText', () => {
 describe('lineChartSvg', () => {
   const lines = [
     { label: 'ALPHA', values: [0, 2], colorVar: 'started' },
-    { label: 'B<R>', values: [1, 1], colorVar: 'quit' },
+    { label: 'B<R>', values: [1, 1], colorVar: 'abandoned' },
   ];
 
   it('draws one polyline per line, scaled to the axis', () => {
@@ -296,12 +296,6 @@ describe('sessionBarSvg', () => {
     expect(svg).toContain('<rect x="140.00" y="0" width="3.00" height="18" fill="var(--finished)"><title>finished 12:14 PM</title></rect>');
   });
 
-  it('caps a quit game with a tick at its last chunk', () => {
-    const svg = sessionBarSvg(game({ status: 'quit', lastChunkAt: at(43) }), START, END, LA);
-    expect(svg).toContain('<title>quit 12:43 PM</title>');
-    expect(svg).toContain('fill="var(--quit)"');
-  });
-
   it('draws a dashed abandoned tail from the last chunk to abandonedAt', () => {
     const svg = sessionBarSvg(game({
       status: 'abandoned',
@@ -319,7 +313,6 @@ describe('sessionBarSvg', () => {
       const svg = sessionBarSvg(game({ status, pausedSince: status === 'paused' ? at(5) : null }), START, END, LA);
       expect(svg).not.toContain('stroke-dasharray');
       expect(svg).not.toContain('var(--finished)');
-      expect(svg).not.toContain('var(--quit)');
     }
   });
 

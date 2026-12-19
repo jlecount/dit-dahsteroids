@@ -22,7 +22,6 @@
       /* Series colours: distinct hues, each above 7:1 contrast on the panel background. */
       --started: #6ec8ff;
       --finished: #7dffc4;
-      --quit: #f4ff3a;
       --abandoned: #ff4fa3;
       --ips: #b79bff;
       --wpm: #ff8a3c;
@@ -165,7 +164,6 @@
     .live-sessions .status-paused { color: var(--paused); }
     .live-sessions .status-silent { color: var(--dim); }
     .live-sessions .status-finished { color: var(--finished); }
-    .live-sessions .status-quit { color: var(--quit); }
     .live-sessions .status-abandoned { color: var(--abandoned); }
     .axis-labels { display: flex; justify-content: space-between; }
     .session-bar { display: block; width: 100%; height: 18px; }
@@ -430,7 +428,6 @@
         <span class="hatch-swatch">paused</span>
         <span style="--swatch: var(--ended-bar)">ended</span>
         <span style="--swatch: var(--finished)">finished</span>
-        <span style="--swatch: var(--quit)">quit</span>
         <span class="dashed-swatch">abandoned</span>
       </div>
     </section>
@@ -500,7 +497,7 @@
         <div><h3>Hints</h3><ul class="meters" id="settings-hints"></ul></div>
         <div>
           <h3>CW speed (WPM)</h3>
-          <ul class="meters" id="settings-wpm" aria-label="Finished and quit games by CW speed"></ul>
+          <ul class="meters" id="settings-wpm" aria-label="Finished games by CW speed"></ul>
           <p class="note" id="settings-wpm-range"></p>
         </div>
       </div>
