@@ -144,10 +144,13 @@ if [[ "${SKIP_MAINTENANCE:-0}" != "1" ]]; then
   wait_for_idle_and_put_up_maintenance
 fi
 
-echo "Redeploying '$PORTAINER_STACK_NAME' (id=$id) from $(jq -r .GitConfig.ReferenceName <<<"$stack")"
+# Portainer stores an empty ReferenceName when the stack follows the repo's default branch.
+git_source=$(jq -r '.GitConfig | "\(.URL) @ \(if (.ReferenceName // "") == "" then "default branch" else .ReferenceName end)"' <<<"$stack")
+echo "Redeploying '$PORTAINER_STACK_NAME' (id=$id) from $git_source"
 out=$(curl "${curl_opts[@]}" -X PUT -H 'Content-Type: application/json' -d "$body" \
   "$base/stacks/$id/git/redeploy?endpointId=$endpoint") || fail "redeploy request failed: $out"
-echo "Done."
+deployed_commit=$(jq -r '.GitConfig.ConfigHash // empty' <<<"$out" 2>/dev/null) || deployed_commit=""
+echo "Done.${deployed_commit:+ Deployed commit ${deployed_commit:0:12}.}"
 
 wait_for_healthz
 
