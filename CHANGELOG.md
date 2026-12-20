@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.5
+
+- Settings: Sign out during a game asks to end the game first. Cancel keeps the game and the session; OK ends the game, sends its final chunk, then signs out. Before, the paused game kept sending chunks that the server refused with 403 `not_signed_in`.
+
 ## 1.7.4
 
 - Registration form: Email comes before Password.
