@@ -8,7 +8,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring
 import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
-import { nudgeText, registeredElsewhereText, signInLinkLabel, unexpectedFailureText } from './accountText';
+import { nudgeText, registeredElsewhereParts, registeredElsewhereText, signInLinkLabel, unexpectedFailureText } from './accountText';
 
 /** How long the welcome-back line shows before setup finishes. */
 const WELCOME_BACK_MS = 1500;
@@ -273,6 +273,8 @@ export interface OnboardingHooks {
   onCallsignEntered: (callsign: string) => Promise<boolean>;
   /** Resolves true when the callsign has an account the browser's session does not own. Next then stays on the callsign step. */
   isRegisteredElsewhere: (callsign: string) => Promise<boolean>;
+  /** The Sign in link in the registered-elsewhere message was pressed: leave setup for the sign-in page. */
+  onSignIn: () => void;
   /** Resolves true when the register step follows the callsign step. Setup then continues there, even on the welcome-back path. */
   needsRegistrationStep: (callsign: string) => Promise<boolean>;
   /** The registration page for the callsign. `onDone` runs when the player registers or skips. */
@@ -514,7 +516,12 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
     message.textContent = '';
     try {
       if (await h.isRegisteredElsewhere(callsign)) {
-        message.textContent = registeredElsewhereText;
+        const signIn = document.createElement('button');
+        signIn.type = 'button';
+        signIn.className = 'link';
+        signIn.textContent = registeredElsewhereParts.link;
+        signIn.addEventListener('click', h.onSignIn);
+        message.replaceChildren(registeredElsewhereParts.before, signIn, registeredElsewhereParts.after);
         next.disabled = false;
         return;
       }

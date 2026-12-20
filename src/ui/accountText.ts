@@ -24,7 +24,10 @@ export function noGoogleAccountText(callsign: string): string {
   return `No account uses this Google login. Register ${callsign} with it?`;
 }
 
-export const registeredElsewhereText = 'That callsign is registered. Sign in or pick another.';
+/** The registered-elsewhere line split around "Sign in", so setup can show those words as a link to the sign-in page. */
+export const registeredElsewhereParts = { before: 'That callsign is registered. ', link: 'Sign in', after: ' or pick another.' } as const;
+
+export const registeredElsewhereText = registeredElsewhereParts.before + registeredElsewhereParts.link + registeredElsewhereParts.after;
 
 export const signedOutNotice = 'Signed out. Sign in to save your scores.';
 

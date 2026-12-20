@@ -314,13 +314,13 @@ function openRegistration(callsign: string, back: () => void): void {
   show(registrationPage(callsign, back), back);
 }
 
-/** Shows the sign-in page. `back` runs on Cancel and after a sign-in. */
-function openSignIn(back: () => void = showStart): void {
+/** Shows the sign-in page. `back` runs on Cancel; `afterSignIn` runs after a sign-in. */
+function openSignIn(back: () => void = showStart, afterSignIn: () => void = back): void {
   show(accountPageWhenReady((googleClientId) => signInPanel({
     googleClientId,
     api: accountApi,
     browserCallsign: loadCallsign() || null,
-    onSignedIn: (callsign) => { accountEstablished(callsign); back(); },
+    onSignedIn: (callsign) => { accountEstablished(callsign); afterSignIn(); },
     onRegisterWithGoogle: () => openRegistration(loadCallsign(), showStart),
     // Registration is for a callsign: without one in this browser, setup asks for it first and offers registration.
     onRegister: () => (loadCallsign() ? openRegistration(loadCallsign(), back) : startOnboarding()),
@@ -609,6 +609,8 @@ function startOnboarding(): void {
     onChange: changeLive,
     onCallsign: saveCallsign,
     isRegisteredElsewhere,
+    // Signing in finishes setup: the account's settings replace the ones setup would choose.
+    onSignIn: () => openSignIn(startOnboarding, () => { markOnboarded(); showStart(); }),
     needsRegistrationStep,
     registration: (callsign, onDone) => registrationPage(callsign, onDone),
     onCallsignEntered: async (callsign) => {

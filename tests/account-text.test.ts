@@ -13,6 +13,7 @@ import {
   offlineText,
   passwordResetSentText,
   refusalText,
+  registeredElsewhereParts,
   registeredElsewhereText,
   registeredText,
   emailChangedText,
@@ -45,6 +46,12 @@ describe('accountText', () => {
 
   it('holds the registered-elsewhere line', () => {
     expect(registeredElsewhereText).toBe('That callsign is registered. Sign in or pick another.');
+  });
+
+  it('splits the registered-elsewhere line around its Sign in link', () => {
+    const { before, link, after } = registeredElsewhereParts;
+    expect(link).toBe('Sign in');
+    expect(before + link + after).toBe(registeredElsewhereText);
   });
 
   it('holds the signed-out notice', () => {
