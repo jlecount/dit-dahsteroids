@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.3
+
+- Setup: when the callsign is registered, `Sign in` in the message opens the sign-in page. Cancel returns to setup; signing in finishes setup and goes to the title screen.
+
 ## 1.7.2
 
 - Sign-in screen: the title link reads `Sign in / Register`. The sign-in panel always shows a Register link; without a callsign in the browser it starts setup.
