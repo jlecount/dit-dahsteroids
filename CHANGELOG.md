@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.2
+
+- Sign-in screen: the title link reads `Sign in / Register`. The sign-in panel always shows a Register link; without a callsign in the browser it starts setup.
+- A Google login that no account uses gets its own step with Register and Back.
+- Account forms are one column with labels above inputs. The Google button is the same width as the column.
+
 ## 1.7.1
 
 - Fixes Google sign-in answering 503 `google_unavailable` in the Docker deployment: the app has no internet route, so it could not fetch Google's signing keys. Password-reset mail through Resend failed the same way.
