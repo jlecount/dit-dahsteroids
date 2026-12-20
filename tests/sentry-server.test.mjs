@@ -107,6 +107,22 @@ describe('createSentryReporter', () => {
     });
   });
 
+  it('captureException appends the error cause to the exception value', () => {
+    const { calls, post } = recordingPost();
+    const cause = Object.assign(new Error('getaddrinfo ENOTFOUND www.googleapis.com'), { code: 'ENOTFOUND' });
+    reporterWith(post).captureException(new TypeError('fetch failed', { cause }));
+    expect(eventOf(calls[0]).exception.values[0]).toMatchObject({
+      type: 'TypeError',
+      value: 'fetch failed (cause: ENOTFOUND getaddrinfo ENOTFOUND www.googleapis.com)',
+    });
+  });
+
+  it('captureException appends a non-Error cause as text', () => {
+    const { calls, post } = recordingPost();
+    reporterWith(post).captureException(new Error('outer', { cause: 'inner reason' }));
+    expect(eventOf(calls[0]).exception.values[0].value).toBe('outer (cause: inner reason)');
+  });
+
   it('throws when relayTimeoutMs is not a positive number', () => {
     const { post } = recordingPost();
     expect(() => createSentryReporter({ dsn: DSN, relayUrl: RELAY, release: RELEASE, post })).toThrow('relayTimeoutMs must be a positive number');

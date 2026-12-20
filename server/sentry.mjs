@@ -88,7 +88,7 @@ export function createSentryReporter({ dsn, relayUrl, release, post, relayTimeou
         const stack = isError && typeof error.stack === 'string' ? { stack: error.stack } : {};
         return {
           ...baseEvent('error'),
-          exception: { values: [{ type: isError ? error.name : 'Error', value: isError ? error.message : String(error) }] },
+          exception: { values: [{ type: isError ? error.name : 'Error', value: exceptionValue(error) }] },
           extra: { ...stack, ...extra },
         };
       });
@@ -98,6 +98,15 @@ export function createSentryReporter({ dsn, relayUrl, release, post, relayTimeou
     },
     forward,
   };
+}
+
+/** The error's message, followed by its cause when it has one (fetch reports "fetch failed" and puts the reason there). */
+function exceptionValue(error) {
+  if (!(error instanceof Error)) return String(error);
+  if (error.cause === undefined) return error.message;
+  const { cause } = error;
+  const causeText = cause instanceof Error ? [cause.code, cause.message].filter(Boolean).join(' ') : String(cause);
+  return `${error.message} (cause: ${causeText})`;
 }
 
 const requireEnv = (env, name) => {

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { createGoogleIdTokenVerifier } from '../server/googleIdToken.mjs';
+import { createServer } from 'node:http';
+import { createGoogleIdTokenVerifier, fetchGoogleSigningKeys } from '../server/googleIdToken.mjs';
 
 const CLIENT_ID = 'test-client-id.apps.googleusercontent.com';
 const KEY_ID = 'test-key-1';
@@ -130,5 +131,36 @@ describe('google id token verifier', () => {
     keys = [rotatedJwk];
     const token = tokenWith(validPayload(), { header: { kid: 'rotated-key' }, key: rotated.privateKey });
     expect(await verify(token)).toEqual({ sub: 'google-sub-1' });
+  });
+});
+
+describe('fetchGoogleSigningKeys', () => {
+  /** Serves `body` with `cacheControl` at /keys on a local port, and records each requested path. */
+  async function withKeysServer({ body, cacheControl }, run) {
+    const paths = [];
+    const server = createServer((req, res) => {
+      paths.push(req.url);
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': cacheControl });
+      res.end(JSON.stringify(body));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      await run(`http://127.0.0.1:${server.address().port}/keys`, paths);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  it('reads the keys and their max-age from the given URL', async () => {
+    await withKeysServer({ body: { keys: [publicJwk] }, cacheControl: 'public, max-age=19567, must-revalidate' }, async (url, paths) => {
+      expect(await fetchGoogleSigningKeys(url)).toEqual({ keys: [publicJwk], maxAgeSeconds: 19567 });
+      expect(paths).toEqual(['/keys']);
+    });
+  });
+
+  it('throws when the response has no max-age', async () => {
+    await withKeysServer({ body: { keys: [publicJwk] }, cacheControl: 'no-cache' }, async (url) => {
+      await expect(fetchGoogleSigningKeys(url)).rejects.toThrow('google signing keys response has no max-age in Cache-Control');
+    });
   });
 });

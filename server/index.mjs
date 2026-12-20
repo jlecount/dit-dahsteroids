@@ -27,12 +27,17 @@ const authConfig = readAuthConfig(process.env);
 // RESEND_API_KEY=off logs reset links to stdout instead of mailing them (local development).
 const sendPasswordResetMail = authConfig.resendApiKey === 'off'
   ? async (to, link) => console.log(`password reset link for ${to}: ${link}`)
-  : createPasswordResetMailer({ apiKey: authConfig.resendApiKey, from: authConfig.resendFrom, post: fetch });
+  : createPasswordResetMailer({
+    apiKey: authConfig.resendApiKey,
+    from: authConfig.resendFrom,
+    emailsUrl: authConfig.resendEmailsUrl,
+    post: fetch,
+  });
 const auth = {
   googleClientId: authConfig.googleClientId,
   verifyGoogleIdToken: createGoogleIdTokenVerifier({
     clientId: authConfig.googleClientId,
-    fetchKeys: fetchGoogleSigningKeys,
+    fetchKeys: () => fetchGoogleSigningKeys(authConfig.googleSigningKeysUrl),
     now: Date.now,
   }),
   sendPasswordResetMail,

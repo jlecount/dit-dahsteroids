@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1
+
+- Fixes Google sign-in answering 503 `google_unavailable` in the Docker deployment: the app has no internet route, so it could not fetch Google's signing keys. Password-reset mail through Resend failed the same way.
+- New `outbound-forwarder` container (nginx) on the backend and egress networks. It forwards `GET /google/oauth2/v3/certs` to Google and `POST /resend/emails` to Resend, and answers 404 to every other path.
+- The server refuses to start unless `GOOGLE_SIGNING_KEYS_URL` is set, and unless `RESEND_EMAILS_URL` is set when `RESEND_API_KEY` is not `off`. Both must be http(s) URLs. `docker-compose.yml` sets them to the forwarder; no Portainer stack variable changes.
+- Errors reported to Sentry include their cause, so `fetch failed` shows the network reason.
+
 ## 1.7.0
 
 - Accounts are optional. A callsign can be registered with a password or with Google. Registered players sign in and out; sign-in state persists across visits until sign-out or a password reset.

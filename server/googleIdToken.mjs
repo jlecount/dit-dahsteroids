@@ -3,7 +3,6 @@
 // Does not decide what the sub means for accounts; auth.mjs does that.
 import { createPublicKey, verify } from 'node:crypto';
 
-export const GOOGLE_SIGNING_KEYS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const ACCEPTED_ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 const SIGNING_ALGORITHM = 'RS256';
 const MAX_AGE_PATTERN = /(?:^|,)\s*max-age=(\d+)/i;
@@ -92,11 +91,11 @@ export function createGoogleIdTokenVerifier({ clientId, fetchKeys, now }) {
 }
 
 /**
- * Fetches Google's signing keys. The cache lifetime is the max-age directive of the response's Cache-Control header.
+ * Fetches Google's signing keys from `url` (Google's certs endpoint, or a forwarder for it). The cache lifetime is the max-age directive of the response's Cache-Control header.
  * @returns {Promise<GoogleSigningKeys>}
  */
-export async function fetchGoogleSigningKeys() {
-  const response = await fetch(GOOGLE_SIGNING_KEYS_URL);
+export async function fetchGoogleSigningKeys(url) {
+  const response = await fetch(url);
   if (!response.ok) throw new Error(`google signing keys request failed: HTTP ${response.status}`);
   const match = MAX_AGE_PATTERN.exec(response.headers.get('cache-control') ?? '');
   if (match === null) throw new Error('google signing keys response has no max-age in Cache-Control');

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPasswordResetMailer } from '../server/resendMail.mjs';
 
-const RESEND_URL = 'https://api.resend.com/emails';
+const RESEND_URL = 'http://outbound-forwarder:8080/resend/emails';
 const okResponse = { ok: true, status: 200 };
 const failedResponse = (status) => ({ ok: false, status });
 const mailerWith = (response) => {
@@ -10,12 +10,12 @@ const mailerWith = (response) => {
     calls.push({ url, init });
     return response;
   };
-  const sendPasswordResetMail = createPasswordResetMailer({ apiKey: 're_test_key', from: 'Dit Dah <noreply@example.test>', post });
+  const sendPasswordResetMail = createPasswordResetMailer({ apiKey: 're_test_key', from: 'Dit Dah <noreply@example.test>', emailsUrl: RESEND_URL, post });
   return { sendPasswordResetMail, calls };
 };
 
 describe('createPasswordResetMailer', () => {
-  it('posts the reset mail to the Resend emails endpoint with the bearer key', async () => {
+  it('posts the reset mail to the configured emails URL with the bearer key', async () => {
     const { sendPasswordResetMail, calls } = mailerWith(okResponse);
     await sendPasswordResetMail('op@example.com', 'https://dit.example.test/?reset=abc');
     expect(calls).toHaveLength(1);

@@ -6,9 +6,10 @@ Everything needed to build and run the game with its shared leaderboard. Run eve
 |---|---|
 | `Dockerfile` | Builds the game, then a small Node image that serves it and the score API. |
 | `Dockerfile.dockerignore` | Keeps `node_modules`, docs, tests and so on out of the build context. |
-| `docker-compose.yml` | The real deployment: the app, a Cloudflare Tunnel and Sentry Relay. |
+| `docker-compose.yml` | The real deployment: the app, a Cloudflare Tunnel, Sentry Relay and the outbound forwarder. |
 | `docker-compose.local.yml` | Local testing override: the app only, on `http://localhost:8080`. |
 | `relay/config.yml` | Sentry Relay config (proxy mode), built into the `relay` image by `relay/Dockerfile`. |
+| `outbound-forwarder/nginx.conf` | nginx config for the app's requests to Google and Resend, built into the `outbound-forwarder` image by `outbound-forwarder/Dockerfile`. |
 | `.env.example` | Template for `docker/.env`, which is gitignored. |
 
 ## Start locally
@@ -59,12 +60,28 @@ Set these in `docker/.env`. Compose reads that file automatically.
 
 The server also reads `PORT` (8080) and `DB_PATH` (`/data/scores.db`). The image sets both, so you shouldn't need to change them.
 
+The server also requires `GOOGLE_SIGNING_KEYS_URL` and `RESEND_EMAILS_URL` (the second may be empty when `RESEND_API_KEY` is `off`). Compose sets both, so they do not go in `.env`: `docker-compose.yml` points them at the outbound forwarder, and the local override points them at Google and Resend directly.
+
 ## Sentry
 
-Server and browser errors go to Sentry through the `relay` container (Sentry Relay in proxy mode, pinned to `getsentry/relay:26.4.0`). The app has no route to the internet. Only `relay` and `cloudflared` are on `egress`; Relay's upstream is `https://sentry.io/`.
+Server and browser errors go to Sentry through the `relay` container (Sentry Relay in proxy mode, pinned to `getsentry/relay:26.4.0`). The app has no route to the internet. Only `relay`, `cloudflared` and `outbound-forwarder` are on `egress`; Relay's upstream is `https://sentry.io/`.
 
 - `relay` runs in the real deployment and is parked behind a profile in the local override.
 - Config: `relay/config.yml`. It is copied into the image by `relay/Dockerfile`, because Portainer git stacks cannot bind-mount files from the repo. It needs no credentials in proxy mode.
+
+## Outbound forwarder
+
+The app is only on the internal `backend` network, so it reaches Google and Resend through the `outbound-forwarder` container (nginx, pinned to `nginxinc/nginx-unprivileged:1.30.6-alpine`), which is on `backend` and `egress`. It forwards two requests and answers 404 to every other path:
+
+| Path on the forwarder | Method | Upstream |
+|---|---|---|
+| `/google/oauth2/v3/certs` | GET | `https://www.googleapis.com/oauth2/v3/certs` (signing keys for Google sign-in) |
+| `/resend/emails` | POST | `https://api.resend.com/emails` (password-reset mail) |
+
+- TLS to the upstreams is verified against the image's CA bundle. Upstream hostnames are re-resolved through Docker's DNS.
+- `Cache-Control` passes through unchanged; the app takes the key cache lifetime from its `max-age`.
+- A new outbound call from the app needs a location in `outbound-forwarder/nginx.conf`.
+- The forwarder runs in the real deployment and is parked behind a profile in the local override.
 
 ## Useful commands
 

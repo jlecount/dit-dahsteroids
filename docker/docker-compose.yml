@@ -23,8 +23,12 @@ services:
       RESEND_API_KEY: "${RESEND_API_KEY-}"
       RESEND_FROM: "${RESEND_FROM-}"
       SITE_URL: "${SITE_URL-}"
+      # The app has no internet route; these two endpoints are reached through outbound-forwarder.
+      GOOGLE_SIGNING_KEYS_URL: http://outbound-forwarder:8080/google/oauth2/v3/certs
+      RESEND_EMAILS_URL: http://outbound-forwarder:8080/resend/emails
     depends_on:
       - relay
+      - outbound-forwarder
     volumes:
       - scores:/data
     # No published port: the cloudflared service below is the only way in. To test locally without
@@ -72,10 +76,26 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # nginx forwarding exactly two requests from the app: GET Google's ID token signing keys and POST Resend's emails
+  # endpoint. Every other path answers 404. Config: docker/outbound-forwarder/nginx.conf, built into the image.
+  outbound-forwarder:
+    build:
+      context: outbound-forwarder
+    image: dit-dahsteroids-outbound-forwarder:latest
+    restart: unless-stopped
+    # backend so the app can reach it; egress so it can reach Google and Resend.
+    networks: [backend, egress]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   backend:
-    internal: true   # no route out; only app, cloudflared and relay are on it
-  egress: {}         # bridge so cloudflared can reach Cloudflare and relay can reach Sentry
+    internal: true   # no route out; only app, cloudflared, relay and outbound-forwarder are on it
+  egress: {}         # bridge so cloudflared, relay and outbound-forwarder can reach the internet
 
 volumes:
   scores:

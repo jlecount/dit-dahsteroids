@@ -19,11 +19,16 @@ services:
       RESEND_API_KEY: "off"
       SITE_URL: http://localhost:8080
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID-}"
-    # Drops the base file's dependency on relay, which is parked below.
+      # The app is on egress here, so it reaches Google directly; the forwarder is parked below.
+      GOOGLE_SIGNING_KEYS_URL: https://www.googleapis.com/oauth2/v3/certs
+      RESEND_EMAILS_URL: https://api.resend.com/emails
+    # Drops the base file's dependencies on relay and outbound-forwarder, which are parked below.
     depends_on: !reset []
 
-  # Park the tunnel and Relay behind a profile nobody enables, so only docker-compose.yml starts them.
+  # Park the tunnel, Relay and the forwarder behind a profile nobody enables, so only docker-compose.yml starts them.
   cloudflared:
     profiles: [never]
   relay:
+    profiles: [never]
+  outbound-forwarder:
     profiles: [never]

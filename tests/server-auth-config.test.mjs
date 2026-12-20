@@ -8,16 +8,43 @@ const fullEnv = {
   RESEND_API_KEY: 're_test_key',
   RESEND_FROM: 'Dit Dah <noreply@example.test>',
   SITE_URL: 'https://dit-dahsteroids.example.test',
+  GOOGLE_SIGNING_KEYS_URL: 'http://outbound-forwarder:8080/google/oauth2/v3/certs',
+  RESEND_EMAILS_URL: 'http://outbound-forwarder:8080/resend/emails',
 };
 
 describe('readAuthConfig', () => {
-  it('returns the four settings when all are present', () => {
+  it('returns the six settings when all are present', () => {
     expect(readAuthConfig(fullEnv)).toEqual({
       googleClientId: 'client-id.apps.googleusercontent.com',
       resendApiKey: 're_test_key',
       resendFrom: 'Dit Dah <noreply@example.test>',
       siteUrl: 'https://dit-dahsteroids.example.test',
+      googleSigningKeysUrl: 'http://outbound-forwarder:8080/google/oauth2/v3/certs',
+      resendEmailsUrl: 'http://outbound-forwarder:8080/resend/emails',
     });
+  });
+
+  it('throws when GOOGLE_SIGNING_KEYS_URL is missing', () => {
+    expect(() => readAuthConfig({ ...fullEnv, GOOGLE_SIGNING_KEYS_URL: undefined })).toThrow('GOOGLE_SIGNING_KEYS_URL is required');
+  });
+
+  it('throws when GOOGLE_SIGNING_KEYS_URL is not an http(s) URL, naming the value', () => {
+    expect(() => readAuthConfig({ ...fullEnv, GOOGLE_SIGNING_KEYS_URL: 'certs' }))
+      .toThrow('GOOGLE_SIGNING_KEYS_URL must be an http(s) URL, got "certs"');
+  });
+
+  it('throws when RESEND_EMAILS_URL is missing and the key is not "off"', () => {
+    expect(() => readAuthConfig({ ...fullEnv, RESEND_EMAILS_URL: undefined })).toThrow('RESEND_EMAILS_URL is required');
+  });
+
+  it('throws when RESEND_EMAILS_URL is not an http(s) URL, naming the value', () => {
+    expect(() => readAuthConfig({ ...fullEnv, RESEND_EMAILS_URL: 'ftp://x.y/emails' }))
+      .toThrow('RESEND_EMAILS_URL must be an http(s) URL, got "ftp://x.y/emails"');
+  });
+
+  it('accepts RESEND_API_KEY=off without RESEND_EMAILS_URL and returns an empty resendEmailsUrl', () => {
+    const config = readAuthConfig({ ...fullEnv, RESEND_API_KEY: 'off', RESEND_FROM: undefined, RESEND_EMAILS_URL: undefined });
+    expect(config.resendEmailsUrl).toBe('');
   });
 
   it('throws when GOOGLE_CLIENT_ID is missing', () => {
