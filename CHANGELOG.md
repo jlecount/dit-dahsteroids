@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0
+
+- What's New: the title screen shows `★ NEW FEATURES SINCE YOU LAST PLAYED ★` when there are entries the player has not seen; a visitor who has not finished setup and has never opened What's New sees `★ WHAT'S NEW IN THE GAME ★`; otherwise it shows a plain `What's new` link.
+- What's New screen: one entry per card, oldest first, opening on the oldest unseen entry, with Previous and Next, and a count of new changes. The screen is fed by `PLAYER_NEWS.md`. Authors add a `PLAYER_NEWS.md` entry only for features to promote. `pnpm test` fails on a malformed entry or an unknown link.
+- A More details link on a What's New entry opens How to Play at the linked section.
+- How to Play: new section Registering your callsign.
+- The seen state is stored per browser in localStorage under `dit-dahsteroids.player-news-seen.v1`. Players onboarded before this release start from 1.5.0.
+- The What's New screen background shows a single character visit at random intervals, sometimes the kitten chased by the ghost. It does not run under `prefers-reduced-motion`.
+
 ## 1.8.0
 
 - An email address works only after its owner confirms it. Registration and Change email mail a link (`/?confirm=<token>`, valid 24 hours); the Confirm Email page confirms on a button press, not on opening the link. An expired link offers Send a new link.
