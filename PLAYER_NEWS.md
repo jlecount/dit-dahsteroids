@@ -1,5 +1,11 @@
 # Player news
 
+## 1.4.0 · 2026-12-18
+
+### Feature: Leaderboard details
+
+The title screen shows the high scores for your mode, difficulty and progressive setting, and the arrows below the list browse all 16 boards. Hover over a score, or Tab to it, to see that game's settings, character set and longest streak.
+
 ## 1.6.0 · 2026-12-19
 
 ### Feature: Improved Koch gameplay

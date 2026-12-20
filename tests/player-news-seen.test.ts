@@ -30,9 +30,9 @@ describe('unseenNewsCount', () => {
     expect(unseenNewsCount(ENTRIES, '1.9.0', true)).toBe(0);
   });
 
-  it('counts entries above 1.5.0 for an onboarded player with no stored version', () => {
+  it('counts entries above 1.3.0 for an onboarded player with no stored version', () => {
     expect(unseenNewsCount(ENTRIES, null, true)).toBe(3);
-    expect(unseenNewsCount([entry('1.5.0'), entry('1.6.0'), ...ENTRIES], null, true)).toBe(4);
+    expect(unseenNewsCount([entry('1.3.0'), entry('1.4.0'), ...ENTRIES], null, true)).toBe(4);
   });
 
   it('is zero for a player who has not finished setup and has no stored version', () => {

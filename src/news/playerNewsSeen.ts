@@ -5,7 +5,7 @@
 import { compareVersions, isVersion, type PlayerNewsEntry } from './playerNewsLog';
 
 /** Players onboarded before the news feature shipped are treated as having seen this version. */
-export const ONBOARDED_BEFORE_NEWS_VERSION = '1.5.0';
+export const ONBOARDED_BEFORE_NEWS_VERSION = '1.3.0';
 
 /**
  * Number of entries newer than the player's seen version.

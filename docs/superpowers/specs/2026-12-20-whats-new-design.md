@@ -57,7 +57,7 @@ One entry: **Claim your callsign** (1.7.0, 2026-12-19), with the copy shown abov
 - **Unseen entries:** entries whose version is greater than the stored version (semver comparison).
 - **Opening What's New** stores the newest entry's version. The title item stops pulsing. Starting a game without opening the list does not mark anything seen.
 - **New players:** finishing or skipping setup (the places that call `markOnboarded()`) stores the newest entry's version, so a new player starts with nothing new.
-- **Players onboarded before this ships** (`isOnboarded()` is true, and no stored version) are treated as having seen `1.5.0`. On their first visit, every entry from 1.6.0 on shows as NEW.
+- **Players onboarded before this ships** (`isOnboarded()` is true, and no stored version) are treated as having seen `1.3.0`. On their first visit, every entry from 1.4.0 on shows as NEW.
 - An entry added later with a version at or below a player's stored version never shows as NEW to that player. New entries use the version they ship in, so this only affects backfilled entries.
 
 ## Title screen
@@ -121,7 +121,7 @@ Storing the log on the server was ruled out: the bundle already ships with the p
 - Per-browser seen state.
 - A separate, curated player log containing only features to promote.
 - Entry format: date, `Feature: <title>`, a few lines of copy, optional "More details here" link into the game.
-- Returning players start from 1.5.0.
+- Returning players start from 1.3.0.
 - Launch entry: Claim your callsign, with the copy above.
 - How to Play section titled `REGISTERING YOUR CALLSIGN`.
 - Title item: slow gold pulse (option A). A first-time visitor gets the pulsing item too, reading `WHAT'S NEW IN THE GAME`.
