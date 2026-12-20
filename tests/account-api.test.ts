@@ -41,25 +41,51 @@ describe('AccountApi.whoAmI', () => {
   });
 
   it('answers signed-in with the method and email', async () => {
-    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'password', email: 'op@example.com' }));
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'password', email: 'op@example.com', pendingEmail: null }));
 
     expect(await new AccountApi(fetchFn).whoAmI()).toEqual({
       kind: 'signed-in',
       callsign: 'K1ABC',
       method: 'password',
       email: 'op@example.com',
+      pendingEmail: null,
     });
   });
 
   it('answers signed-in with a null email for a Google account without one', async () => {
-    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'google', email: null }));
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'google', email: null, pendingEmail: null }));
 
     expect(await new AccountApi(fetchFn).whoAmI()).toEqual({
       kind: 'signed-in',
       callsign: 'K1ABC',
       method: 'google',
       email: null,
+      pendingEmail: null,
     });
+  });
+
+  it('answers the pending email when one awaits confirmation', async () => {
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'password', email: 'old@example.com', pendingEmail: 'new@example.com' }));
+
+    expect(await new AccountApi(fetchFn).whoAmI()).toEqual({
+      kind: 'signed-in',
+      callsign: 'K1ABC',
+      method: 'password',
+      email: 'old@example.com',
+      pendingEmail: 'new@example.com',
+    });
+  });
+
+  it('throws when pendingEmail is absent', async () => {
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'password', email: 'op@example.com' }));
+
+    await expect(new AccountApi(fetchFn).whoAmI()).rejects.toThrow('pendingEmail');
+  });
+
+  it('throws when pendingEmail is neither a string nor null', async () => {
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', method: 'password', email: 'op@example.com', pendingEmail: 7 }));
+
+    await expect(new AccountApi(fetchFn).whoAmI()).rejects.toThrow('pendingEmail');
   });
 
   it('answers offline when the request fails', async () => {
@@ -271,25 +297,133 @@ describe('AccountApi.resetPassword', () => {
 });
 
 describe('AccountApi.changeEmail', () => {
-  it('puts the email as JSON and answers ok with no callsign on 204', async () => {
+  it('puts the email and password as JSON and answers ok with no callsign on 204', async () => {
     const { fetchFn, calls } = fakeFetch(empty(204));
 
-    const result = await new AccountApi(fetchFn).changeEmail('new@example.com');
+    const result = await new AccountApi(fetchFn).changeEmail('new@example.com', 'hunter2hunter2');
 
     expect(calls[0]!.url).toBe('./api/auth/email');
     expect(calls[0]!.init?.method).toBe('PUT');
     expect(new Headers(calls[0]!.init?.headers).get('Content-Type')).toBe('application/json');
-    expect(sentBody(calls[0]!)).toEqual({ email: 'new@example.com' });
+    expect(sentBody(calls[0]!)).toEqual({ email: 'new@example.com', password: 'hunter2hunter2' });
+    expect(result).toEqual({ kind: 'ok', callsign: null });
+  });
+
+  it('answers refused with bad_credentials on 401', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'bad_credentials' }, 401));
+
+    expect(await new AccountApi(fetchFn).changeEmail('new@example.com', 'wrong')).toEqual({ kind: 'refused', error: 'bad_credentials' });
+  });
+
+  it('answers refused with email_taken on 409', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'email_taken' }, 409));
+
+    expect(await new AccountApi(fetchFn).changeEmail('taken@example.com', 'hunter2hunter2')).toEqual({
+      kind: 'refused',
+      error: 'email_taken',
+    });
+  });
+
+  it('answers offline when the request fails', async () => {
+    expect(await new AccountApi(fakeFetch(new TypeError('Failed to fetch')).fetchFn).changeEmail('a@b', 'x')).toEqual({ kind: 'offline' });
+  });
+});
+
+describe('AccountApi.confirmEmail', () => {
+  it('posts the token as JSON', async () => {
+    const { fetchFn, calls } = fakeFetch(json({ callsign: 'K1ABC', email: 'op@example.com' }));
+
+    await new AccountApi(fetchFn).confirmEmail('confirm-token');
+
+    expect(calls[0]!.url).toBe('./api/auth/email-confirmations');
+    expect(calls[0]!.init?.method).toBe('POST');
+    expect(new Headers(calls[0]!.init?.headers).get('Content-Type')).toBe('application/json');
+    expect(sentBody(calls[0]!)).toEqual({ token: 'confirm-token' });
+  });
+
+  it('answers confirmed with the callsign and email on 200', async () => {
+    const { fetchFn } = fakeFetch(json({ callsign: 'K1ABC', email: 'op@example.com' }));
+
+    expect(await new AccountApi(fetchFn).confirmEmail('confirm-token')).toEqual({
+      kind: 'confirmed',
+      callsign: 'K1ABC',
+      email: 'op@example.com',
+    });
+  });
+
+  it('answers refused with invalid_token on 400', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'invalid_token' }, 400));
+
+    expect(await new AccountApi(fetchFn).confirmEmail('stale')).toEqual({ kind: 'refused', error: 'invalid_token' });
+  });
+
+  it('answers refused with link_expired on 410', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'link_expired' }, 410));
+
+    expect(await new AccountApi(fetchFn).confirmEmail('old')).toEqual({ kind: 'refused', error: 'link_expired' });
+  });
+
+  it('answers refused with email_taken on 409', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'email_taken' }, 409));
+
+    expect(await new AccountApi(fetchFn).confirmEmail('taken')).toEqual({ kind: 'refused', error: 'email_taken' });
+  });
+
+  it('answers offline on 503 and when the request fails', async () => {
+    expect(await new AccountApi(fakeFetch(empty(503)).fetchFn).confirmEmail('t')).toEqual({ kind: 'offline' });
+    expect(await new AccountApi(fakeFetch(new TypeError('Failed to fetch')).fetchFn).confirmEmail('t')).toEqual({ kind: 'offline' });
+  });
+
+  it('throws on a 200 body without a callsign and email', async () => {
+    await expect(new AccountApi(fakeFetch(json({ callsign: 'K1ABC' })).fetchFn).confirmEmail('t')).rejects.toThrow('email');
+  });
+});
+
+describe('AccountApi.resendConfirmationByToken', () => {
+  it('posts the token as JSON to the resend route and resolves on 202', async () => {
+    const { fetchFn, calls } = fakeFetch(empty(202));
+
+    await new AccountApi(fetchFn).resendConfirmationByToken('confirm-token');
+
+    expect(calls[0]!.url).toBe('./api/auth/email-confirmations/resend');
+    expect(calls[0]!.init?.method).toBe('POST');
+    expect(sentBody(calls[0]!)).toEqual({ token: 'confirm-token' });
+  });
+
+  it('throws unless the server answers 202', async () => {
+    await expect(new AccountApi(fakeFetch(empty(500)).fetchFn).resendConfirmationByToken('t')).rejects.toThrow('HTTP 500');
+  });
+
+  it('throws when the request fails', async () => {
+    await expect(new AccountApi(fakeFetch(new TypeError('Failed to fetch')).fetchFn).resendConfirmationByToken('t')).rejects.toThrow('offline');
+  });
+});
+
+describe('AccountApi.resendMyConfirmation', () => {
+  it('posts to the mine route without a body and answers ok with no callsign on 202', async () => {
+    const { fetchFn, calls } = fakeFetch(empty(202));
+
+    const result = await new AccountApi(fetchFn).resendMyConfirmation();
+
+    expect(calls[0]!.url).toBe('./api/auth/email-confirmations/mine');
+    expect(calls[0]!.init?.method).toBe('POST');
+    expect(calls[0]!.init?.body).toBeUndefined();
     expect(result).toEqual({ kind: 'ok', callsign: null });
   });
 
   it('answers refused with not_signed_in on 401', async () => {
     const { fetchFn } = fakeFetch(json({ error: 'not_signed_in' }, 401));
 
-    expect(await new AccountApi(fetchFn).changeEmail('new@example.com')).toEqual({ kind: 'refused', error: 'not_signed_in' });
+    expect(await new AccountApi(fetchFn).resendMyConfirmation()).toEqual({ kind: 'refused', error: 'not_signed_in' });
+  });
+
+  it('answers refused with no_pending_email on 409', async () => {
+    const { fetchFn } = fakeFetch(json({ error: 'no_pending_email' }, 409));
+
+    expect(await new AccountApi(fetchFn).resendMyConfirmation()).toEqual({ kind: 'refused', error: 'no_pending_email' });
   });
 
   it('answers offline when the request fails', async () => {
-    expect(await new AccountApi(fakeFetch(new TypeError('Failed to fetch')).fetchFn).changeEmail('a@b')).toEqual({ kind: 'offline' });
+    expect(await new AccountApi(fakeFetch(new TypeError('Failed to fetch')).fetchFn).resendMyConfirmation()).toEqual({ kind: 'offline' });
   });
 });

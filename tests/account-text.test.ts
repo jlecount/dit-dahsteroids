@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as accountTextExports from '../src/ui/accountText';
 import {
   callsignRequiredText,
   continueLabel,
@@ -17,6 +18,18 @@ import {
   registeredElsewhereText,
   registeredText,
   emailChangedText,
+  confirmAfterSignInText,
+  confirmEmailHeading,
+  confirmEmailPrompt,
+  confirmationRenewedText,
+  confirmationSentText,
+  emailConfirmedText,
+  linkExpiredResendLabel,
+  requestNewResetLinkText,
+  resendLabel,
+  resetGoesToText,
+  unconfirmedEmailText,
+  emailStatusLine,
   registrationBenefits,
   registrationHeading,
   signedOutNotice,
@@ -82,12 +95,60 @@ describe('accountText panel messages', () => {
     expect(passwordResetSentText).toBe('If an account matches, a reset link is on its way.');
   });
 
-  it('builds the registered confirmation from the email', () => {
-    expect(registeredText('player@example.com')).toBe('Registered. Password-reset links go to player@example.com.');
+  it('no longer holds a callsign hint for accounts that registered before 1.8.0', () => {
+    expect('passwordResetBeforeConfirmationHint' in accountTextExports).toBe(false);
   });
 
-  it('builds the email-changed confirmation from the email', () => {
-    expect(emailChangedText('new@example.com')).toBe('Email changed. Password-reset links go to new@example.com.');
+  it('builds the registered confirmation from the email', () => {
+    expect(registeredText('player@example.com')).toBe('Registered. Confirm your email: a link is on its way to player@example.com.');
+  });
+
+  it('builds the email-changed confirmation from the new email', () => {
+    expect(emailChangedText('new@example.com')).toBe('Confirm the new address: a link is on its way to new@example.com.');
+  });
+
+  it('holds the confirmation-sent line', () => {
+    expect(confirmationSentText).toBe('A new link is on its way.');
+  });
+
+  it('holds the renewed-link line', () => {
+    expect(confirmationRenewedText).toBe('If the link can still be renewed, a new one is on its way.');
+  });
+
+  it('holds the resend button label', () => {
+    expect(resendLabel).toBe('Resend');
+  });
+
+  it('holds the expired-link resend label', () => {
+    expect(linkExpiredResendLabel).toBe('Send a new link');
+  });
+});
+
+describe('accountText confirmation messages', () => {
+  it('heads the confirmation screen', () => {
+    expect(confirmEmailHeading).toBe('CONFIRM EMAIL');
+  });
+
+  it('prompts for confirmation of the address', () => {
+    expect(confirmEmailPrompt).toBe('Confirm this email address for your account.');
+  });
+
+  it('builds the confirmed line from the email and callsign', () => {
+    expect(emailConfirmedText('op@example.com', 'K1ABC')).toBe('Email confirmed: op@example.com for K1ABC.');
+  });
+
+  it('builds the unconfirmed-email line from the pending address', () => {
+    expect(unconfirmedEmailText('new@example.com')).toBe('Email new@example.com is not confirmed');
+  });
+
+  it('builds the reset-destination line from the email and pending address', () => {
+    expect(resetGoesToText('old@example.com', 'new@example.com')).toBe(
+      'Reset links go to old@example.com until new@example.com is confirmed',
+    );
+  });
+
+  it('holds the sign-in confirmation prompt', () => {
+    expect(confirmAfterSignInText).toBe('Signed in. Confirm your email to use password reset.');
   });
 
   it('holds the Google-unavailable note', () => {
@@ -133,6 +194,25 @@ describe('accountText refusal lines for every auth route code', () => {
   });
 });
 
+describe('accountText confirmation and reset refusal lines', () => {
+  it.each([
+    ['invalid_token', 'That link is invalid or has already been used.'],
+    ['link_expired', 'This link has expired.'],
+    ['no_pending_email', 'There is no email waiting for confirmation.'],
+    ['email_pending_limit', 'This email is waiting for confirmation on too many accounts. Use another email.'],
+  ])('maps %s', (code, line) => {
+    expect(refusalText(code)).toBe(line);
+  });
+
+  it('does not name password reset in the shared invalid_token line', () => {
+    expect(refusalText('invalid_token')).not.toContain('Forgot password');
+  });
+
+  it('holds the new-reset-link hint for the new-password page', () => {
+    expect(requestNewResetLinkText).toBe('Request a new link from Sign in → Forgot password.');
+  });
+});
+
 describe('accountText unexpected failure', () => {
   it('holds the generic line for a request that threw', () => {
     expect(unexpectedFailureText).toBe('Something went wrong. Try again.');
@@ -142,5 +222,23 @@ describe('accountText unexpected failure', () => {
 describe('accountText continue line', () => {
   it('holds the continue label', () => {
     expect(continueLabel).toBe('Continue');
+  });
+});
+
+describe('emailStatusLine', () => {
+  it('shows nothing when the account has a confirmed email and no pending one', () => {
+    expect(emailStatusLine('op@x.test', null)).toBeNull();
+  });
+
+  it('shows the unconfirmed line when only a pending email is set', () => {
+    expect(emailStatusLine(null, 'op@x.test')).toBe('Email op@x.test is not confirmed');
+  });
+
+  it('shows the reset line when a confirmed and a pending email are both set', () => {
+    expect(emailStatusLine('old@x.test', 'new@x.test')).toBe('Reset links go to old@x.test until new@x.test is confirmed');
+  });
+
+  it('shows nothing when no email is set', () => {
+    expect(emailStatusLine(null, null)).toBeNull();
   });
 });

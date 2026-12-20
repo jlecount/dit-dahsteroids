@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.mjs';
 import { readAuthConfig } from './authConfig.mjs';
 import { createGoogleIdTokenVerifier, fetchGoogleSigningKeys } from './googleIdToken.mjs';
-import { createPasswordResetMailer } from './resendMail.mjs';
+import { createAccountMailer, createStdoutMailer } from './accountMail.mjs';
 import { createSentryReporter, readSentryConfig, RELAY_POST_TIMEOUT_MS } from './sentry.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,10 +24,10 @@ const sentry = sentryConfig === null ? null : createSentryReporter({
 });
 
 const authConfig = readAuthConfig(process.env);
-// RESEND_API_KEY=off logs reset links to stdout instead of mailing them (local development).
-const sendPasswordResetMail = authConfig.resendApiKey === 'off'
-  ? async (to, link) => console.log(`password reset link for ${to}: ${link}`)
-  : createPasswordResetMailer({
+// RESEND_API_KEY=off logs every account mail's link to stdout instead of sending it (local development).
+const mailer = authConfig.resendApiKey === 'off'
+  ? createStdoutMailer((line) => console.log(line))
+  : createAccountMailer({
     apiKey: authConfig.resendApiKey,
     from: authConfig.resendFrom,
     emailsUrl: authConfig.resendEmailsUrl,
@@ -40,7 +40,7 @@ const auth = {
     fetchKeys: () => fetchGoogleSigningKeys(authConfig.googleSigningKeysUrl),
     now: Date.now,
   }),
-  sendPasswordResetMail,
+  mailer,
   siteUrl: authConfig.siteUrl,
 };
 

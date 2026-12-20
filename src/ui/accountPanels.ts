@@ -1,19 +1,28 @@
 /**
- * Account screens: registration, sign-in, password-reset request, new password and change email. Each returns a card element and
- * runs its requests through an AccountApi. The panels own the form state and the copy shown for each result; the
- * callers own what happens after success (where the player goes next).
+ * Account screens: registration, sign-in, password-reset request, new password, change email and confirm email. Each returns a
+ * card element and runs its requests through an AccountApi. The panels own the form state and the copy shown for each
+ * result; the callers own what happens after success (where the player goes next). The exported outcome functions hold
+ * the decisions a panel makes from a result, so they can be tested without a DOM.
  */
 import type { AccountApi, AccountResult } from '../training/accountApi';
+import { completePasswordSignIn } from '../training/accountSession';
 import { MAX_NAME_LENGTH, cleanName } from '../training/highscores';
 import { esc } from './escape';
 import { renderGoogleButton } from './googleButton';
 import {
   callsignRequiredText,
+  confirmAfterSignInText,
+  confirmEmailHeading,
+  confirmEmailPrompt,
+  confirmationRenewedText,
+  confirmationSentText,
   continueLabel,
   emailChangedText,
+  emailConfirmedText,
   googleCallsignFirstText,
   googleRegistrationHeading,
   googleUnavailableText,
+  linkExpiredResendLabel,
   noAccountPrompt,
   noGoogleAccountText,
   offlineText,
@@ -23,6 +32,8 @@ import {
   registeredText,
   registrationBenefits,
   registrationHeading,
+  requestNewResetLinkText,
+  resendLabel,
   unexpectedFailureText,
 } from './accountText';
 
@@ -36,12 +47,22 @@ export interface RegistrationPanelOptions {
   skipLabel: string;
 }
 
+export interface ConfirmEmailPanelOptions {
+  api: AccountApi;
+  /** The token from the mailed confirmation link. */
+  token: string;
+  onDone: () => void;
+}
+
 export interface SignInPanelOptions {
   googleClientId: string;
   api: AccountApi;
   /** The callsign stored in this browser, or null when it has none. */
   browserCallsign: string | null;
+  /** Runs as soon as the server accepts a sign-in: the browser takes on the account. */
   onSignedIn: (callsign: string) => void;
+  /** Runs when the sign-in page is done: right after onSignedIn, or after the confirmation step. Navigation only. */
+  onSignInFinished: () => void;
   /** Registers the browser's callsign under a Google credential that has no account yet. */
   onRegisterWithGoogle: (credential: string) => void;
   /** Opens registration for a password or Google account. */
@@ -63,12 +84,18 @@ export interface NewPasswordPanelOptions {
 
 export interface ChangeEmailPanelOptions {
   api: AccountApi;
-  /** The email on the account now, shown above the field. */
-  currentEmail: string;
+  /** The confirmed email on the account, shown above the field. Null while the account has none confirmed yet. */
+  currentEmail: string | null;
   onDone: () => void;
 }
 
 type FailedResult = Exclude<AccountResult, { kind: 'ok' }>;
+
+/** A status line: its text, and whether it takes the danger colour. */
+export interface StatusLine {
+  text: string;
+  isError: boolean;
+}
 
 /** Writes a status line; error lines take the danger colour. */
 function showMessage(line: HTMLElement, text: string, isError: boolean): void {
@@ -79,6 +106,51 @@ function showMessage(line: HTMLElement, text: string, isError: boolean): void {
 /** The one-line message for a result that did not succeed. */
 function failureText(result: FailedResult): string {
   return result.kind === 'offline' ? offlineText : refusalText(result.error);
+}
+
+/** The status line for a request that mails a new confirmation link. */
+export function resendResultText(result: AccountResult): StatusLine {
+  if (result.kind === 'ok') return { text: confirmationSentText, isError: false };
+  return { text: failureText(result), isError: true };
+}
+
+/** The outcome of a mailed confirmation link. `renewable` means the link has expired and a new one can be requested. */
+export type ConfirmEmailOutcome =
+  | { kind: 'confirmed'; text: string }
+  | { kind: 'renewable'; text: string }
+  | { kind: 'failed'; text: string };
+
+/** Confirms the address for a mailed token. Only an expired link offers a new one. */
+export async function confirmEmailOutcome(api: Pick<AccountApi, 'confirmEmail'>, token: string): Promise<ConfirmEmailOutcome> {
+  const result = await api.confirmEmail(token);
+  if (result.kind === 'confirmed') return { kind: 'confirmed', text: emailConfirmedText(result.email, result.callsign) };
+  if (result.kind === 'offline') return { kind: 'failed', text: offlineText };
+  if (result.error === 'link_expired') return { kind: 'renewable', text: refusalText(result.error) };
+  return { kind: 'failed', text: refusalText(result.error) };
+}
+
+/**
+ * The status line after a request for a new confirmation link. A request that cannot be made (offline, or a status other
+ * than 202) throws in AccountApi; it shows the offline line, the same as a password-reset request.
+ */
+export async function renewConfirmation(api: Pick<AccountApi, 'resendConfirmationByToken'>, token: string): Promise<StatusLine> {
+  try {
+    await api.resendConfirmationByToken(token);
+  } catch {
+    return { text: offlineText, isError: true };
+  }
+  return { text: confirmationRenewedText, isError: false };
+}
+
+/** True when a change-email result clears the password field: the password was refused, so it must be typed again. */
+export function clearsPasswordAfter(result: AccountResult): boolean {
+  return result.kind === 'refused' && result.error === 'bad_credentials';
+}
+
+/** The message for a failed new-password request. Under an invalid token it also says where to request a new link. */
+export function newPasswordFailureText(result: FailedResult): string {
+  if (result.kind === 'refused' && result.error === 'invalid_token') return `${refusalText(result.error)} ${requestNewResetLinkText}`;
+  return failureText(result);
 }
 
 /** The callsign of a successful account write. The server sends it on every write that signs in. */
@@ -176,7 +248,7 @@ export function registrationPanel(options: RegistrationPanelOptions): HTMLElemen
 }
 
 export function signInPanel(options: SignInPanelOptions): HTMLElement {
-  const { api, browserCallsign, onSignedIn } = options;
+  const { api, browserCallsign, onSignedIn, onSignInFinished } = options;
   const el = document.createElement('div');
   el.className = 'card account-panel';
   el.innerHTML = `
@@ -192,6 +264,10 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
       </form>
       <p class="account-switch">${esc(noAccountPrompt)} <button type="button" class="link account-register">Register</button></p>
     </div>
+    <div class="account-confirm-step" hidden>
+      <p class="account-small">${esc(confirmAfterSignInText)}</p>
+      <div class="row"><button type="button" class="account-confirm-resend">${esc(resendLabel)}</button><button type="button" class="account-confirm-continue">${esc(continueLabel)}</button></div>
+    </div>
     <div class="account-no-google" hidden>
       <p class="account-no-google-text"></p>
       <div class="account-form account-callsign-row" hidden>
@@ -206,6 +282,7 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
   const message = el.querySelector<HTMLElement>('.account-message')!;
   const form = el.querySelector<HTMLFormElement>('.account-form')!;
   const signInSection = el.querySelector<HTMLElement>('.account-sign-in')!;
+  const confirmStep = el.querySelector<HTMLElement>('.account-confirm-step')!;
   const cancelRow = el.querySelector<HTMLElement>('.account-cancel-row')!;
   const noGoogleSection = el.querySelector<HTMLElement>('.account-no-google')!;
   const noGoogleText = el.querySelector<HTMLElement>('.account-no-google-text')!;
@@ -224,6 +301,14 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
   /** True when the Register action needs a callsign typed in the panel, because the browser has none usable. */
   let callsignNeeded = false;
 
+  /** Shows the step that offers a new confirmation link before the sign-in finishes. */
+  const showConfirmationStep = (): void => {
+    signInSection.hidden = true;
+    cancelRow.hidden = true;
+    confirmStep.hidden = false;
+    showMessage(message, '', false);
+  };
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void runPanelRequest(el, message, async () => {
@@ -233,8 +318,20 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
         showMessage(message, failureText(result), true);
         return;
       }
-      onSignedIn(callsignOf(result));
+      const outcome = await completePasswordSignIn(callsignOf(result), onSignedIn, () => api.whoAmI());
+      if (outcome === 'confirm-email') showConfirmationStep();
+      else onSignInFinished();
     });
+  });
+
+  el.querySelector('.account-confirm-resend')!.addEventListener('click', () => {
+    void runPanelRequest(el, message, async () => {
+      const line = resendResultText(await api.resendMyConfirmation());
+      showMessage(message, line.text, line.isError);
+    });
+  });
+  el.querySelector('.account-confirm-continue')!.addEventListener('click', () => {
+    onSignInFinished();
   });
 
   /** Asks whether the browser's callsign can take a new Google registration, then shows the no-account section. */
@@ -267,6 +364,7 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
         return;
       }
       onSignedIn(callsignOf(result));
+      onSignInFinished();
     });
   });
 
@@ -298,6 +396,7 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
         return;
       }
       onSignedIn(callsignOf(result));
+      onSignInFinished();
     });
   });
 
@@ -363,7 +462,7 @@ export function newPasswordPanel(options: NewPasswordPanelOptions): HTMLElement 
       const password = String(new FormData(form).get('password'));
       const result = await options.api.resetPassword(options.token, password);
       if (result.kind !== 'ok') {
-        showMessage(message, failureText(result), true);
+        showMessage(message, newPasswordFailureText(result), true);
         return;
       }
       options.onDone();
@@ -377,32 +476,84 @@ export function changeEmailPanel(options: ChangeEmailPanelOptions): HTMLElement 
   el.className = 'card account-panel';
   el.innerHTML = `
     <h2>CHANGE EMAIL</h2>
-    <p class="account-hint">Current email: <span class="account-current-email">${esc(options.currentEmail)}</span></p>
+    <p class="account-hint account-current-line" ${options.currentEmail === null ? 'hidden' : ''}>Current email: <span class="account-current-email">${esc(options.currentEmail ?? '')}</span></p>
     <form class="account-form">
       <label class="account-field"><span>New email</span><input name="email" type="email" autocomplete="email" required></label>
+      <label class="account-field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
       <div class="row"><button type="submit">Change email</button><button type="button" class="link account-done">Back</button></div>
     </form>
     <p class="account-message" role="status"></p>`;
 
   const message = el.querySelector<HTMLElement>('.account-message')!;
   const form = el.querySelector<HTMLFormElement>('.account-form')!;
-  const currentEmail = el.querySelector<HTMLElement>('.account-current-email')!;
 
+  // The current line keeps the confirmed address: the old address stays until the new one is confirmed.
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     void runPanelRequest(el, message, async () => {
-      const email = String(new FormData(form).get('email')).trim();
-      const result = await options.api.changeEmail(email);
+      const fields = new FormData(form);
+      const email = String(fields.get('email')).trim();
+      const result = await options.api.changeEmail(email, String(fields.get('password')));
       if (result.kind !== 'ok') {
+        if (clearsPasswordAfter(result)) form.querySelector<HTMLInputElement>('input[name=password]')!.value = '';
         showMessage(message, failureText(result), true);
         return;
       }
-      currentEmail.textContent = email.toLowerCase();
       form.reset();
       showMessage(message, emailChangedText(email.toLowerCase()), false);
     });
   });
 
   el.querySelector('.account-done')!.addEventListener('click', options.onDone);
+  return el;
+}
+
+/**
+ * The page a mailed confirmation link opens. Confirming is a POST made by the Confirm button, so opening the link changes
+ * nothing. An expired link offers a new one; a finished confirmation offers Continue.
+ */
+export function confirmEmailPanel(options: ConfirmEmailPanelOptions): HTMLElement {
+  const el = document.createElement('div');
+  el.className = 'card account-panel';
+  el.innerHTML = `
+    <h2>${esc(confirmEmailHeading)}</h2>
+    <p class="account-hint">${esc(confirmEmailPrompt)}</p>
+    <form class="account-form">
+      <div class="row"><button type="submit">Confirm</button></div>
+    </form>
+    <p class="account-message" role="status"></p>
+    <div class="row account-renew" hidden><button type="button" class="account-renew-button">${esc(linkExpiredResendLabel)}</button></div>
+    <div class="row account-continue" hidden><button type="button" class="account-continue-button">${esc(continueLabel)}</button></div>`;
+
+  const message = el.querySelector<HTMLElement>('.account-message')!;
+  const form = el.querySelector<HTMLFormElement>('.account-form')!;
+  const renewRow = el.querySelector<HTMLElement>('.account-renew')!;
+  const continueRow = el.querySelector<HTMLElement>('.account-continue')!;
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void runPanelRequest(el, message, async () => {
+      const outcome = await confirmEmailOutcome(options.api, options.token);
+      if (outcome.kind === 'confirmed') {
+        showMessage(message, outcome.text, false);
+        form.hidden = true;
+        continueRow.hidden = false;
+        return;
+      }
+      showMessage(message, outcome.text, true);
+      if (outcome.kind === 'renewable') {
+        form.hidden = true;
+        renewRow.hidden = false;
+      }
+    });
+  });
+
+  el.querySelector('.account-renew-button')!.addEventListener('click', () => {
+    void runPanelRequest(el, message, async () => {
+      const line = await renewConfirmation(options.api, options.token);
+      showMessage(message, line.text, line.isError);
+    });
+  });
+  el.querySelector('.account-continue-button')!.addEventListener('click', options.onDone);
   return el;
 }

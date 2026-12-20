@@ -32,6 +32,41 @@ export function resetTokenFromSearch(search: string): string | null {
   return token === null || token === '' ? null : token;
 }
 
+/** The token of a `?confirm=` parameter, or null when the parameter is absent or empty. */
+export function confirmTokenFromSearch(search: string): string | null {
+  const token = new URLSearchParams(search).get('confirm');
+  return token === null || token === '' ? null : token;
+}
+
+/**
+ * True when a session read after a password sign-in shows an account whose only email is still pending. Its password
+ * resets have no address until the pending one is confirmed. An unreadable session does not prompt.
+ */
+export function needsConfirmationAfterSignIn(who: WhoAmIResult): boolean {
+  return who.kind === 'signed-in' && who.email === null && who.pendingEmail !== null;
+}
+
+/**
+ * Finishes a password sign-in the server accepted. The account is established first, so a failed session read or an
+ * early exit from the confirmation step leaves the browser signed in. Returns 'confirm-email' when the player is
+ * offered the confirmation step, 'finished' otherwise. A session read that throws is logged and does not prompt.
+ */
+export async function completePasswordSignIn(
+  callsign: string,
+  establish: (callsign: string) => void,
+  readSession: () => Promise<WhoAmIResult>,
+): Promise<'confirm-email' | 'finished'> {
+  establish(callsign);
+  let who: WhoAmIResult;
+  try {
+    who = await readSession();
+  } catch (err) {
+    console.error('account: session read after sign-in failed', err);
+    return 'finished';
+  }
+  return needsConfirmationAfterSignIn(who) ? 'confirm-email' : 'finished';
+}
+
 /** Where the account callsign is persisted. */
 export interface AccountCallsignStore {
   load(): string;

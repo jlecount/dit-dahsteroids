@@ -8,7 +8,9 @@ import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring
 import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
-import { nudgeText, registeredElsewhereParts, registeredElsewhereText, signInLinkLabel, unexpectedFailureText } from './accountText';
+import type { AccountResult } from '../training/accountApi';
+import { emailStatusLine, nudgeText, registeredElsewhereParts, registeredElsewhereText, resendLabel, signInLinkLabel, unexpectedFailureText } from './accountText';
+import { resendResultText } from './accountPanels';
 
 /** How long the welcome-back line shows before setup finishes. */
 const WELCOME_BACK_MS = 1500;
@@ -54,8 +56,13 @@ export interface SettingsAccount {
   isRegisteredElsewhere: (callsign: string) => Promise<boolean>;
   /** Ends the session. Rejects when the request cannot be made. */
   onSignOut: () => Promise<void>;
-  /** Resolves the email of a signed-in password account, or null when the account has none to change (Google, or signed out). */
-  passwordAccountEmail: () => Promise<string | null>;
+  /**
+   * Resolves the confirmed and pending emails of a signed-in password account, or null when the account has no email to
+   * change (Google, or signed out). Either email may be null: a migrated account can have only a pending one.
+   */
+  passwordAccountEmails: () => Promise<{ email: string | null; pendingEmail: string | null } | null>;
+  /** Mails a confirmation link for the account's pending email. */
+  onResendConfirmation: () => Promise<AccountResult>;
   /** Opens the change-email screen. */
   onChangeEmail: () => void;
 }
@@ -101,7 +108,7 @@ export function settingsPanel(
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
-      <label for="callsign">Callsign</label><div><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table" ${account.signedInAs !== null ? 'readonly' : ''}>${account.signedInAs !== null ? `<p class="account-small">Signed in as ${esc(account.signedInAs)} · <button id="sign-out" type="button" class="link">Sign out</button><span id="change-email-slot" hidden> · <button id="change-email" type="button" class="link">Change email</button></span></p>` : ''}</div>
+      <label for="callsign">Callsign</label><div><input id="callsign" type="text" value="${esc(callsign)}" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false" placeholder="used on the high score table" ${account.signedInAs !== null ? 'readonly' : ''}>${account.signedInAs !== null ? `<p class="account-small">Signed in as ${esc(account.signedInAs)} · <button id="sign-out" type="button" class="link">Sign out</button><span id="change-email-slot" hidden> · <button id="change-email" type="button" class="link">Change email</button></span></p><p class="account-small" id="email-pending" hidden><span id="email-pending-text"></span> · <button id="resend-confirmation" type="button" class="link">${esc(resendLabel)}</button></p><p class="account-small" id="resend-status" role="status"></p>` : ''}</div>
       <label for="theme">Theme</label><select id="theme">${themeOptions}</select>
       <label for="clear-history">Training history</label><div><button id="clear-history" type="button">Clear history</button></div>
     </div>
@@ -169,11 +176,33 @@ export function settingsPanel(
     });
   }
   if (account.signedInAs !== null) {
-    account.passwordAccountEmail().then(
-      (email) => { if (email !== null) q('change-email-slot').hidden = false; },
+    account.passwordAccountEmails().then(
+      (emails) => {
+        if (emails === null) return;
+        q('change-email-slot').hidden = false;
+        const line = emailStatusLine(emails.email, emails.pendingEmail);
+        if (line !== null) {
+          q('email-pending-text').textContent = line;
+          q('email-pending').hidden = false;
+        }
+      },
       (err: unknown) => console.error('settings: account email read failed', err),
     );
     q('change-email').addEventListener('click', account.onChangeEmail);
+    q('resend-confirmation').addEventListener('click', () => {
+      account.onResendConfirmation().then(
+        (result) => {
+          const line = resendResultText(result);
+          q('resend-status').textContent = line.text;
+          q('resend-status').classList.toggle('error', line.isError);
+        },
+        (err: unknown) => {
+          console.error('settings: confirmation resend failed', err);
+          q('resend-status').textContent = unexpectedFailureText;
+          q('resend-status').classList.add('error');
+        },
+      );
+    });
   }
   q('cancel').addEventListener('click', onClose);
   q('clear-history').addEventListener('click', () => {

@@ -11,12 +11,22 @@ export function fakeAuth(overrides = {}) {
       if (!idToken.startsWith('google:')) throw new Error('invalid google token: fixture accepts only google:<sub>');
       return { sub: idToken.slice('google:'.length) };
     },
-    sendPasswordResetMail: async (to, link) => {
-      sentMail.push({ to, link });
+    mailer: {
+      sendConfirmation: async ({ to, callsign, link }) => {
+        sentMail.push({ kind: 'confirmation', to, callsign, link });
+      },
+      sendPasswordReset: async ({ to, callsign, link, confirmsAddress }) => {
+        sentMail.push({ kind: 'reset', to, callsign, link, confirmsAddress });
+      },
+      sendEmailChangeNotice: async ({ to, callsign, newAddress }) => {
+        sentMail.push({ kind: 'email_change_notice', to, callsign, newAddress });
+      },
     },
     siteUrl: 'http://localhost:8080',
     authRateLimitPerMin: 1000,
     passwordResetRateLimitPerMin: 1000,
+    mailCapsPerAddress: { confirmation: 5, reset: 5, email_change_notice: 3 },
+    mailCapPerClient: 20,
     ...overrides,
   };
 }

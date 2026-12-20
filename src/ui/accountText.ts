@@ -41,7 +41,10 @@ const refusalMessages: ReadonlyMap<string, string> = new Map([
   ['bad_password', 'The password must be 8 to 200 characters.'],
   ['bad_email', 'Enter a valid email address.'],
   ['bad_credentials', 'That callsign or email and password do not match.'],
-  ['invalid_token', 'That reset link is invalid or has already been used.'],
+  ['invalid_token', 'That link is invalid or has already been used.'],
+  ['link_expired', 'This link has expired.'],
+  ['email_pending_limit', 'This email is waiting for confirmation on too many accounts. Use another email.'],
+  ['no_pending_email', 'There is no email waiting for confirmation.'],
   ['bad_google_token', 'Google sign-in could not be verified. Try again.'],
   ['bad callsign', 'That callsign is not allowed. Use letters, digits, / or -.'],
   ['bad request', 'The request was not understood. Try again.'],
@@ -65,12 +68,55 @@ export const offlineText = 'No connection to the server. Try again when you are 
 
 export const passwordResetSentText = 'If an account matches, a reset link is on its way.';
 
+/** Shown on the new-password page under the invalid_token refusal. The shared refusal line does not name resets. */
+export const requestNewResetLinkText = 'Request a new link from Sign in → Forgot password.';
+
 export function registeredText(email: string): string {
-  return `Registered. Password-reset links go to ${email}.`;
+  return `Registered. Confirm your email: a link is on its way to ${email}.`;
 }
 
 export function emailChangedText(email: string): string {
-  return `Email changed. Password-reset links go to ${email}.`;
+  return `Confirm the new address: a link is on its way to ${email}.`;
+}
+
+/** Heading of the screen that confirms an email address from a mailed link. */
+export const confirmEmailHeading = 'CONFIRM EMAIL';
+
+export const confirmEmailPrompt = 'Confirm this email address for your account.';
+
+export function emailConfirmedText(email: string, callsign: string): string {
+  return `Email confirmed: ${email} for ${callsign}.`;
+}
+
+export const linkExpiredResendLabel = 'Send a new link';
+
+export const confirmationRenewedText = 'If the link can still be renewed, a new one is on its way.';
+
+export const confirmationSentText = 'A new link is on its way.';
+
+export const resendLabel = 'Resend';
+
+/** Shown beside a pending address that has not been confirmed yet. */
+export function unconfirmedEmailText(pendingEmail: string): string {
+  return `Email ${pendingEmail} is not confirmed`;
+}
+
+/** Shown while password resets still go to the confirmed address and a different address is pending. */
+export function resetGoesToText(email: string, pendingEmail: string): string {
+  return `Reset links go to ${email} until ${pendingEmail} is confirmed`;
+}
+
+/** Shown after a sign-in whose account has a pending email, which the player must confirm before resets use it. */
+export const confirmAfterSignInText = 'Signed in. Confirm your email to use password reset.';
+
+/**
+ * The Settings line for an account's confirmed and pending emails, or null when there is no pending email. With a
+ * confirmed email it says where password resets go; without one it says the pending address is not confirmed. The
+ * caller appends the Resend action to the line.
+ */
+export function emailStatusLine(email: string | null, pendingEmail: string | null): string | null {
+  if (pendingEmail === null) return null;
+  return email === null ? unconfirmedEmailText(pendingEmail) : resetGoesToText(email, pendingEmail);
 }
 
 export const googleUnavailableText = 'Google sign-in is unavailable. Use a password instead.';

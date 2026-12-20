@@ -241,7 +241,7 @@ function scoreStoredQuitGames(db) {
  * @param {{ dbPath: string, distDir: string, trustProxy?: boolean, rateLimitPerMin?: number,
  *   sentry: import('./sentry.mjs').SentryReporter | null, sentryIssuesUrl: string | null,
  *   auth: { googleClientId: string, verifyGoogleIdToken: (idToken: string) => Promise<{ sub: string }>,
- *     sendPasswordResetMail: (to: string, link: string) => Promise<void>, siteUrl: string, authRateLimitPerMin?: number } }} opts
+ *     mailer: import('./accountMail.mjs').AccountMailer, siteUrl: string, authRateLimitPerMin?: number } }} opts
  */
 export function createApp({ dbPath, distDir, trustProxy = false, rateLimitPerMin = 60, sentry, sentryIssuesUrl, auth }) {
   if (auth === undefined) throw new Error('createApp: auth is required');

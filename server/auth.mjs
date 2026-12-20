@@ -1,7 +1,11 @@
 // Owns accounts and sessions: the users, sessions and password_resets tables and the /api/auth/* routes.
 // Responsibility: who is signed in and how the account was made. app.mjs only dispatches to handle().
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { createAccountEmails } from './accountEmails.mjs';
 import { cleanName } from './callsign.mjs';
+import { maskAddress } from './accountMail.mjs';
+import { createMailBudget } from './mailBudget.mjs';
+import { sha256Hex } from './tokenHash.mjs';
 import { hashPassword, passwordMatches } from './passwords.mjs';
 
 export const SESSION_COOKIE_NAME = 'dd_session';
@@ -14,8 +18,13 @@ const EMAIL_MAX_LENGTH = 254;
 const EMAIL_SHAPE = /^[^@]+@[^@]+$/;
 const DEFAULT_AUTH_RATE_LIMIT_PER_MIN = 10;
 const DEFAULT_PASSWORD_RESET_RATE_LIMIT_PER_MIN = 5;
+// Mail caps per address for each kind, and across all kinds per client address, counted over 24 hours.
+const DEFAULT_MAIL_CAPS_PER_ADDRESS = { confirmation: 5, reset: 5, email_change_notice: 3 };
+const DEFAULT_MAIL_CAP_PER_CLIENT = 20;
 // A reset link works for one hour after it is issued.
 const PASSWORD_RESET_LIFETIME_MS = 3_600_000;
+// Accounts that may hold one address pending at once; bounds the password checks a sign-in by that address runs.
+const MAX_PENDING_HOLDERS_PER_ADDRESS = 5;
 const AUTH_PATH_PREFIX = '/api/auth/';
 const CALLSIGN_STATUS_PATH = /^\/api\/auth\/callsigns\/([^/]*)$/;
 const GOOGLE_INTENTS = ['register', 'sign-in'];
@@ -25,7 +34,6 @@ const REJECTED_GOOGLE_TOKEN_PREFIX = 'invalid google token:';
 /** True when the verifier rejected the credential itself, as opposed to failing to check it. */
 const isRejectedGoogleToken = (error) => error instanceof Error && error.message.startsWith(REJECTED_GOOGLE_TOKEN_PREFIX);
 
-const sha256Hex = (text) => createHash('sha256').update(text).digest('hex');
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isCleanCallsign = (callsign) => callsign !== '' && cleanName(callsign) === callsign;
 const isValidPassword = (password) => typeof password === 'string' && password.length >= PASSWORD_MIN_LENGTH && password.length <= PASSWORD_MAX_LENGTH;
@@ -51,7 +59,7 @@ const clearedSessionCookie = `${SESSION_COOKIE_NAME}=; Max-Age=0; ${COOKIE_ATTRI
 
 /**
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ verifyGoogleIdToken: (idToken: string) => Promise<{ sub: string }>, sendPasswordResetMail: (to: string, link: string) => Promise<void>,
+ * @param {{ verifyGoogleIdToken: (idToken: string) => Promise<{ sub: string }>, mailer: import('./accountMail.mjs').AccountMailer,
  *   siteUrl: string, authRateLimitPerMin?: number, passwordResetRateLimitPerMin?: number, now?: () => number }} auth
  *   the `auth` option of createApp; `now` returns epoch milliseconds and defaults to Date.now
  * @param {{ json: Function, send: Function, readBody: Function, clientIp: Function, rateLimiter: Function }} http
@@ -86,25 +94,48 @@ export function createAuth(db, auth, http, sentry) {
     );
   `);
   const clock = auth.now ?? Date.now;
+  const mailBudget = createMailBudget(db, {
+    perAddress: auth.mailCapsPerAddress ?? DEFAULT_MAIL_CAPS_PER_ADDRESS,
+    perClient: auth.mailCapPerClient ?? DEFAULT_MAIL_CAP_PER_CLIENT,
+  }, clock);
   // Register and sign-in share one budget per client address.
   const attemptsLimited = http.rateLimiter(auth.authRateLimitPerMin ?? DEFAULT_AUTH_RATE_LIMIT_PER_MIN);
   const resetRequestsLimited = http.rateLimiter(auth.passwordResetRateLimitPerMin ?? DEFAULT_PASSWORD_RESET_RATE_LIMIT_PER_MIN);
   const resetCompletionsLimited = http.rateLimiter(auth.passwordResetRateLimitPerMin ?? DEFAULT_PASSWORD_RESET_RATE_LIMIT_PER_MIN);
-  const sendPasswordResetMail = auth.sendPasswordResetMail;
+  // Runs before the statements below, which name the pending_email column that this step adds.
+  const accountEmails = createAccountEmails(db, {
+    clock,
+    siteUrl: auth.siteUrl,
+    sendAccountMail,
+    mailer: auth.mailer,
+    http,
+    sessionAccount,
+    rejectNonJson,
+    readJsonObject,
+    rejectWhenLimited,
+    passwordResetCompletionsLimited: resetCompletionsLimited,
+    passwordResetRequestsLimited: resetRequestsLimited,
+  });
 
-  const findUserByUsername = db.prepare('SELECT id, username, password_hash, password_salt, email, created_at FROM users WHERE username = ?');
-  const findUserByEmail = db.prepare('SELECT id, username, password_hash, password_salt, email, created_at FROM users WHERE email = ?');
-  const insertPasswordReset = db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)');
-  const findActivePasswordReset = db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?');
+  const findUserByUsername = db.prepare('SELECT id, username, password_hash, password_salt, email, pending_email, created_at FROM users WHERE username = ?');
+  const findUserByEmail = db.prepare('SELECT id, username, password_hash, password_salt, email, pending_email, created_at FROM users WHERE email = ?');
+  const findUsersByPendingEmail = db.prepare('SELECT id, username, password_hash, password_salt, email, pending_email, created_at FROM users WHERE pending_email = ? ORDER BY id');
+  const countOtherPendingHolders = db.prepare('SELECT COUNT(*) AS holders FROM users WHERE pending_email = ? AND id != ?');
+  const findUserById = db.prepare('SELECT id, username, password_hash, password_salt, email, pending_email, created_at FROM users WHERE id = ?');
+  const insertPasswordReset = db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at, address) VALUES (?, ?, ?, ?)');
+  const findActivePasswordReset = db.prepare(`SELECT password_resets.user_id, password_resets.address, users.email, users.pending_email
+    FROM password_resets JOIN users ON users.id = password_resets.user_id
+    WHERE password_resets.token_hash = ? AND password_resets.used_at IS NULL AND password_resets.expires_at > ?`);
   const retireUserPasswordResets = db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
   const setPasswordHash = db.prepare('UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?');
   const deleteUserSessions = db.prepare('DELETE FROM sessions WHERE user_id = ?');
-  const setEmail = db.prepare('UPDATE users SET email = ? WHERE id = ?');
+  const setPendingEmail = db.prepare('UPDATE users SET pending_email = ? WHERE id = ?');
+  const retireResetsMailedTo = db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND address = ? AND used_at IS NULL');
   const findUserByGoogleSub = db.prepare('SELECT id, username FROM users WHERE google_sub = ?');
   const insertGoogleUser = db.prepare('INSERT INTO users (username, google_sub, created_at) VALUES (?, ?, ?)');
-  const insertPasswordUser = db.prepare('INSERT INTO users (username, password_hash, password_salt, email, created_at) VALUES (?, ?, ?, ?, ?)');
+  const insertPasswordUser = db.prepare('INSERT INTO users (username, password_hash, password_salt, pending_email, created_at) VALUES (?, ?, ?, ?, ?)');
   const insertSession = db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, last_seen_at) VALUES (?, ?, ?, ?)');
-  const findSessionAccount = db.prepare(`SELECT users.id, users.username, users.password_hash, users.email
+  const findSessionAccount = db.prepare(`SELECT users.id, users.username, users.password_hash, users.password_salt, users.email, users.pending_email
     FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ?`);
   const touchSession = db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?');
   const deleteSession = db.prepare('DELETE FROM sessions WHERE token_hash = ?');
@@ -175,9 +206,11 @@ export function createAuth(db, auth, http, sentry) {
     // The uniqueness checks and the insert run in one synchronous step after the await, so no other request can claim the same callsign or email between them.
     if (findUserByUsername.get(callsign) !== undefined) return http.json(res, 409, { error: 'callsign_taken' });
     if (findUserByEmail.get(email) !== undefined) return http.json(res, 409, { error: 'email_taken' });
+    if (countOtherPendingHolders.get(email, 0).holders >= MAX_PENDING_HOLDERS_PER_ADDRESS) return http.json(res, 409, { error: 'email_pending_limit' });
     const now = clock();
     const userId = Number(insertPasswordUser.run(callsign, hash, salt, email, now).lastInsertRowid);
     const token = createSession(userId, now);
+    accountEmails.issueConfirmation({ id: userId, username: callsign, pending_email: email }, http.clientIp(req));
     return sendJson(res, 201, { callsign }, { 'Set-Cookie': sessionCookie(token) });
   }
 
@@ -185,13 +218,18 @@ export function createAuth(db, auth, http, sentry) {
     if (rejectNonJson(req, res) || rejectWhenLimited(attemptsLimited, req, res)) return;
     const body = await readJsonObject(req, res);
     if (body === null) return;
-    // Unknown user, Google-only user and wrong password all take this branch and get the same answer.
-    const user = typeof body.username === 'string' ? accountNamedBy(body.username) : undefined;
-    const passwordOk = user !== undefined && user.password_hash !== null && typeof body.password === 'string'
-      && await passwordMatches(body.password, user.password_hash, user.password_salt);
-    if (!passwordOk) return http.json(res, 401, { error: 'bad_credentials' });
-    const token = createSession(user.id, clock());
-    return sendJson(res, 200, { callsign: user.username }, { 'Set-Cookie': sessionCookie(token) });
+    // Unknown name, Google-only account, wrong password and a password shared by several accounts pending one address
+    // all take this branch and get the same answer.
+    const candidates = typeof body.username === 'string' && typeof body.password === 'string'
+      ? accountsNamedBy(body.username).filter((account) => account.password_hash !== null)
+      : [];
+    const matches = [];
+    for (const candidate of candidates) {
+      if (await passwordMatches(body.password, candidate.password_hash, candidate.password_salt)) matches.push(candidate);
+    }
+    if (matches.length !== 1) return http.json(res, 401, { error: 'bad_credentials' });
+    const token = createSession(matches[0].id, clock());
+    return sendJson(res, 200, { callsign: matches[0].username }, { 'Set-Cookie': sessionCookie(token) });
   }
 
   /** Creates a session for the user and answers with the callsign and the session cookie. */
@@ -238,37 +276,71 @@ export function createAuth(db, auth, http, sentry) {
 
   function meRoute(req, res) {
     const account = sessionAccount(req);
-    if (account === null) return sendJson(res, 200, { callsign: null, method: null, email: null });
+    if (account === null) return sendJson(res, 200, { callsign: null, method: null, email: null, pendingEmail: null });
     return sendJson(res, 200, {
       callsign: account.username,
       method: account.password_hash !== null ? 'password' : 'google',
       email: account.email,
+      pendingEmail: account.pending_email,
     });
   }
 
-  /** The account a reset request names by callsign, or else by email, or undefined when neither matches. */
-  function accountNamedBy(usernameOrEmail) {
+  /**
+   * The accounts that sign-in and reset requests name by callsign or email. A callsign names one account. An email names its
+   * confirmed holder, or when no account has confirmed it, every account that has it pending. Empty when nothing matches.
+   */
+  function accountsNamedBy(usernameOrEmail) {
     const byCallsign = findUserByUsername.get(cleanName(usernameOrEmail));
-    if (byCallsign !== undefined) return byCallsign;
+    if (byCallsign !== undefined) return [byCallsign];
     const email = normalizeEmail(usernameOrEmail);
-    return email === null ? undefined : findUserByEmail.get(email);
+    if (email === null) return [];
+    const confirmedHolder = findUserByEmail.get(email);
+    return confirmedHolder !== undefined ? [confirmedHolder] : findUsersByPendingEmail.all(email);
   }
 
   /** Mail failures are logged and reported. The caller never waits on the send, so a matched account does not answer slower. */
-  async function deliverPasswordResetMail(email, link) {
+  async function deliverAccountMail(sendMail) {
     try {
-      await sendPasswordResetMail(email, link);
+      await sendMail();
     } catch (error) {
       console.error(error);
       sentry?.captureException(error);
     }
   }
 
-  /** Stores a single-use token for the account, hashed, and sends its link. */
-  function issuePasswordReset(account) {
-    const token = randomBytes(32).toString('base64url');
-    insertPasswordReset.run(sha256Hex(token), account.id, clock() + PASSWORD_RESET_LIFETIME_MS);
-    deliverPasswordResetMail(account.email, `${auth.siteUrl}/?reset=${token}`);
+  /**
+   * Sends one account mail unless the mail caps refuse it. A refused mail is neither sent nor recorded, and a line is logged.
+   * sendMail runs before this returns, so anything it stores is stored only when the mail is allowed.
+   */
+  function sendAccountMail(kind, address, clientIp, sendMail) {
+    if (!mailBudget.tryRecord(kind, address, clientIp)) {
+      console.log(`mail skipped: ${kind} to ${maskAddress(address)} is over the mail cap`);
+      return;
+    }
+    deliverAccountMail(sendMail);
+  }
+
+  /**
+   * Stores a single-use token for the account, hashed, and sends its link when the mail caps allow it. The link goes to the
+   * confirmed address, or to the pending address when none is confirmed; a link to a pending address confirms it when used.
+   */
+  function issuePasswordReset(account, clientIp) {
+    const address = account.email ?? account.pending_email;
+    if (address === null) return;
+    const confirmsAddress = account.email === null;
+    sendAccountMail('reset', address, clientIp, () => {
+      const token = randomBytes(32).toString('base64url');
+      insertPasswordReset.run(sha256Hex(token), account.id, clock() + PASSWORD_RESET_LIFETIME_MS, address);
+      return auth.mailer.sendPasswordReset({ to: address, callsign: account.username, link: `${auth.siteUrl}/?reset=${token}`, confirmsAddress });
+    });
+  }
+
+  /**
+   * True when completing a reset confirms its address: the link went to a pending address that is still the account's pending
+   * address, the account has no confirmed email, and no account has confirmed the address yet.
+   */
+  function resetConfirmsAddress(reset) {
+    return reset.address !== null && reset.email === null && reset.pending_email === reset.address && findUserByEmail.get(reset.address) === undefined;
   }
 
   async function passwordResetRequestRoute(req, res) {
@@ -277,8 +349,9 @@ export function createAuth(db, auth, http, sentry) {
     if (body === null) return;
     if (typeof body.usernameOrEmail !== 'string') return http.json(res, 400, { error: 'bad request' });
     // The same answer whether or not an account matched. Google-only accounts have no password, so they get no link.
-    const account = accountNamedBy(body.usernameOrEmail);
-    if (account !== undefined && account.password_hash !== null) issuePasswordReset(account);
+    for (const account of accountsNamedBy(body.usernameOrEmail)) {
+      if (account.password_hash !== null) issuePasswordReset(account, http.clientIp(req));
+    }
     return http.json(res, 202, { ok: true });
   }
 
@@ -297,23 +370,54 @@ export function createAuth(db, auth, http, sentry) {
     setPasswordHash.run(hash, salt, reset.user_id);
     retireUserPasswordResets.run(clock(), reset.user_id);
     deleteUserSessions.run(reset.user_id);
+    if (resetConfirmsAddress(reset)) accountEmails.confirmAddress(reset.user_id, reset.address);
     return http.send(res, 204, undefined);
+  }
+
+  /**
+   * Stores the requested address for a signed-in account. Naming the confirmed address clears the pending address; naming a new
+   * pending address replaces the old one and mails a link to it. A confirmed address stays in place until the new one is
+   * confirmed, and a notice goes to it. Runs in one synchronous step, so the mails are sent after every write.
+   */
+  function requestEmailChange(account, email, clientIp) {
+    if (email === account.email) {
+      setPendingEmail.run(null, account.id);
+      accountEmails.retireConfirmations(account.id);
+      retireResetsMailedTo.run(clock(), account.id, account.pending_email);
+      return;
+    }
+    const pendingAddressChanges = email !== account.pending_email;
+    if (pendingAddressChanges) {
+      setPendingEmail.run(email, account.id);
+      // Reset links mailed to the address being replaced stop working.
+      retireResetsMailedTo.run(clock(), account.id, account.pending_email);
+    }
+    accountEmails.retireConfirmations(account.id);
+    accountEmails.issueConfirmation({ id: account.id, username: account.username, pending_email: email }, clientIp);
+    if (pendingAddressChanges && account.email !== null) {
+      sendAccountMail('email_change_notice', account.email, clientIp, () => auth.mailer.sendEmailChangeNotice({
+        to: account.email, callsign: account.username, newAddress: email,
+      }));
+    }
   }
 
   async function emailChangeRoute(req, res) {
     const account = sessionAccount(req);
     if (account === null) return http.json(res, 401, { error: 'not_signed_in' });
-    if (rejectNonJson(req, res)) return;
+    if (rejectNonJson(req, res) || rejectWhenLimited(attemptsLimited, req, res)) return;
     const body = await readJsonObject(req, res);
     if (body === null) return;
     if (account.password_hash === null) return http.json(res, 409, { error: 'google_account' });
     const email = normalizeEmail(body.email);
     if (email === null) return http.json(res, 400, { error: 'bad_email' });
+    const passwordOk = typeof body.password === 'string' && await passwordMatches(body.password, account.password_hash, account.password_salt);
+    if (!passwordOk) return http.json(res, 401, { error: 'bad_credentials' });
+    // The account is read again after the await. The re-read, the holder and pending-holder checks and the writes run in one synchronous step, so no other request can change the account or claim the address between them.
+    const current = findUserById.get(account.id);
     const holder = findUserByEmail.get(email);
-    if (holder !== undefined && holder.id !== account.id) return http.json(res, 409, { error: 'email_taken' });
-    setEmail.run(email, account.id);
-    // Links already mailed to the previous address stop working.
-    retireUserPasswordResets.run(clock(), account.id);
+    if (holder !== undefined && holder.id !== current.id) return http.json(res, 409, { error: 'email_taken' });
+    if (email !== current.email && countOtherPendingHolders.get(email, current.id).holders >= MAX_PENDING_HOLDERS_PER_ADDRESS) return http.json(res, 409, { error: 'email_pending_limit' });
+    requestEmailChange(current, email, http.clientIp(req));
     return http.send(res, 204, undefined);
   }
 
@@ -337,6 +441,7 @@ export function createAuth(db, auth, http, sentry) {
     ['/api/auth/password-reset-requests', { POST: passwordResetRequestRoute }],
     ['/api/auth/password-resets', { POST: passwordResetRoute }],
     ['/api/auth/email', { PUT: emailChangeRoute }],
+    ...accountEmails.routes,
   ]);
 
   async function route(req, res, url) {

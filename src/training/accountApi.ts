@@ -12,8 +12,14 @@ export type AccountResult =
   | { kind: 'offline' };
 
 export type WhoAmIResult =
-  | { kind: 'signed-in'; callsign: string; method: 'password' | 'google'; email: string | null }
+  | { kind: 'signed-in'; callsign: string; method: 'password' | 'google'; email: string | null; pendingEmail: string | null }
   | { kind: 'signed-out' }
+  | { kind: 'offline' };
+
+/** Outcome of mailed-link confirmation. `refused` carries the server's error code, e.g. `link_expired`. */
+export type ConfirmEmailResult =
+  | { kind: 'confirmed'; callsign: string; email: string }
+  | { kind: 'refused'; error: string }
   | { kind: 'offline' };
 
 type ResponseOrOffline = Response | 'offline';
@@ -38,7 +44,8 @@ export class AccountApi {
     if (typeof body.callsign !== 'string') throw new Error('whoAmI: callsign is neither a string nor null');
     if (body.method !== 'password' && body.method !== 'google') throw new Error('whoAmI: method is not password or google');
     if (body.email !== null && typeof body.email !== 'string') throw new Error('whoAmI: email is neither a string nor null');
-    return { kind: 'signed-in', callsign: body.callsign, method: body.method, email: body.email };
+    if (body.pendingEmail !== null && typeof body.pendingEmail !== 'string') throw new Error('whoAmI: pendingEmail is neither a string nor null');
+    return { kind: 'signed-in', callsign: body.callsign, method: body.method, email: body.email, pendingEmail: body.pendingEmail };
   }
 
   /** Reads whether a callsign has an account. A network failure or 503 is `offline`. */
@@ -84,10 +91,35 @@ export class AccountApi {
     return this.postResult('password-resets', { token, password });
   }
 
-  /** Changes the email of the signed-in account. */
-  async changeEmail(email: string): Promise<AccountResult> {
-    const response = await this.send('email', { method: 'PUT', body: { email } });
+  /** Changes the signed-in account's email after the password is checked. The old address stays until the new one is confirmed. */
+  async changeEmail(email: string, password: string): Promise<AccountResult> {
+    const response = await this.send('email', { method: 'PUT', body: { email, password } });
     return toAccountResult(response);
+  }
+
+  /** Confirms an email address with the token from a confirmation link. A 200 is `confirmed`; any other answer is refused or offline. */
+  async confirmEmail(token: string): Promise<ConfirmEmailResult> {
+    const response = await this.send('email-confirmations', { method: 'POST', body: { token } });
+    if (response === 'offline') return { kind: 'offline' };
+    if (response.status === 200) {
+      const body = await this.readOk(response, 'confirmEmail');
+      if (typeof body.callsign !== 'string') throw new Error('confirmEmail: callsign is not a string');
+      if (typeof body.email !== 'string') throw new Error('confirmEmail: email is not a string');
+      return { kind: 'confirmed', callsign: body.callsign, email: body.email };
+    }
+    return { kind: 'refused', error: await readRefusalCode(response) };
+  }
+
+  /** Mails a new confirmation link for a token whose link has expired. Throws unless the server answers 202. */
+  async resendConfirmationByToken(token: string): Promise<void> {
+    const response = await this.send('email-confirmations/resend', { method: 'POST', body: { token } });
+    if (response === 'offline') throw new Error('resendConfirmationByToken: offline');
+    if (response.status !== 202) throw new Error(`resendConfirmationByToken: HTTP ${response.status}`);
+  }
+
+  /** Mails a confirmation link for the signed-in account's pending email. */
+  async resendMyConfirmation(): Promise<AccountResult> {
+    return toAccountResult(await this.send('email-confirmations/mine', { method: 'POST' }));
   }
 
   private async postResult(route: string, body: Record<string, unknown>): Promise<AccountResult> {
@@ -120,21 +152,24 @@ export class AccountApi {
 }
 
 /**
- * Maps a write response to an AccountResult. 204 is ok with no callsign; 200 and 201 are ok with the body's callsign;
+ * Maps a write response to an AccountResult. 202 and 204 are ok with no callsign; 200 and 201 are ok with the body's callsign;
  * a 4xx with a JSON `error` is refused. Any other status throws.
  */
 async function toAccountResult(response: ResponseOrOffline): Promise<AccountResult> {
   if (response === 'offline') return { kind: 'offline' };
-  if (response.status === 204) return { kind: 'ok', callsign: null };
+  if (response.status === 202 || response.status === 204) return { kind: 'ok', callsign: null };
   if (response.status === 200 || response.status === 201) {
     const body: unknown = await response.json();
     if (!isObject(body) || typeof body.callsign !== 'string') throw new Error(`account write: HTTP ${response.status} body has no callsign`);
     return { kind: 'ok', callsign: body.callsign };
   }
-  if (response.status >= 400 && response.status < 500) {
-    const body: unknown = await response.json();
-    if (!isObject(body) || typeof body.error !== 'string') throw new Error(`account write: HTTP ${response.status} body has no error`);
-    return { kind: 'refused', error: body.error };
-  }
-  throw new Error(`account write: HTTP ${response.status}`);
+  return { kind: 'refused', error: await readRefusalCode(response) };
+}
+
+/** Reads the `error` code from a 4xx JSON body. Throws on any other status or a body without a string `error`. */
+async function readRefusalCode(response: Response): Promise<string> {
+  if (response.status < 400 || response.status >= 500) throw new Error(`account write: HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  if (!isObject(body) || typeof body.error !== 'string') throw new Error(`account write: HTTP ${response.status} body has no error`);
+  return body.error;
 }

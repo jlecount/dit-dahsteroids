@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryPlayerOutboxStore, PlayerOutbox } from '../src/training/playerOutbox';
 import type { TrainingSessionUpload } from '../src/training/playerApi';
-import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge, signOutEndingGame } from '../src/training/accountSession';
+import {
+  AccountSessionState,
+  callsignAfterWhoAmI,
+  completePasswordSignIn,
+  confirmTokenFromSearch,
+  needsConfirmationAfterSignIn,
+  registrationStepRequired,
+  resetTokenFromSearch,
+  showNudge,
+  signOutEndingGame,
+} from '../src/training/accountSession';
 import type { WhoAmIResult } from '../src/training/accountApi';
 
-const signedIn = (callsign: string): WhoAmIResult => ({ kind: 'signed-in', callsign, method: 'password', email: null });
+const signedIn = (callsign: string): WhoAmIResult => ({ kind: 'signed-in', callsign, method: 'password', email: null, pendingEmail: null });
 
 describe('callsignAfterWhoAmI', () => {
   it('adopts the account callsign when signed in with a different local callsign', () => {
@@ -165,5 +175,66 @@ describe('signOutEndingGame', () => {
     const { log, steps: s } = steps(true, false);
     expect(await signOutEndingGame(s)).toBe('cancelled');
     expect(log).toEqual(['confirm']);
+  });
+});
+
+describe('confirmTokenFromSearch', () => {
+  it('returns the token of the confirm parameter', () => {
+    expect(confirmTokenFromSearch('?confirm=abc')).toBe('abc');
+  });
+
+  it('returns null when the parameter is empty', () => {
+    expect(confirmTokenFromSearch('?confirm=')).toBeNull();
+  });
+
+  it('returns null when the parameter is absent', () => {
+    expect(confirmTokenFromSearch('?reset=abc')).toBeNull();
+  });
+});
+
+describe('needsConfirmationAfterSignIn', () => {
+  it('is true when the account has a pending email and no confirmed one', () => {
+    expect(needsConfirmationAfterSignIn({ kind: 'signed-in', callsign: 'KA7JAS', method: 'password', email: null, pendingEmail: 'op@x.test' })).toBe(true);
+  });
+
+  it('is false when the account has a confirmed email', () => {
+    expect(needsConfirmationAfterSignIn({ kind: 'signed-in', callsign: 'KA7JAS', method: 'password', email: 'op@x.test', pendingEmail: null })).toBe(false);
+  });
+
+  it('is false when the account has a confirmed email and a different pending one', () => {
+    expect(needsConfirmationAfterSignIn({ kind: 'signed-in', callsign: 'KA7JAS', method: 'password', email: 'op@x.test', pendingEmail: 'new@x.test' })).toBe(false);
+  });
+
+  it('is false when the session cannot be read', () => {
+    expect(needsConfirmationAfterSignIn({ kind: 'offline' })).toBe(false);
+  });
+});
+
+describe('completePasswordSignIn', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const pendingOnly: WhoAmIResult = { kind: 'signed-in', callsign: 'KA7JAS', method: 'password', email: null, pendingEmail: 'op@x.test' };
+
+  it('establishes the account before it reads the session, then asks for the confirmation step', async () => {
+    const events: string[] = [];
+    const outcome = await completePasswordSignIn('KA7JAS', (callsign) => events.push(`established ${callsign}`), async () => {
+      events.push('read session');
+      return pendingOnly;
+    });
+    expect(outcome).toBe('confirm-email');
+    expect(events).toEqual(['established KA7JAS', 'read session']);
+  });
+
+  it('finishes without a prompt when the account has a confirmed email', async () => {
+    const outcome = await completePasswordSignIn('KA7JAS', () => {}, async () => ({ ...pendingOnly, email: 'op@x.test', pendingEmail: null }));
+    expect(outcome).toBe('finished');
+  });
+
+  it('stays signed in with no prompt when the session read throws', async () => {
+    const established: string[] = [];
+    const outcome = await completePasswordSignIn('KA7JAS', (callsign) => established.push(callsign), async () => { throw new Error('network down'); });
+    expect(outcome).toBe('finished');
+    expect(established).toEqual(['KA7JAS']);
   });
 });

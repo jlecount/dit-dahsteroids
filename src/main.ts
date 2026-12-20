@@ -14,10 +14,10 @@ import { isKochPool, kochLevelRule } from './training/koch';
 import { TrainingLog } from './training/log';
 import { PAGES, introStartPage, playIntro } from './ui/intro';
 import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel, type SettingsAccount } from './ui/panels';
-import { changeEmailPanel, newPasswordPanel, passwordResetRequestPanel, registrationPanel, signInPanel } from './ui/accountPanels';
+import { changeEmailPanel, confirmEmailPanel, newPasswordPanel, passwordResetRequestPanel, registrationPanel, signInPanel } from './ui/accountPanels';
 import { continueLabel, signedOutNotice, skipLine, unexpectedFailureText } from './ui/accountText';
 import { AccountApi, type WhoAmIResult } from './training/accountApi';
-import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge, signOutEndingGame } from './training/accountSession';
+import { AccountSessionState, callsignAfterWhoAmI, confirmTokenFromSearch, registrationStepRequired, resetTokenFromSearch, showNudge, signOutEndingGame } from './training/accountSession';
 import { howToPlayPanel } from './ui/howToPlay';
 import { courseLabel, formatMultiplier } from './ui/hud';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
@@ -320,7 +320,8 @@ function openSignIn(back: () => void = showStart, afterSignIn: () => void = back
     googleClientId,
     api: accountApi,
     browserCallsign: loadCallsign() || null,
-    onSignedIn: (callsign) => { accountEstablished(callsign); afterSignIn(); },
+    onSignedIn: accountEstablished,
+    onSignInFinished: afterSignIn,
     onRegisterWithGoogle: () => openRegistration(loadCallsign(), showStart),
     // Registration is for a callsign: without one in this browser, setup asks for it first and offers registration.
     onRegister: () => (loadCallsign() ? openRegistration(loadCallsign(), back) : startOnboarding()),
@@ -344,11 +345,16 @@ function openNewPassword(token: string): void {
 function openChangeEmail(): void {
   readSession().then(
     (who) => {
-      if (who.kind !== 'signed-in' || who.method !== 'password' || who.email === null) { openSettings(); return; }
+      if (who.kind !== 'signed-in' || who.method !== 'password') { openSettings(); return; }
       show(changeEmailPanel({ api: accountApi, currentEmail: who.email, onDone: openSettings }), openSettings);
     },
     (err: unknown) => console.error('account: change email page failed', err),
   );
+}
+
+/** Shows the confirm-email page for a mailed confirmation link. Continue returns to the title screen. */
+function openConfirmEmail(token: string): void {
+  show(confirmEmailPanel({ api: accountApi, token, onDone: showStart }), showStart);
 }
 
 /** The title screen's Sign in link, or null while a session is signed in. */
@@ -726,10 +732,11 @@ function openSettings(): void {
 const settingsAccount = (): SettingsAccount => ({
   signedInAs: accountState.signedInCallsign() || null,
   isRegisteredElsewhere,
-  passwordAccountEmail: async () => {
+  passwordAccountEmails: async () => {
     const who = await readSession();
-    return who.kind === 'signed-in' && who.method === 'password' ? who.email : null;
+    return who.kind === 'signed-in' && who.method === 'password' ? { email: who.email, pendingEmail: who.pendingEmail } : null;
   },
+  onResendConfirmation: () => accountApi.resendMyConfirmation(),
   onChangeEmail: openChangeEmail,
   onSignOut: async () => {
     const outcome = await signOutEndingGame({
@@ -984,14 +991,22 @@ function frame(now: number): void {
 
 applyTheme();
 updateHud();
-// A reset link opens the new-password page once the intro has finished; the parameter is then removed from the address.
+// A reset link opens the new-password page, and a confirmation link the confirm-email page, once the intro has finished.
+// Each parameter is then removed from the address.
 const resetToken = resetTokenFromSearch(location.search);
-if (resetToken !== null) {
-  const addressWithoutReset = new URL(location.href);
-  addressWithoutReset.searchParams.delete('reset');
-  window.history.replaceState(window.history.state, '', addressWithoutReset);
+const confirmToken = confirmTokenFromSearch(location.search);
+if (resetToken !== null || confirmToken !== null) {
+  const addressWithoutLinkToken = new URL(location.href);
+  if (resetToken !== null) addressWithoutLinkToken.searchParams.delete('reset');
+  if (confirmToken !== null) addressWithoutLinkToken.searchParams.delete('confirm');
+  window.history.replaceState(window.history.state, '', addressWithoutLinkToken);
 }
-playIntro($('stage'), PAGES, () => (resetToken !== null ? openNewPassword(resetToken) : showStart()), theme, () => {
+const openLinkedPageOrStart = (): void => {
+  if (resetToken !== null) openNewPassword(resetToken);
+  else if (confirmToken !== null) openConfirmEmail(confirmToken);
+  else showStart();
+};
+playIntro($('stage'), PAGES, openLinkedPageOrStart, theme, () => {
   audio ??= new CwAudio();
   audio.setVolume(config.volume);
   audio.setSfx(config.sfx, config.sfxVolume);
