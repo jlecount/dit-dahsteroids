@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.4
+
+- Registration form: Email comes before Password.
+
 ## 1.7.3
 
 - Setup: when the callsign is registered, `Sign in` in the message opens the sign-in page. Cancel returns to setup; signing in finishes setup and goes to the title screen.
