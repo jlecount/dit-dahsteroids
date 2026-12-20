@@ -4,7 +4,7 @@ WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY index.html admin.html tsconfig.json vite.config.ts ./
+COPY index.html admin.html tsconfig.json vite.config.ts PLAYER_NEWS.md ./
 COPY src ./src
 COPY shared ./shared
 COPY public ./public

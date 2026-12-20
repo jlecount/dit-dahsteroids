@@ -30,6 +30,15 @@ export const saveHighScores = (t: HighScore[]): void => safe(() => localStorage.
 const ONBOARDED_KEY = 'dit-dahsteroids.onboarded.v1';
 export const markOnboarded = (): void => safe(() => localStorage.setItem(ONBOARDED_KEY, '1'), undefined);
 
+const PLAYER_NEWS_SEEN_KEY = 'dit-dahsteroids.player-news-seen.v1';
+/** The version of the newest player news entry seen, as stored. Not validated here; see unseenNewsCount. */
+export function loadPlayerNewsSeen(store?: Pick<Storage, 'getItem'>): string | null {
+  return safe(() => (store ?? localStorage).getItem(PLAYER_NEWS_SEEN_KEY), null);
+}
+export function savePlayerNewsSeen(version: string, store?: Pick<Storage, 'setItem'>): void {
+  safe(() => (store ?? localStorage).setItem(PLAYER_NEWS_SEEN_KEY, version), undefined);
+}
+
 // Scores saved before the scoring rework are on a different scale. They are
 // removed; a player who had them is recorded as onboarded so the intro does
 // not reappear.

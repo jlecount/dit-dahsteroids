@@ -91,6 +91,10 @@ footer a { color:var(--mode); }
 .splash .blink { font-size:22px; letter-spacing:.2em; color:var(--fg); animation:blink 1s steps(1) infinite; margin:10px 0; }
 @keyframes blink { 50% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .splash .blink { animation:none; } }
+.splash .news-pulse { font:inherit; font-size:20px; letter-spacing:.12em; color:var(--gold); background:none; border:2px solid var(--gold); padding:8px 18px; margin:10px 0; cursor:pointer; animation:news-pulse 2.4s ease-in-out infinite; }
+.splash .news-pulse:focus-visible { outline:2px solid var(--fg); outline-offset:3px; }
+@keyframes news-pulse { 0%, 100% { opacity:.35; box-shadow:0 0 0 0 var(--gold); } 50% { opacity:1; box-shadow:0 0 14px 2px var(--gold); } }
+@media (prefers-reduced-motion: reduce) { .splash .news-pulse { animation:none; opacity:1; } }
 .splash .help { font-size:12px; color:var(--dim); margin:4px 0 0; }
 .splash .help.task { margin:14px 0 12px; }
 .splash kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); }
@@ -135,6 +139,32 @@ button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-
 .howto .tabs button { background:none; color:var(--dim); padding:0 0 3px; border:0; border-bottom:2px solid transparent; font:inherit; font-size:15px; font-weight:normal; letter-spacing:.2em; cursor:pointer; }
 .howto .tabs button.on { color:var(--gold); border-color:var(--gold); }
 .howto .empty { text-align:center; color:var(--dim); }
+
+/* What's New: one entry per card, with Previous / Next. The card is wider and larger than the How To Play pages. */
+.whatsnew { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; overflow:auto; text-align:center; padding:16px; background:rgba(0,0,0,.9); }
+#overlay > .whatsnew { pointer-events:auto; }
+.whatsnew:focus { outline:none; }
+.whatsnew .news-visits { position:absolute; inset:0; width:100%; height:100%; }
+.whatsnew .news-card { position:relative; z-index:1; box-sizing:border-box; width:min(720px, 90%); padding:36px 48px 30px; background:var(--panel); border:2px solid var(--edge); text-align:left; }
+#overlay .whatsnew .news-card h2 { margin:0 0 6px; text-align:center; font-size:30px; letter-spacing:.2em; color:var(--gold); }
+.whatsnew .news-count { margin:0 0 30px; text-align:center; font-size:18px; color:var(--accent); }
+.whatsnew .news-entry { min-height:200px; }
+.whatsnew .news-entry.seen { opacity:.55; }
+.whatsnew .news-date { margin:0 0 6px; font-size:14px; color:var(--dim); }
+.whatsnew .news-new { margin-left:10px; padding:1px 6px; font-size:13px; letter-spacing:.1em; color:var(--fg); background:var(--accent); animation:news-glow 1.6s ease-in-out infinite alternate; }
+@keyframes news-glow { from { box-shadow:0 0 2px var(--accent); } to { box-shadow:0 0 12px var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .whatsnew .news-new { animation:none; } }
+.whatsnew .news-title { margin:0 0 14px; font-size:24px; font-weight:normal; color:var(--gold); }
+.whatsnew .news-copy { margin:0 0 12px; font-size:18px; line-height:1.7; color:var(--fg); }
+.whatsnew .news-details { background:none; border:0; padding:0; font:inherit; font-size:16px; color:var(--mode); cursor:pointer; }
+.whatsnew .news-details:hover, .whatsnew .news-details:focus { color:var(--gold); outline:none; }
+.whatsnew .news-pager { display:flex; align-items:center; justify-content:space-between; margin-top:18px; padding-top:18px; border-top:1px solid var(--edge); font-size:16px; }
+.whatsnew .news-pager button { background:none; border:0; padding:4px 0; font:inherit; font-size:16px; color:var(--mode); cursor:pointer; }
+.whatsnew .news-pager button:hover:not(:disabled), .whatsnew .news-pager button:focus:not(:disabled) { color:var(--gold); outline:none; }
+.whatsnew .news-pager button:disabled { color:var(--dim); opacity:.4; cursor:default; }
+.whatsnew .news-pos { margin:0; color:var(--dim); }
+.whatsnew .news-hint { margin:18px 0 0; font-size:13px; color:var(--dim); text-align:center; }
+.whatsnew .news-hint kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); font:inherit; }
 .progress-table { border-collapse:collapse; margin:0 auto 22px; font-size:15px; }
 .progress-table th { color:var(--dim); font-weight:normal; letter-spacing:.1em; padding:4px 12px; border-bottom:1px solid var(--edge); text-align:right; }
 .progress-table td { padding:4px 12px; text-align:right; }

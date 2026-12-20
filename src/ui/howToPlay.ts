@@ -59,7 +59,12 @@ function sectionPage(section: HowToPlaySection): HTMLElement {
   return page;
 }
 
-export function howToPlayPanel(onClose: () => void): HowToPlayScreen {
+/**
+ * With `openAt`, the panel opens on that section and back() from it calls onClose without showing the menu.
+ * An id that names no section throws.
+ */
+export function howToPlayPanel(onClose: () => void, openAt?: string): HowToPlayScreen {
+
   const root = make('div', 'howto');
   root.tabIndex = -1;
   root.setAttribute('role', 'dialog');
@@ -72,6 +77,11 @@ export function howToPlayPanel(onClose: () => void): HowToPlayScreen {
     return { section, button, page: sectionPage(section) };
   });
   const menuButtons = sections.map((s) => s.button);
+
+  const openingSection = openAt === undefined ? undefined : sections.find((s) => s.section.id === openAt);
+  if (openAt !== undefined && openingSection === undefined) {
+    throw new Error(`howToPlayPanel: no How to Play section has id "${openAt}"`);
+  }
 
   const menu = make('div');
   menu.append(make('h1', undefined, 'HOW TO PLAY'));
@@ -96,8 +106,11 @@ export function howToPlayPanel(onClose: () => void): HowToPlayScreen {
 
   /** The menu item whose section was opened last; back() returns focus here. */
   let lastChosen = menuButtons[0]!;
+  /** False when the panel opened straight on a section, so the menu has never been shown. */
+  let menuShownOnce = openingSection === undefined;
 
   const showMenu = (): void => {
+    menuShownOnce = true;
     for (const s of sections) s.page.hidden = true;
     sectionHint.hidden = true;
     menu.hidden = false;
@@ -122,13 +135,16 @@ export function howToPlayPanel(onClose: () => void): HowToPlayScreen {
     menuButtons[(current + step) % menuButtons.length]!.focus();
   });
 
+  if (openingSection) showSection(openingSection);
+
   // The panel is mounted by the caller after this returns; focus() on a detached element is a no-op.
-  queueMicrotask(() => lastChosen.focus());
+  // A panel opened on a section focuses its root, since the menu button for that section is hidden.
+  queueMicrotask(() => (openingSection ? root.focus() : lastChosen.focus()));
 
   return {
     element: root,
     back: () => {
-      if (menu.hidden) showMenu();
+      if (menu.hidden && menuShownOnce) showMenu();
       else onClose();
     },
   };

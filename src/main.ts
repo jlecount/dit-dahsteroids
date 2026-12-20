@@ -32,7 +32,11 @@ import { localScoresBlock, serverBoardBlock } from './ui/leaderboardPanel';
 import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
-import { isOnboarded, loadAccountCallsign, loadCallsign, loadConfig, loadHighScores, loadThemeId, markOnboarded, retireOldScaleScores, saveAccountCallsign, saveCallsign, saveConfig, saveHighScores, saveThemeId } from './ui/storage';
+import { isOnboarded, loadAccountCallsign, loadCallsign, loadConfig, loadHighScores, loadPlayerNewsSeen, loadThemeId, markOnboarded, retireOldScaleScores, saveAccountCallsign, saveCallsign, saveConfig, saveHighScores, savePlayerNewsSeen, saveThemeId } from './ui/storage';
+import { PLAYER_NEWS } from './news/playerNewsLog';
+import { newestNewsVersion, titleNewsPrompt, unseenNewsCount, type TitleNewsPrompt } from './news/playerNewsSeen';
+import { runNewsVisits } from './render/newsVisits';
+import { whatsNewOpeningIndex, whatsNewPanel } from './ui/whatsNew';
 import { startErrorReportingInBrowser } from './telemetry/errorReporting';
 
 /** TODO: replace with the real repository URL once one exists (AGPL source offer). */
@@ -455,12 +459,53 @@ function openHowToPlay(): void {
   show(screen.element, screen.back);
 }
 
+/** Entries the player has not seen yet, counted against the stored seen version. */
+function unseenNewsCountNow(): number {
+  return unseenNewsCount(PLAYER_NEWS, loadPlayerNewsSeen(), isOnboarded());
+}
+
+/** Which What's New item the title screen shows, counted against the stored seen version. */
+function titleNewsPromptNow(): TitleNewsPrompt {
+  return titleNewsPrompt(PLAYER_NEWS, loadPlayerNewsSeen(), isOnboarded());
+}
+
+/** The title screen's What's New item: pulsing for unseen entries or a first visit, otherwise a plain link. */
+function titleNews(): { prompt: TitleNewsPrompt; onOpen: () => void } {
+  return { prompt: titleNewsPromptNow(), onOpen: openWhatsNew };
+}
+
+/** Opens What's New from the title screen on the oldest unseen entry. The stored seen version moves to the newest entry, and the count shown is the one from before. */
+function openWhatsNew(): void {
+  const unseen = unseenNewsCountNow();
+  const firstVisit = titleNewsPromptNow() === 'first-visit';
+  savePlayerNewsSeen(newestNewsVersion(PLAYER_NEWS));
+  showWhatsNew(unseen, firstVisit, whatsNewOpeningIndex(PLAYER_NEWS.length, unseen));
+}
+
+/** Shows What's New at `index`; More details opens How to Play on the linked section and returns here on back. */
+function showWhatsNew(unseen: number, firstVisit: boolean, index: number): void {
+  const screen = whatsNewPanel({
+    entries: PLAYER_NEWS,
+    unseen,
+    firstVisit,
+    startIndex: index,
+    onClose: showStart,
+    onDetails: (entryIndex, sectionId) => {
+      const howTo = howToPlayPanel(() => showWhatsNew(unseen, firstVisit, entryIndex), sectionId);
+      show(howTo.element, howTo.back);
+    },
+  });
+  show(screen.element, screen.back);
+  // The visits draw on the panel's canvas only after the panel is mounted; the loop ends when the canvas leaves the document.
+  runNewsVisits(screen.element.querySelector('canvas.news-visits') as HTMLCanvasElement, theme, Math.random);
+}
+
 function showStart(): void {
   state = 'menu';
   engine = null;
   renderer.clear();
   updateHud();
-  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn()));
+  show(splashPanel(localScoresBlock(loadHighScores()), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn(), titleNews()));
   splashActive = true;
   progressKeyActive = true;
   // Swap the local table for the server board when the server answers and the player is still on the title screen.
@@ -474,7 +519,7 @@ function showStart(): void {
         updateHud();
         recordSettings();
       };
-      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn()));
+      show(splashPanel(serverBoardBlock({ board, entries, learningNote, player: config }, fetchBoard, onAdoptBoard), openHowToPlay, openSettings, openProgress, syncLine(), titleSignIn(), titleNews()));
       splashActive = true; // show() clears it; the title screen is still up
       progressKeyActive = true;
     }
@@ -616,7 +661,7 @@ function startOnboarding(): void {
     onCallsign: saveCallsign,
     isRegisteredElsewhere,
     // Signing in finishes setup: the account's settings replace the ones setup would choose.
-    onSignIn: () => openSignIn(startOnboarding, () => { markOnboarded(); showStart(); }),
+    onSignIn: () => openSignIn(startOnboarding, () => { markOnboarded(); savePlayerNewsSeen(newestNewsVersion(PLAYER_NEWS)); showStart(); }),
     needsRegistrationStep,
     registration: (callsign, onDone) => registrationPage(callsign, onDone),
     onCallsignEntered: async (callsign) => {
@@ -639,6 +684,7 @@ function startOnboarding(): void {
     onLegend: (text) => { legendEl.textContent = text; legendEl.hidden = !text; },
     onDone: () => {
       markOnboarded();
+      savePlayerNewsSeen(newestNewsVersion(PLAYER_NEWS));
       if (!welcomedBack) recordSettings();
       welcomedBack = false;
       newGame();

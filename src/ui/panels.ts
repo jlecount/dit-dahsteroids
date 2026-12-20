@@ -11,6 +11,7 @@ import { characterChoices, characterSetFor, charactersPicker, startingChoice, ty
 import type { AccountResult } from '../training/accountApi';
 import { emailStatusLine, nudgeText, registeredElsewhereParts, registeredElsewhereText, resendLabel, signInLinkLabel, unexpectedFailureText } from './accountText';
 import { resendResultText } from './accountPanels';
+import type { TitleNewsPrompt } from '../news/playerNewsSeen';
 
 /** How long the welcome-back line shows before setup finishes. */
 const WELCOME_BACK_MS = 1500;
@@ -20,6 +21,8 @@ const ARCADE_SLIDERS = ['asteroidSpeed', 'spawnInterval', 'maxAsteroids', 'aster
 /**
  * Arcade-style title screen: the scores block (see leaderboardPanel.ts), a blinking prompt, and links.
  * Any key (handled in main) starts. `syncNote` is the offline line; empty hides it. `signIn` is null when signed in.
+ * `news.prompt` other than 'none' shows the pulsing What's New item above the prompt; with 'none', a plain What's new link is listed.
+ * Both call `news.onOpen`.
  */
 export function splashPanel(
   scoresBlock: HTMLElement,
@@ -28,20 +31,27 @@ export function splashPanel(
   onProgress: () => void,
   syncNote: string,
   signIn: { onSignIn: () => void } | null,
+  news: { prompt: TitleNewsPrompt; onOpen: () => void },
 ): HTMLElement {
   const el = document.createElement('div');
   el.className = 'splash';
+  const newsPulseText = { 'new-features': '★ NEW FEATURES SINCE YOU LAST PLAYED ★', 'first-visit': '★ WHAT\'S NEW IN THE GAME ★', none: null }[news.prompt];
+  const newsPulse = newsPulseText ? `<button type="button" class="news-pulse">${newsPulseText}</button>` : '';
+  const newsLink = newsPulseText ? '' : '<button id="whatsnew" type="button" class="link">What\'s new</button>';
   el.innerHTML = `
     <h1 class="logo">DIT-DAHSTEROIDS</h1>
     <p class="tag">Learn Morse by ear. Shoot what you hear.</p>
     <p class="sync-note" ${syncNote ? '' : 'hidden'}>${esc(syncNote)}</p>
     <div class="scores-slot"></div>
+    ${newsPulse}
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
     <p class="help task">type the character you hear, or key the character you see</p>
-    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button>${signIn ? `<button id="signin" type="button" class="link">${esc(signInLinkLabel)}</button>` : ''}<button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="howto" type="button" class="link">How to play</button>${newsLink}<button id="cfg" type="button" class="link">Settings</button>${signIn ? `<button id="signin" type="button" class="link">${esc(signInLinkLabel)}</button>` : ''}<button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('.scores-slot')!.replaceWith(scoresBlock);
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
+  el.querySelector('.news-pulse')?.addEventListener('click', news.onOpen);
+  el.querySelector('#whatsnew')?.addEventListener('click', news.onOpen);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);
   el.querySelector('#prog')!.addEventListener('click', onProgress);
   el.querySelector('#signin')?.addEventListener('click', () => signIn?.onSignIn());
