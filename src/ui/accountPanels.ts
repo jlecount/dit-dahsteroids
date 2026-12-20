@@ -12,7 +12,9 @@ import {
   continueLabel,
   emailChangedText,
   googleCallsignFirstText,
+  googleRegistrationHeading,
   googleUnavailableText,
+  noAccountPrompt,
   noGoogleAccountText,
   offlineText,
   passwordResetSentText,
@@ -42,6 +44,8 @@ export interface SignInPanelOptions {
   onSignedIn: (callsign: string) => void;
   /** Registers the browser's callsign under a Google credential that has no account yet. */
   onRegisterWithGoogle: (credential: string) => void;
+  /** Opens registration for a password or Google account. */
+  onRegister: () => void;
   onForgot: () => void;
   onCancel: () => void;
 }
@@ -102,9 +106,12 @@ async function runPanelRequest(panel: HTMLElement, message: HTMLElement, request
   }
 }
 
+/** Width of the Google button, in px. The account column in style.css (--account-column) has the same width. */
+const GOOGLE_BUTTON_WIDTH_PX = 320;
+
 /** Renders the Google button into `host`. If the script cannot load, the host is hidden and `note` shows. */
 function mountGoogleButton(host: HTMLElement, note: HTMLElement, googleClientId: string, onCredential: (credential: string) => void): void {
-  renderGoogleButton(host, googleClientId, onCredential).catch(() => {
+  renderGoogleButton(host, googleClientId, GOOGLE_BUTTON_WIDTH_PX, onCredential).catch(() => {
     host.hidden = true;
     note.hidden = false;
   });
@@ -173,30 +180,45 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
   const el = document.createElement('div');
   el.className = 'card account-panel';
   el.innerHTML = `
-    <h2>SIGN IN</h2>
-    <div class="account-google"></div>
-    <p class="account-small account-google-note" hidden>${esc(googleUnavailableText)}</p>
-    <p class="account-divider">── or ──</p>
-    <form class="account-form">
-      <label class="account-field"><span>Callsign or email</span><input name="username" type="text" autocomplete="username" required></label>
-      <label class="account-field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
-      <div class="row"><button type="submit">Sign in</button><button type="button" class="link account-forgot">Forgot password</button><button type="button" class="link account-cancel">Cancel</button></div>
-    </form>
+    <h2 class="account-heading">SIGN IN</h2>
+    <div class="account-sign-in">
+      <div class="account-google"></div>
+      <p class="account-small account-google-note" hidden>${esc(googleUnavailableText)}</p>
+      <p class="account-divider">── or ──</p>
+      <form class="account-form">
+        <label class="account-field"><span>Callsign or email</span><input name="username" type="text" autocomplete="username" required></label>
+        <label class="account-field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+        <div class="row"><button type="submit">Sign in</button><button type="button" class="link account-forgot">Forgot password</button></div>
+      </form>
+      <p class="account-switch">${esc(noAccountPrompt)} <button type="button" class="link account-register">Register</button></p>
+    </div>
     <div class="account-no-google" hidden>
       <p class="account-no-google-text"></p>
-      <div class="account-field-row" hidden>
+      <div class="account-form account-callsign-row" hidden>
         <label class="account-field"><span>Callsign</span><input name="callsign" type="text" maxlength="${MAX_NAME_LENGTH}" autocomplete="off" spellcheck="false"></label>
       </div>
-      <div class="row"><button type="button" class="account-register-google">Register</button><button type="button" class="link account-no-google-cancel">Cancel</button></div>
+      <div class="row"><button type="button" class="account-register-google">Register</button><button type="button" class="link account-no-google-back">Back</button></div>
     </div>
-    <p class="account-message" role="status"></p>`;
+    <p class="account-message" role="status"></p>
+    <p class="account-cancel-row"><button type="button" class="link account-cancel">Cancel</button></p>`;
 
+  const heading = el.querySelector<HTMLElement>('.account-heading')!;
   const message = el.querySelector<HTMLElement>('.account-message')!;
   const form = el.querySelector<HTMLFormElement>('.account-form')!;
+  const signInSection = el.querySelector<HTMLElement>('.account-sign-in')!;
+  const cancelRow = el.querySelector<HTMLElement>('.account-cancel-row')!;
   const noGoogleSection = el.querySelector<HTMLElement>('.account-no-google')!;
   const noGoogleText = el.querySelector<HTMLElement>('.account-no-google-text')!;
-  const callsignRow = el.querySelector<HTMLElement>('.account-field-row')!;
+  const callsignRow = el.querySelector<HTMLElement>('.account-callsign-row')!;
   const callsignInput = el.querySelector<HTMLInputElement>('input[name=callsign]')!;
+  /** Shows either the sign-in form or the step that asks whether to register a new Google login. */
+  const showGoogleRegistrationStep = (shown: boolean): void => {
+    heading.textContent = shown ? googleRegistrationHeading : 'SIGN IN';
+    signInSection.hidden = shown;
+    cancelRow.hidden = shown;
+    noGoogleSection.hidden = !shown;
+    showMessage(message, '', false);
+  };
   /** The Google credential waiting for a registration decision; null while the no-account section is hidden. */
   let credentialAwaitingRegistration: string | null = null;
   /** True when the Register action needs a callsign typed in the panel, because the browser has none usable. */
@@ -230,8 +252,7 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
     }
     noGoogleText.textContent = callsignNeeded || browserCallsign === null ? googleCallsignFirstText : noGoogleAccountText(browserCallsign);
     callsignRow.hidden = !callsignNeeded;
-    noGoogleSection.hidden = false;
-    showMessage(message, '', false);
+    showGoogleRegistrationStep(true);
   };
 
   mountGoogleButton(el.querySelector<HTMLElement>('.account-google')!, el.querySelector<HTMLElement>('.account-google-note')!, options.googleClientId, (credential) => {
@@ -280,10 +301,11 @@ export function signInPanel(options: SignInPanelOptions): HTMLElement {
     });
   });
 
-  el.querySelector('.account-no-google-cancel')!.addEventListener('click', () => {
+  el.querySelector('.account-no-google-back')!.addEventListener('click', () => {
     credentialAwaitingRegistration = null;
-    noGoogleSection.hidden = true;
+    showGoogleRegistrationStep(false);
   });
+  el.querySelector('.account-register')!.addEventListener('click', options.onRegister);
   el.querySelector('.account-forgot')!.addEventListener('click', options.onForgot);
   el.querySelector('.account-cancel')!.addEventListener('click', options.onCancel);
   return el;

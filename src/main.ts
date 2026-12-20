@@ -322,6 +322,8 @@ function openSignIn(back: () => void = showStart): void {
     browserCallsign: loadCallsign() || null,
     onSignedIn: (callsign) => { accountEstablished(callsign); back(); },
     onRegisterWithGoogle: () => openRegistration(loadCallsign(), showStart),
+    // Registration is for a callsign: without one in this browser, setup asks for it first and offers registration.
+    onRegister: () => (loadCallsign() ? openRegistration(loadCallsign(), back) : startOnboarding()),
     onForgot: () => openPasswordReset(back),
     onCancel: back,
   }), back), back);

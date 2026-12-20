@@ -80,3 +80,12 @@ export const callsignRequiredText = 'A callsign is required: letters, digits, / 
 export const unexpectedFailureText = 'Something went wrong. Try again.';
 
 export const continueLabel = 'Continue';
+
+/** Text before the Register link under the sign-in form. */
+export const noAccountPrompt = 'No account?';
+
+/** Heading of the sign-in panel while it asks whether to register a new Google login. */
+export const googleRegistrationHeading = 'REGISTER WITH GOOGLE';
+
+/** The title-screen link to the sign-in panel, which also leads to registration. */
+export const signInLinkLabel = 'Sign in / Register';

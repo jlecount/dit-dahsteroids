@@ -4,6 +4,9 @@ import {
   continueLabel,
   unexpectedFailureText,
   googleCallsignFirstText,
+  googleRegistrationHeading,
+  noAccountPrompt,
+  signInLinkLabel,
   googleUnavailableText,
   nudgeText,
   noGoogleAccountText,
@@ -88,6 +91,18 @@ describe('accountText panel messages', () => {
 describe('accountText sign-in messages', () => {
   it('asks for a callsign when the browser has none to register', () => {
     expect(googleCallsignFirstText).toBe('No account uses this Google login. Enter a callsign to register it with.');
+  });
+
+  it('offers registration below the sign-in form', () => {
+    expect(noAccountPrompt).toBe('No account?');
+  });
+
+  it('heads the Google registration step', () => {
+    expect(googleRegistrationHeading).toBe('REGISTER WITH GOOGLE');
+  });
+
+  it('labels the title-screen link with both actions', () => {
+    expect(signInLinkLabel).toBe('Sign in / Register');
   });
 
   it('asks for a callsign when the field is empty', () => {

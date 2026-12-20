@@ -8,7 +8,7 @@ import { CURRENT_SCORING_VERSION, getScoringVersion } from '../../shared/scoring
 import { esc } from './escape';
 import { difficultyPicker } from './difficulty';
 import { characterChoices, characterSetFor, charactersPicker, startingChoice, type CharacterChoice } from './characters';
-import { nudgeText, registeredElsewhereText, unexpectedFailureText } from './accountText';
+import { nudgeText, registeredElsewhereText, signInLinkLabel, unexpectedFailureText } from './accountText';
 
 /** How long the welcome-back line shows before setup finishes. */
 const WELCOME_BACK_MS = 1500;
@@ -37,7 +37,7 @@ export function splashPanel(
     <p class="blink">HIT ANY KEY TO START</p>
     <p class="help"><kbd>Tab</kbd> select · <kbd>Space</kbd> replay Morse · <kbd>Enter</kbd> thrust · <kbd>Shift+Enter</kbd> reverse thrust · <kbd>Esc</kbd> pause</p>
     <p class="help task">type the character you hear, or key the character you see</p>
-    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button>${signIn ? '<button id="signin" type="button" class="link">Sign in</button>' : ''}<button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
+    <div class="links"><button id="howto" type="button" class="link">How to play</button><button id="cfg" type="button" class="link">Settings</button>${signIn ? `<button id="signin" type="button" class="link">${esc(signInLinkLabel)}</button>` : ''}<button id="prog" type="button" class="link">Progress <kbd>F3</kbd></button><a class="link" href="mailto:qsp@dit-dah.net?subject=Dit-Dahsteroids%20feedback">Feedback / Bug report</a></div>`;
   el.querySelector('.scores-slot')!.replaceWith(scoresBlock);
   el.querySelector('#howto')!.addEventListener('click', onHowToPlay);
   el.querySelector('#cfg')!.addEventListener('click', onSettings);

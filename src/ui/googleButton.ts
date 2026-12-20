@@ -9,7 +9,7 @@ interface GoogleIdentityApi {
   accounts: {
     id: {
       initialize(options: { client_id: string; callback: (response: { credential: string }) => void }): void;
-      renderButton(host: HTMLElement, options: { theme: string; text: string }): void;
+      renderButton(host: HTMLElement, options: { theme: string; text: string; shape: string; width: number }): void;
     };
   };
 }
@@ -35,11 +35,15 @@ function loadGoogleIdentityScript(): Promise<void> {
   return scriptLoading;
 }
 
-/** Renders the Google sign-in button into `host`. Rejects if the script fails to load. */
-export async function renderGoogleButton(host: HTMLElement, clientId: string, onCredential: (credential: string) => void): Promise<void> {
+/**
+ * Renders the Google sign-in button into `host`, `widthPx` wide (Google accepts 200 to 400). Rejects if the script fails to load.
+ * The button is drawn by Google in an iframe, so page CSS cannot restyle it; theme, shape and width are the options it offers.
+ */
+export async function renderGoogleButton(host: HTMLElement, clientId: string, widthPx: number, onCredential: (credential: string) => void): Promise<void> {
+  if (widthPx < 200 || widthPx > 400) throw new Error(`renderGoogleButton: width must be 200 to 400 px, got ${widthPx}`);
   await loadGoogleIdentityScript();
   const identity = (window as unknown as { google?: GoogleIdentityApi }).google;
   if (identity === undefined) throw new Error('Google Identity Services script loaded without the google.accounts.id API');
   identity.accounts.id.initialize({ client_id: clientId, callback: (response) => onCredential(response.credential) });
-  identity.accounts.id.renderButton(host, { theme: 'filled_black', text: 'continue_with' });
+  identity.accounts.id.renderButton(host, { theme: 'filled_black', text: 'continue_with', shape: 'rectangular', width: widthPx });
 }

@@ -185,25 +185,23 @@ button:disabled { opacity:.4; cursor:default; }
 .koch-start button { min-width:2.4em; padding:2px 6px; font:inherit; color:var(--dim); background:transparent; border:1px solid var(--dim); border-radius:3px; cursor:pointer; }
 .koch-start button[aria-pressed="true"] { color:var(--accent); border-color:var(--accent); }
 
-/* Account screens: registration, sign-in and password reset, inside the overlay card. */
-.account-panel { max-width:560px; }
+/* Account screens: registration, sign-in and password reset, inside the overlay card.
+   Inputs, the Google button and the divider share one column width; GOOGLE_BUTTON_WIDTH_PX in accountPanels.ts matches it. */
+.account-panel { --account-column:320px; max-width:560px; }
 .account-benefits { list-style:none; margin:8px 0 14px; padding:0; color:var(--fg); }
 .account-benefits li { margin:4px 0; }
-.account-google { display:flex; justify-content:center; min-height:44px; margin:8px 0; }
+.account-google { width:var(--account-column); max-width:100%; min-height:44px; margin:8px 0; }
 .account-google[hidden] { display:none; }
-.account-divider { text-align:center; margin:10px 0; }
+.account-divider { width:var(--account-column); max-width:100%; text-align:center; margin:10px 0; }
 .account-small { font-size:12px; }
-.account-form { display:grid; grid-template-columns:150px 1fr; gap:8px 12px; align-items:center; margin:8px 0; }
-.account-form .row { grid-column:1 / -1; margin-top:4px; }
-.account-field { display:contents; }
+.account-form { display:flex; flex-direction:column; gap:10px; width:var(--account-column); max-width:100%; margin:8px 0; }
+.account-form .row { margin-top:4px; align-items:center; }
+.account-field { display:flex; flex-direction:column; gap:4px; }
 .account-field > span { color:var(--dim); }
-.account-field input { background:#000a; color:var(--fg); border:1px solid var(--edge); padding:4px 6px; font:inherit; width:100%; }
-.account-hint { grid-column:2; margin:-4px 0 0; font-size:12px; }
-.account-no-google { margin-top:12px; border-top:1px solid var(--edge); padding-top:8px; }
+.account-field input { background:#000a; color:var(--fg); border:1px solid var(--edge); padding:6px 8px; font:inherit; width:100%; box-sizing:border-box; }
+.account-hint { margin:-4px 0 0; font-size:12px; }
+.account-switch { margin-top:14px; }
 .account-no-google-text { color:var(--fg); }
-.account-no-google .account-field-row { display:grid; grid-template-columns:150px 1fr; gap:8px 12px; align-items:center; margin:8px 0; }
-.account-no-google .account-field-row[hidden] { display:none; }
-.account-no-google .account-field-row input { background:#000a; color:var(--fg); border:1px solid var(--edge); padding:4px 6px; font:inherit; width:100%; }
 .account-message { min-height:1.45em; color:var(--gold); }
 .account-message.error { color:var(--danger); }
-.account-form[hidden], .account-continue[hidden] { display:none; }
+.account-form[hidden], .account-continue[hidden], .account-sign-in[hidden], .account-no-google[hidden], .account-cancel-row[hidden] { display:none; }
