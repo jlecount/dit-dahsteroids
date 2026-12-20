@@ -3,8 +3,8 @@ import { HOW_TO_PLAY_INTRO, HOW_TO_PLAY_SECTIONS } from '../src/ui/howToPlayCont
 
 describe('How To Play content', () => {
   it('lists the sections in order with their titles', () => {
-    expect(HOW_TO_PLAY_SECTIONS.map((s) => s.id)).toEqual(['modes', 'controls', 'bonuses', 'scoring', 'difficulty', 'progress', 'config']);
-    expect(HOW_TO_PLAY_SECTIONS.map((s) => s.title)).toEqual(['GAME MODES', 'CONTROLS', 'BONUSES', 'SCORING', 'DIFFICULTY', 'PROGRESS', 'CONFIGURATION']);
+    expect(HOW_TO_PLAY_SECTIONS.map((s) => s.id)).toEqual(['modes', 'controls', 'bonuses', 'scoring', 'difficulty', 'progress', 'config', 'registering-your-callsign']);
+    expect(HOW_TO_PLAY_SECTIONS.map((s) => s.title)).toEqual(['GAME MODES', 'CONTROLS', 'BONUSES', 'SCORING', 'DIFFICULTY', 'PROGRESS', 'CONFIGURATION', 'REGISTERING YOUR CALLSIGN']);
   });
 
   it('gives the controls section one keyed row per key', () => {
@@ -23,6 +23,24 @@ describe('How To Play content', () => {
         ],
       },
     ]);
+  });
+
+  it('explains registering a callsign without calling it a username', () => {
+    const section = HOW_TO_PLAY_SECTIONS.find((s) => s.id === 'registering-your-callsign');
+    const text = JSON.stringify(section?.blocks ?? []);
+    expect(text).toMatch(/callsign/i);
+    expect(text).not.toMatch(/username/i);
+  });
+
+  it('says where registration is offered: setup, the title screen sign-in, and game over', () => {
+    const section = HOW_TO_PLAY_SECTIONS.find((s) => s.id === 'registering-your-callsign');
+    const texts = (section?.blocks ?? []).flatMap((b) => (b.kind === 'text' ? [b.text] : []));
+    const registrationPlaces = texts.find((t) => /setup/i.test(t));
+    expect(registrationPlaces).toContain('Sign in / Register');
+    expect(registrationPlaces).toContain('CLAIM IT');
+    expect(registrationPlaces).toMatch(/setup/i);
+    expect(registrationPlaces).toMatch(/title screen/i);
+    expect(registrationPlaces).toMatch(/game over/i);
   });
 
   it('opens the intro with three lines, the first being the ship briefing', () => {

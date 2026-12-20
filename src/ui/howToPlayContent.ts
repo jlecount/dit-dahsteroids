@@ -127,4 +127,17 @@ export const HOW_TO_PLAY_SECTIONS: readonly HowToPlaySection[] = [
       },
     ],
   },
+  {
+    id: 'registering-your-callsign',
+    title: 'REGISTERING YOUR CALLSIGN',
+    where: 'Setup · Title screen · Game over',
+    blocks: [
+      { kind: 'text', text: 'A registered callsign belongs to you alone.' },
+      { kind: 'text', text: 'Scores, settings and Koch progress follow it to any computer you sign in on.' },
+      { kind: 'text', text: 'Register with either:' },
+      { kind: 'list', items: ['a password and an email address', 'a Google account'] },
+      { kind: 'text', text: 'Register during setup, from Sign in / Register on the title screen, or from CLAIM IT on the game over screen.' },
+      { kind: 'text', text: 'On another computer, choose Sign in / Register on the title screen and sign in.' },
+    ],
+  },
 ];
