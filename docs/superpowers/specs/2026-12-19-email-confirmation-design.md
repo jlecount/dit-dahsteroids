@@ -27,6 +27,7 @@ it takes it.
 - Outbound mail has caps that stop the server from being used to mail strangers in bulk, without getting in the way of
   a player who mistypes or loses a mail.
 - Accounts from 1.7.x start unconfirmed and are prompted to confirm.
+- A pending address works as a sign-in name and for Forgot password, and using it leads to confirming it.
 
 ## Non-goals
 
@@ -38,8 +39,11 @@ it takes it.
 ## Anti-goals
 
 - Confirming an address by opening the link alone (a GET). Mail scanners open links; the page confirms by POST.
-- Treating a pending address as proof of anything: sign-in by email, reset lookup by email and `email_taken` use
-  confirmed addresses only, except the reset fallback below, which mails only the pending address itself.
+- Unbounded accounts pending one address: sign-in and reset by a pending address check every holder, so at most 5
+  accounts hold one address as `pending_email` (rows migrated from 1.7.x had unique emails, so they start within it).
+- Treating a pending address as proof of anything: `email_taken` uses confirmed addresses only. Sign-in by a pending
+  address still needs the account's password, and a reset found by a pending address mails only addresses the account
+  holds (see Routes).
 - Mail whose content a requester controls beyond the callsign. Callsigns are limited to letters, digits, `/` and `-`.
 - Different answers to a reset request depending on whether an account matched, is confirmed, or is over a mail cap.
 
@@ -111,7 +115,8 @@ and reported to Sentry, and callers never wait on the send, as today.
 ### Routes
 
 **`POST /api/auth/register`**: the email goes to `pending_email`. `email_taken` (409) only when another account has it
-as its confirmed `email`. After the insert, a confirmation mail goes out (subject to caps). Answer unchanged
+as its confirmed `email`. 409 `email_pending_limit` when 5 other accounts already hold the address as their
+`pending_email`; the count and the insert run in one synchronous step after the password hash. After the insert, a confirmation mail goes out (subject to caps). Answer unchanged
 (201 `{ callsign }`).
 
 **`POST /api/auth/email-confirmations`**, body `{ token }`, JSON only, no session needed, shares the reset-completion
@@ -139,8 +144,8 @@ an expired link gets a new one without a session.
 mail to the account's `pending_email` (caps apply). 409 `no_pending_email` when there is none. Otherwise 202. Used by
 Settings.
 
-**`POST /api/auth/password-reset-requests`**: lookup by callsign as today; lookup by email matches confirmed `email`
-only. The link goes to the account's confirmed `email`; if it has none, to its `pending_email`, and the reset row
+**`POST /api/auth/password-reset-requests`**: lookup by callsign as today; lookup by email matches confirmed `email`;
+with no confirmed holder, every account whose `pending_email` is that address is found, one link each. The link goes to the account's confirmed `email`; if it has none, to its `pending_email`, and the reset row
 records that address. Google-only accounts and accounts with neither address get no mail. Same 202 answer in every
 case.
 
@@ -152,14 +157,18 @@ address is not confirmed, and no error is returned. The rule is only "the row's 
 
 **`PUT /api/auth/email`**, body `{ email, password }`: session required, JSON only, shares the sign-in rate limiter.
 Order: 401 `not_signed_in`, 415, 429, 400 `bad request`, 409 `google_account`, 400 `bad_email`, 401 `bad_credentials`
-(password wrong), 409 `email_taken` (another account's confirmed address). If the address equals the account's
+(password wrong), 409 `email_taken` (another account's confirmed address), 409 `email_pending_limit` (5 other accounts hold
+the address as `pending_email`; the account's own pending copy does not count). If the address equals the account's
 confirmed `email`, `pending_email` is cleared and the answer is 204 with no mail. Otherwise `pending_email` is set,
 the account's unused confirmation tokens are retired, unused reset tokens mailed to the replaced pending address are
 retired, a confirmation mail goes to the new address and a change notice
 to the confirmed address (if there is one), and the answer is 204. The confirmed `email` and unused reset links to it
 keep working.
 
-**`POST /api/auth/sign-in`**: an email in the username field matches confirmed `email` only.
+**`POST /api/auth/sign-in`**: an email in the username field matches confirmed `email` first. With no confirmed
+holder, it matches accounts whose `pending_email` is that address; the account whose password matches is signed in.
+When no candidate, or more than one, matches the password, the answer is `bad_credentials`. The client's
+post-sign-in step then asks the player to confirm.
 
 **`GET /api/auth/me`**: adds `pendingEmail`. `email` is the confirmed address or null. Signed out: both null.
 
@@ -185,7 +194,7 @@ keep working.
 - Expired reset links: the new-password page's `invalid_token` text gains "Request a new link from Sign in → Forgot
   password."
 - New refusal lines: `link_expired` "This link has expired.", `no_pending_email` "There is no email waiting for
-  confirmation."
+  confirmation.", `email_pending_limit` "This email is waiting for confirmation on too many accounts. Use another email."
 
 ### Link Google (1.9.0)
 
@@ -196,8 +205,8 @@ is linked or unlinked. It is built with that feature, not here.
 
 Server tests cover: the migration (1.7.x rows become pending; running it again changes nothing); every row of the
 confirmation table; the confirmation side effects on other accounts' pending copies; resend's single answer;
-`/mine`; reset to a pending address confirming it; reset lookup by email ignoring pending addresses; sign-in by email
-ignoring pending addresses; Change email's order of answers, its password check, the old address staying confirmed
+`/mine`; reset to a pending address confirming it; reset lookup by a pending email (one link per holder, confirmed holder first); sign-in by a pending email
+(password picks the account; none or several matching is `bad_credentials`); Change email's order of answers, its password check, the old address staying confirmed
 and the notice going to it; `email_taken` only for confirmed holders; both mail caps (send skipped, same answer). Mail
 module tests cover the three mails' wording and the masking. Client tests cover the new `AccountApi` calls, `whoAmI`
 parsing of `pendingEmail`, the `?confirm=` parameter, and the new refusal lines. A browser check covers register →

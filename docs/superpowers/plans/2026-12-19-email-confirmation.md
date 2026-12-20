@@ -217,3 +217,36 @@
 - [ ] **Step 2: CHANGELOG 1.8.0** entry: emails confirmed by link; 1.7.x emails become unconfirmed and players are prompted; Change email asks for the password; mail caps; new endpoints.
 - [ ] **Step 3: Run** `npx vitest run`, `npx tsc --noEmit`, `npx vite build` — all pass.
 - [ ] **Step 4: Commit** `Version 1.8.0: an email works only after its owner confirms it.`
+
+### Task 10: Pending email for sign-in and reset lookup; remove the callsign hint
+
+**Files:**
+- Modify: `server/auth.mjs` (`signInRoute`, `passwordResetRequestRoute`, `accountNamedBy`; new prepared statement selecting users by `pending_email`), `src/ui/accountText.ts`, `src/ui/accountPanels.ts` (~263), `CHANGELOG.md` (1.8.0 migration bullet)
+- Test: `tests/server-auth.test.mjs` (sign-in and reset sections), `tests/account-text.test.ts`
+
+**Interfaces:**
+- Spec Routes: `POST /api/auth/sign-in` and `POST /api/auth/password-reset-requests` (spec commit cd5711f).
+- Lookup order for an email: confirmed `email` holder; when none, every account whose `pending_email` is that address (stored values are normalized, so compare against `normalizeEmail(input)`). Callsign lookup stays first and unchanged.
+- Answers unchanged: sign-in 401 `bad_credentials` for every failure; reset request 202 in every case.
+
+- [ ] **Step 1: Write failing tests (server):**
+  - sign-in with a pending-only account's email (entered in different case) and its password → 200 with its callsign; `/me` shows `email: null`, `pendingEmail` set.
+  - two accounts pending the same address with different passwords: each password signs in its own account.
+  - two accounts pending the same address with the same password → 401 `bad_credentials`.
+  - pending address, wrong password → 401 `bad_credentials`.
+  - an address confirmed by account A and pending on account B: B's password → 401 `bad_credentials` (confirmed holder only); A's password → 200.
+  - Google-only accounts are never candidates (no password).
+  - reset request by a pending-only email → 202 and one `reset` mail to that address with `confirmsAddress: true`; completing it confirms the address (replaces Task 5's "request by a pending-only email → 202, no mail").
+  - two accounts pending the same address → two reset mails, one per account, each naming its callsign; completing one confirms it for that account and clears the other's pending copy.
+  - address confirmed by A and pending on B → one mail, for A only.
+  - mail caps still apply per address (the sixth reset mail in 24 h to that address is skipped, answer still 202).
+- [ ] **Step 2: Write failing test (client):** remove the `passwordResetBeforeConfirmationHint` assertion; add one that `accountText.ts` no longer exports it (or rely on `tsc` after removing the import).
+- [ ] **Step 3: Run** `npx vitest run tests/server-auth.test.mjs tests/account-text.test.ts` — FAIL.
+- [ ] **Step 4: Implement.**
+  - `accountsNamedBy(usernameOrEmail)` returns an array: `[byCallsign]`, else `[confirmedHolder]`, else all pending holders, else `[]`. Rename/replace `accountNamedBy`; update its doc comment (it now serves sign-in too).
+  - Sign-in: filter to accounts with a password hash, run `passwordMatches` for each candidate; exactly one match → session; zero or several → `bad_credentials`. Keep the single-branch comment accurate.
+  - Reset request: `issuePasswordReset` for each candidate with a password hash.
+  - Delete `passwordResetBeforeConfirmationHint` and its `<p class="account-hint">` and import.
+  - CHANGELOG 1.8.0 migration bullet: drop the callsign sentence and the "confirmed addresses only" claim for sign-in/reset; say unconfirmed emails still work for sign-in and Forgot password, and signing in asks to confirm. `email_taken` stays confirmed-only.
+- [ ] **Step 5: Run** `npx vitest run`, `npx tsc --noEmit`, `npx vite build` — PASS / clean.
+- [ ] **Step 6: Commit** `A pending email works for sign-in and Forgot password; the reset page's callsign hint is gone.`
