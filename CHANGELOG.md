@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.0
+
+- An email address works only after its owner confirms it. Registration and Change email mail a link (`/?confirm=<token>`, valid 24 hours); the Confirm Email page confirms on a button press, not on opening the link. An expired link offers Send a new link.
+- Accounts from 1.7.x start with an unconfirmed email. Sign-in and Settings prompt the player to confirm, with Resend. Sign-in and Forgot password work with an unconfirmed email too, and signing in asks to confirm it; the `email_taken` refusal uses confirmed addresses only. At most 5 accounts can hold one unconfirmed address; registration and Change email past that answer 409 `email_pending_limit`.
+- Change email asks for the current password. The old confirmed address keeps working until the new one is confirmed and receives a notice that masks the new address.
+- A password reset for an account with no confirmed email mails the pending address; completing the reset confirms it.
+- Mail caps per 24 hours: 5 confirmation and 5 reset mails and 3 change notices per address, and 20 mails per client address. Over a cap the mail is skipped, logged, and the HTTP answer is unchanged.
+- New endpoints: `POST /api/auth/email-confirmations`, `POST /api/auth/email-confirmations/resend`, `POST /api/auth/email-confirmations/mine`, `PUT /api/auth/email`. `GET /api/auth/me` adds `pendingEmail`. Schema additions: `users.pending_email`, `email_confirmations`, `sent_mail`, `password_resets.address`.
+
 ## 1.7.5
 
 - Settings: Sign out during a game asks to end the game first. Cancel keeps the game and the session; OK ends the game, sends its final chunk, then signs out. Before, the paused game kept sending chunks that the server refused with 403 `not_signed_in`.

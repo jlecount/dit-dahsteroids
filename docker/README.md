@@ -54,7 +54,7 @@ Set these in `docker/.env`. Compose reads that file automatically.
 | `SENTRY_DSN` | Yes | none | Sentry DSN, or `off` to disable error reporting. The server refuses to start when it is empty. The local override sets `off`. |
 | `SENTRY_ISSUES_URL` | Yes, unless `SENTRY_DSN` is `off` | none | `https` link to the Sentry issues page, used by `/admin`. |
 | `GOOGLE_CLIENT_ID` | Yes | none | Google OAuth client id for the sign-in button. No client secret is used. The local override reads it from the host environment, so the Google button needs it exported there. |
-| `RESEND_API_KEY` | Yes | none | Resend API key with sending access to the mail domain, or `off`. With `off`, password reset links are printed to the container log instead of mailed. The local override sets `off`. |
+| `RESEND_API_KEY` | Yes | none | Resend API key with sending access to the mail domain, or `off`. With `off`, confirmation links, password reset links and email change notices are printed to the container log instead of mailed. The local override sets `off`. |
 | `RESEND_FROM` | Yes | none | Sender address on the Resend mail domain. May be empty when `RESEND_API_KEY` is `off`. |
 | `SITE_URL` | Yes | none | Origin of the game, such as `https://dit-dahsteroids.dit-dah.net`. Reset links are built from it. The local override sets `http://localhost:8080`. |
 
