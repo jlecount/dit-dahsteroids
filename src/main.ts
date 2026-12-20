@@ -17,7 +17,7 @@ import { gameOverPanel, onboardingPanel, pausedPanel, settingsPanel, splashPanel
 import { changeEmailPanel, newPasswordPanel, passwordResetRequestPanel, registrationPanel, signInPanel } from './ui/accountPanels';
 import { continueLabel, signedOutNotice, skipLine, unexpectedFailureText } from './ui/accountText';
 import { AccountApi, type WhoAmIResult } from './training/accountApi';
-import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge } from './training/accountSession';
+import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge, signOutEndingGame } from './training/accountSession';
 import { howToPlayPanel } from './ui/howToPlay';
 import { courseLabel, formatMultiplier } from './ui/hud';
 import { progressLoadErrorPanel, progressPanel } from './ui/progress';
@@ -404,13 +404,13 @@ function migrateHistory(callsign: string): void {
 }
 
 /** Posts queued chunks to the server. A failure is logged and the chunks stay queued for the next pass. */
-function flushChunks(): void {
-  chunkSender.flush().catch((err: unknown) => console.error('chunk queue: flush failed', err));
+function flushChunks(): Promise<void> {
+  return chunkSender.flush().catch((err: unknown) => console.error('chunk queue: flush failed', err));
 }
 
-/** Stores one chunk in the queue, then posts the queue. A failed store is logged. */
-function queueChunk(chunk: GameChunk): void {
-  chunkQueue.add(chunk).then(flushChunks, (err: unknown) => console.error('chunk queue: could not store chunk', err));
+/** Stores one chunk in the queue, then posts the queue. A failed store is logged. Resolves when the post pass ends. */
+function queueChunk(chunk: GameChunk): Promise<void> {
+  return chunkQueue.add(chunk).then(flushChunks, (err: unknown) => console.error('chunk queue: could not store chunk', err));
 }
 
 /** Starts the running game's chunk stream: chunk 0 now, then a tick every CHUNK_INTERVAL_MS until endChunks. */
@@ -732,7 +732,17 @@ const settingsAccount = (): SettingsAccount => ({
   },
   onChangeEmail: openChangeEmail,
   onSignOut: async () => {
-    await accountApi.signOut();
+    const outcome = await signOutEndingGame({
+      gameRunning: realGameRunning,
+      confirmEndGame: () => confirm('You will have to abort your current game to sign out. Is this OK?'),
+      endGame: async () => {
+        await quit();
+        // A flush already running when the final chunk was stored may have read the queue before it; this pass sends it.
+        await flushChunks();
+      },
+      signOut: () => accountApi.signOut(),
+    });
+    if (outcome === 'cancelled') return;
     accountState.signedOut();
     openSettings();
   },
@@ -797,19 +807,21 @@ function showPaused(): HTMLElement {
   return pausedPanel(resume, openSettings, newGame, quit);
 }
 
-/** Leave a round in progress: bank its score, then return to the title screen. */
-function quit(): void {
+/** Leave a round in progress: bank its score, then return to the title screen. Resolves when the final chunk's post pass ends. */
+function quit(): Promise<void> {
   silence();
   saveSession();
   if (engine) {
     const entry: HighScore = { score: engine.score, at: Date.now(), wpm: engine.config.wpm, hints: engine.hintCount, name: loadCallsign() };
     saveHighScores(addHighScore(loadHighScores(), entry).table);
   }
+  let finalChunkPosted = Promise.resolve();
   if (chunker && engine) {
-    queueChunk(chunker.final(engine.gameRecord(), 'quit', state === 'paused'));
+    finalChunkPosted = queueChunk(chunker.final(engine.gameRecord(), 'quit', state === 'paused'));
     endChunks();
   }
   showStart();
+  return finalChunkPosted;
 }
 
 function pause(): void {

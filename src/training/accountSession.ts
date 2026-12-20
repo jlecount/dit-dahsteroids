@@ -84,3 +84,28 @@ export class AccountSessionState {
     this.signedInAs = '';
   }
 }
+
+/** The steps of choosing Sign out, supplied by the page. */
+export interface SignOutSteps {
+  /** True while a real game is running or paused. */
+  gameRunning: () => boolean;
+  /** Asks the player whether to end the running game. */
+  confirmEndGame: () => boolean;
+  /** Ends the running game; resolves after its final chunk has been queued and a send has been attempted. */
+  endGame: () => Promise<void>;
+  /** Ends the session on the server. */
+  signOut: () => Promise<void>;
+}
+
+/**
+ * Signs out. A running game is ended first, after the player confirms, so its final chunk is sent while the session
+ * still owns the callsign; a game left running would produce chunks the server refuses as signed out.
+ */
+export async function signOutEndingGame(steps: SignOutSteps): Promise<'signed-out' | 'cancelled'> {
+  if (steps.gameRunning()) {
+    if (!steps.confirmEndGame()) return 'cancelled';
+    await steps.endGame();
+  }
+  await steps.signOut();
+  return 'signed-out';
+}

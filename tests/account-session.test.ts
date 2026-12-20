@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryPlayerOutboxStore, PlayerOutbox } from '../src/training/playerOutbox';
 import type { TrainingSessionUpload } from '../src/training/playerApi';
-import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge } from '../src/training/accountSession';
+import { AccountSessionState, callsignAfterWhoAmI, registrationStepRequired, resetTokenFromSearch, showNudge, signOutEndingGame } from '../src/training/accountSession';
 import type { WhoAmIResult } from '../src/training/accountApi';
 
 const signedIn = (callsign: string): WhoAmIResult => ({ kind: 'signed-in', callsign, method: 'password', email: null });
@@ -132,5 +132,38 @@ describe('AccountSessionState', () => {
     await outbox.queueSession('K1ABC', sessionUpload('s2'));
     await outbox.flush();
     expect((await store.oldest(10)).length).toBe(2);
+  });
+});
+
+describe('signOutEndingGame', () => {
+  function steps(gameRunning: boolean, confirmed: boolean) {
+    const log: string[] = [];
+    return {
+      log,
+      steps: {
+        gameRunning: () => gameRunning,
+        confirmEndGame: () => { log.push('confirm'); return confirmed; },
+        endGame: async () => { await Promise.resolve(); log.push('game ended'); },
+        signOut: async () => { log.push('signed out'); },
+      },
+    };
+  }
+
+  it('signs out without asking when no game is running', async () => {
+    const { log, steps: s } = steps(false, true);
+    expect(await signOutEndingGame(s)).toBe('signed-out');
+    expect(log).toEqual(['signed out']);
+  });
+
+  it('ends the running game before signing out, after the player confirms', async () => {
+    const { log, steps: s } = steps(true, true);
+    expect(await signOutEndingGame(s)).toBe('signed-out');
+    expect(log).toEqual(['confirm', 'game ended', 'signed out']);
+  });
+
+  it('leaves the game running and stays signed in when the player cancels', async () => {
+    const { log, steps: s } = steps(true, false);
+    expect(await signOutEndingGame(s)).toBe('cancelled');
+    expect(log).toEqual(['confirm']);
   });
 });
