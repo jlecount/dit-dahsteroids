@@ -11,9 +11,10 @@ html, body { margin:0; height:100%; background:#000; color:var(--fg); font:14px 
 #hud b { color:var(--gold); font-size:16px; }
 #hud #mode { color:var(--mode); } #hud #wpm { color:var(--wpm); }
 #settings-btn { margin-left:auto; }
-#stage { position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+#stage { position:relative; flex:1; min-height:0; display:flex; align-items:center; justify-content:center; container-type:size; }
 canvas { max-width:100%; max-height:100%; aspect-ratio:16/9; width:auto; height:auto; background:var(--bg); outline:1px solid var(--edge); }
-#overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+/* #overlay covers the canvas box: the canvas is 16:9, at most its 1280x720 intrinsic size, and limited by the stage (cq units of #stage). */
+#overlay { position:absolute; inset:0; margin:auto; width:min(100cqw, 100cqh * 16 / 9, 1280px); height:min(100cqh, 100cqw * 9 / 16, 720px); display:flex; align-items:center; justify-content:center; pointer-events:none; }
 #overlay > .card { pointer-events:auto; background:var(--panel); border:2px solid var(--edge); padding:20px 26px; max-width:620px; max-height:92%; overflow:auto; text-align:left; }
 #overlay > .account-page { pointer-events:auto; }
 #overlay h1, #overlay h2 { margin:0 0 10px; color:var(--gold); letter-spacing:.06em; }
@@ -42,9 +43,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline:2px so
 footer { padding:6px 14px; font-size:12px; color:var(--dim); border-top:1px solid var(--edge); background:var(--panel); }
 footer a { color:var(--mode); }
 
-#overlay > .splash { pointer-events:auto; width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:safe center; overflow-y:auto; box-sizing:border-box; padding:12px 0; text-align:center; background:radial-gradient(ellipse at center, rgba(3,28,20,.55), rgba(0,0,0,.88)); }
-.splash .logo { margin:0; font-size:clamp(28px,6vw,64px); letter-spacing:.14em; color:var(--gold); text-shadow:0 0 18px var(--halo), 4px 4px 0 var(--accent); }
-.splash .tag { margin:6px 0 14px; color:var(--dim); }
+#overlay > .splash { pointer-events:auto; width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:safe center; overflow-y:auto; box-sizing:border-box; padding:8px 0; text-align:center; background:radial-gradient(ellipse at center, rgba(3,28,20,.55), rgba(0,0,0,.88)); }
+/* 8cqh: cqh resolves against #stage (the nearest size container), so the logo shrinks on short screens. */
+.splash .logo { margin:0; font-size:clamp(28px,min(6vw,8cqh),64px); letter-spacing:.14em; color:var(--gold); text-shadow:0 0 18px var(--halo), 4px 4px 0 var(--accent); }
+.splash .tag { margin:4px 0 10px; color:var(--dim); }
 .splash .sync-note { margin:-8px 0 10px; font-size:12px; color:var(--dim); }
 #overlay .splash .hs { margin:6px 0 4px; color:var(--gold); letter-spacing:.06em; font-size:28px; }
 .scores-block { display:flex; flex-direction:column; align-items:center; }
@@ -53,14 +55,14 @@ footer a { color:var(--mode); }
 /* .board-grid is as wide as the list, so the list is centred. The detail panel is out of flow, to the right of the list, top-aligned with HIGH SCORES. */
 /* min-height is the height of a panel showing all 54 characters (four grid rows), so a panel never reaches the browse row. */
 /* translate: 0 while list + 18px gap + 330px panel + 12px margin fit right of centre; otherwise shift left just enough, but keep the list 12px inside the left edge. */
-.board-grid { position:relative; min-height:372px; translate:clamp(calc(12px - 50cqw + 50%), calc(50cqw - 50% - 360px), 0px) 0; }
+.board-grid { position:relative; min-height:332px; translate:clamp(calc(12px - 50cqw + 50%), calc(50cqw - 50% - 360px), 0px) 0; }
 /* overflow-x:hidden: a panel that extends past the splash edge must not add a horizontal scrollbar on hover. */
 #overlay > .splash { overflow-x:hidden; }
 .board-list { display:flex; flex-direction:column; align-items:center; }
-.board-label { margin:0 0 12px; color:var(--mode); letter-spacing:.06em; font-size:18px; font-weight:bold; }
+.board-label { margin:0 0 8px; color:var(--mode); letter-spacing:.06em; font-size:18px; font-weight:bold; }
 .board-note, .board-error { margin:0 0 8px; color:var(--dim); font-size:13px; }
-.hiscores { border-collapse:collapse; margin:0 0 14px; }
-.hiscores td { padding:3px 14px; font-size:18px; }
+.hiscores { border-collapse:collapse; margin:0 0 6px; }
+.hiscores td { padding:1px 14px; font-size:18px; }
 .hiscores .rk { color:var(--dim); text-align:right; } .hiscores .nm { color:var(--accent); text-align:left; min-width:110px; letter-spacing:.08em; } .hiscores .sc { color:var(--gold); text-align:right; font-weight:bold; letter-spacing:.1em; min-width:110px; } .hiscores .dt { color:var(--dim); text-align:left; font-size:14px; min-width:60px; }
 .hiscores tr.entry { outline:none; }
 /* Empty slots: the placeholder reads as a slot, not as a score. */
@@ -69,34 +71,34 @@ footer a { color:var(--mode); }
 .hiscores tr.entry:hover td:first-child, .hiscores tr.entry:focus td:first-child { border-radius:8px 0 0 8px; box-shadow:inset 2px 0 0 var(--mode), inset 0 2px 0 var(--mode), inset 0 -2px 0 var(--mode); }
 .hiscores tr.entry:hover td:last-child, .hiscores tr.entry:focus td:last-child { border-radius:0 8px 8px 0; box-shadow:inset -2px 0 0 var(--mode), inset 0 2px 0 var(--mode), inset 0 -2px 0 var(--mode); }
 /* Opaque background and pointer-events:none: on splashes narrower than list + panel (the container query below), the panel overlaps the list; the hovered row keeps the pointer, so the panel does not flicker. */
-.board-detail { position:absolute; top:0; left:calc(100% + 18px); z-index:1; pointer-events:none; visibility:hidden; box-sizing:border-box; width:330px; text-align:left; background:#031c14; border:2px solid var(--mode); border-radius:10px; padding:10px 14px; }
+.board-detail { position:absolute; top:0; left:calc(100% + 18px); z-index:1; pointer-events:none; visibility:hidden; box-sizing:border-box; width:330px; text-align:left; background:#031c14; border:2px solid var(--mode); border-radius:10px; padding:8px 14px; }
 .board-detail.shown { visibility:visible; }
 @container (max-width: 740px) { .board-detail { left:auto; right:0; } }
-.board-detail h3 { margin:0 0 6px; color:var(--accent); font-size:18px; letter-spacing:.08em; }
-.board-detail dl { display:grid; grid-template-columns:1fr 1fr; margin:0; gap:1px 8px; font-size:13px; }
+.board-detail h3 { margin:0 0 4px; color:var(--accent); font-size:16px; letter-spacing:.08em; }
+.board-detail dl { display:grid; grid-template-columns:1fr 1fr; margin:0; gap:0 8px; font-size:12px; line-height:1.3; }
 .board-detail dt { color:var(--fg); }
 .board-detail dd { margin:0; color:var(--gold); }
-.board-detail hr { border:0; border-top:1px solid var(--edge); margin:6px 0; }
-.board-chars { display:grid; grid-template-columns:repeat(14, 1fr); gap:4px 2px; border:1px solid var(--edge); border-radius:6px; padding:6px 8px; margin:4px 0; color:var(--gold); font-weight:bold; text-align:center; }
-.board-browse { display:flex; align-items:center; gap:16px; margin:18px 0 10px; color:var(--mode); letter-spacing:.1em; font-size:18px; }
+.board-detail hr { border:0; border-top:1px solid var(--edge); margin:4px 0; }
+.board-chars { display:grid; grid-template-columns:repeat(14, 1fr); gap:0 2px; border:1px solid var(--edge); border-radius:6px; padding:3px 8px; margin:3px 0; color:var(--gold); font-weight:bold; text-align:center; }
+.board-browse { display:flex; align-items:center; gap:16px; margin:8px 0 8px; color:var(--mode); letter-spacing:.1em; font-size:18px; }
 .board-browse::before, .board-browse::after { content:''; width:180px; border-top:1px solid var(--edge); }
-.cyclers { display:flex; gap:36px; margin-bottom:16px; }
+.cyclers { display:flex; gap:36px; margin-bottom:8px; }
 .cycler { display:flex; align-items:center; border:2px solid var(--mode); border-radius:6px; }
 .cycler-step { background:none; border:0; color:var(--mode); font:inherit; font-size:12px; padding:6px 10px; cursor:pointer; }
 .cycler-value { color:var(--gold); font-size:18px; font-weight:bold; letter-spacing:.05em; padding:6px 2px; }
 /* The offer keeps its box when hidden (visibility), so HIT ANY KEY TO START does not move. */
-.board-offer { visibility:hidden; margin:0 0 4px; background:none; border:2px solid var(--mode); border-radius:6px; color:var(--gold); font:inherit; font-size:15px; font-weight:bold; letter-spacing:.05em; padding:6px 14px; cursor:pointer; min-height:2.4em; }
+.board-offer { visibility:hidden; margin:0; background:none; border:2px solid var(--mode); border-radius:6px; color:var(--gold); font:inherit; font-size:15px; font-weight:bold; letter-spacing:.05em; padding:6px 14px; cursor:pointer; min-height:2.4em; }
 .board-offer.shown { visibility:visible; }
 .board-offer:hover, .board-offer:focus-visible { background:rgba(31,168,106,.35); outline:none; }
-.splash .blink { font-size:22px; letter-spacing:.2em; color:var(--fg); animation:blink 1s steps(1) infinite; margin:10px 0; }
+.splash .blink { font-size:22px; letter-spacing:.2em; color:var(--fg); animation:blink 1s steps(1) infinite; margin:4px 0; }
 @keyframes blink { 50% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .splash .blink { animation:none; } }
-.splash .news-pulse { font:inherit; font-size:20px; letter-spacing:.12em; color:var(--gold); background:none; border:2px solid var(--gold); padding:8px 18px; margin:10px 0; cursor:pointer; animation:news-pulse 2.4s ease-in-out infinite; }
+.splash .news-pulse { font:inherit; font-size:20px; letter-spacing:.12em; color:var(--gold); background:none; border:2px solid var(--gold); padding:6px 18px; margin:6px 0; cursor:pointer; animation:news-pulse 2.4s ease-in-out infinite; }
 .splash .news-pulse:focus-visible { outline:2px solid var(--fg); outline-offset:3px; }
 @keyframes news-pulse { 0%, 100% { opacity:.35; box-shadow:0 0 0 0 var(--gold); } 50% { opacity:1; box-shadow:0 0 14px 2px var(--gold); } }
 @media (prefers-reduced-motion: reduce) { .splash .news-pulse { animation:none; opacity:1; } }
 .splash .help { font-size:12px; color:var(--dim); margin:4px 0 0; }
-.splash .help.task { margin:14px 0 12px; }
+.splash .help.task { margin:8px 0 8px; }
 .splash kbd { border:1px solid var(--edge); padding:0 5px; color:var(--fg); }
 .splash .links { display:flex; gap:22px; }
 .splash .links kbd { display:inline-block; font-size:11px; margin-left:4px; text-decoration:none; }
@@ -180,7 +182,7 @@ button.link, a.link { background:none; color:var(--mode); padding:2px 4px; text-
 /* First-run setup: demo on top, one setting at a time below. */
 #stage.split { flex-direction:column; justify-content:flex-start; align-items:center; }
 #stage.split canvas { max-height:52%; flex:0 1 auto; }
-#stage.split #overlay { position:static; flex:1; min-height:0; width:100%; align-items:flex-start; overflow:auto; }
+#stage.split #overlay { position:static; flex:1; min-height:0; width:100%; height:auto; margin:0; align-items:flex-start; overflow:auto; }
 .onboard { pointer-events:auto; width:100%; max-width:760px; margin:0 auto; padding:10px 22px 14px; background:var(--panel); border:2px solid var(--edge); }
 #stage.split .onboard { border-top:0; }
 .ob-head { display:flex; align-items:baseline; gap:14px; }
