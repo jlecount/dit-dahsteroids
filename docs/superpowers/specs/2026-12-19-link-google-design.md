@@ -1,6 +1,6 @@
 # Link Google: add Google sign-in to a password account
 
-Status: draft 2026-12-19. Builds on [player accounts](2026-12-19-player-accounts-design.md) (1.7.0). Ships as 1.8.0.
+Status: draft 2026-12-19. Builds on [player accounts](2026-12-19-player-accounts-design.md) (1.7.0). Ships as 1.9.0, after [email confirmation](2026-12-19-email-confirmation-design.md) (1.8.0).
 
 ## Intent
 
@@ -11,6 +11,7 @@ same callsign.
 
 ## Goals
 
+- Linking or unlinking a Google login mails a notice to the account's confirmed email, if it has one.
 - A signed-in password account can link one Google login, after re-entering its password.
 - After linking, Google sign-in opens the account; the password and email reset keep working.
 - A linked account can unlink its Google login and then link a different one.
@@ -40,13 +41,11 @@ same callsign.
   throws on unknown codes.
 - No schema migration: linking writes `google_sub` on an existing row.
 
-## Approaches
+## Approach
 
-- **A. A separate link route and page (chosen).** `POST /api/auth/google/link` and `DELETE /api/auth/google/link`
-  require a session. Settings opens a Link Google page. Sign-in and linking stay separate, so the unauthenticated
-  sign-in route cannot change an account.
-- **B. A `link` intent on `POST /api/auth/google`.** Less new code, but that route would sometimes require a session
-  and sometimes not, and its error answers would mix sign-in and link failures. Rejected.
+A separate link route and page. `POST /api/auth/google/link` and `DELETE /api/auth/google/link` require a session.
+Settings opens a Link Google page. Sign-in and linking stay separate, so the unauthenticated sign-in route cannot
+change an account.
 
 ## Design
 
@@ -142,7 +141,7 @@ unlink. Google is faked in the browser check the same way the 1.7.0 checks did.
 
 ### Release
 
-Version 1.8.0 in `package.json`, with the README's account section noting that a password account can link Google
+Version 1.9.0 in `package.json`, with the README's account section noting that a password account can link Google
 from Settings.
 
 ## Calls made without asking
