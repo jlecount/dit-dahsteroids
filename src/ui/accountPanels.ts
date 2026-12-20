@@ -128,9 +128,9 @@ export function registrationPanel(options: RegistrationPanelOptions): HTMLElemen
     <p class="account-small account-google-note" hidden>${esc(googleUnavailableText)}</p>
     <p class="account-divider">── or ──</p>
     <form class="account-form">
-      <label class="account-field"><span>Password</span><input name="password" type="password" autocomplete="new-password" required></label>
       <label class="account-field"><span>Email</span><input name="email" type="email" autocomplete="email" required></label>
       <p class="account-hint">Used only to send password-reset links.</p>
+      <label class="account-field"><span>Password</span><input name="password" type="password" autocomplete="new-password" required></label>
       <div class="row"><button type="submit">Register</button></div>
     </form>
     <p class="account-message" role="status"></p>
