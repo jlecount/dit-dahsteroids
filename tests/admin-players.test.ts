@@ -19,6 +19,7 @@ const player = (name: string, overrides: Partial<PlayerStats> = {}): PlayerStats
   ips: [],
   countries: [],
   registered: false,
+  emailUnconfirmed: false,
   ...overrides,
 });
 

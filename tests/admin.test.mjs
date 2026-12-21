@@ -487,13 +487,13 @@ describe('stats', () => {
       expect(stats.unnamedGames).toBe(2);
       expect(stats.players[0]).toEqual({
         name: 'ALPHA', perBucket: [0, 0, 0, 1, 0, 0, 2], activeBuckets: 2, games: 3, gamesAll: 4,
-        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false, registered: false, ips: [], countries: [
+        firstSeen: old, lastSeen: now, secondsPlayed: 1000, country: 'DE', isNew: false, registered: false, emailUnconfirmed: false, ips: [], countries: [
           { country: 'US', games: 2 }, { country: 'DE', games: 1 },
         ],
       });
       expect(stats.players[1]).toEqual({
         name: 'BRAVO', perBucket: [0, 0, 0, 0, 0, 0, 1], activeBuckets: 1, games: 1, gamesAll: 1,
-        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true, registered: false, ips: [], countries: [],
+        firstSeen: now, lastSeen: now, secondsPlayed: 0, country: null, isNew: true, registered: false, emailUnconfirmed: false, ips: [], countries: [],
       });
       expect((await getStats(base, '30d')).players.map((p) => p.name)).toEqual(['ALPHA', 'BRAVO', 'CHARLIE']);
     });
@@ -543,6 +543,8 @@ describe('stats', () => {
       expect(stats.registeredCount).toBe(1);
       expect(stats.callsignCount).toBe(3);
       expect(stats.players.map((p) => [p.name, p.registered])).toEqual([['K1ABC', true], ['W1AW', false]]);
+      // The registration's address is pending until its link is used, so the account is registered but not confirmed.
+      expect(stats.players.map((p) => [p.name, p.emailUnconfirmed])).toEqual([['K1ABC', true], ['W1AW', false]]);
     });
   });
 

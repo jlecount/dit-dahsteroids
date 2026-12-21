@@ -22,6 +22,8 @@ export interface PlayerStats {
   isNew: boolean;
   /** True when a registered account has this callsign as its username. */
   registered: boolean;
+  /** True when that account has an email waiting for confirmation and none confirmed. Always false when not registered. */
+  emailUnconfirmed: boolean;
   /** IPs used in the range with the games from each, most games first. */
   ips: { ip: string; games: number }[];
   /** Countries seen in the range with the games from each, most games first. */

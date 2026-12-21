@@ -64,12 +64,13 @@ function groupedCounts(db, column, inWindow) {
 
 /**
  * Per-callsign figures for the players panel over the buckets in `edges`, one entry per non-empty name that
- * played in the window, sorted by name ascending. `registered` is true when a users row has that name as its username.
+ * played in the window, sorted by name ascending. `registered` is true when a users row has that name as its username;
+ * `emailUnconfirmed` is true when that account holds a pending address and no confirmed one.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {{ edges: { sql: string, params: number[] }, inWindow: number[], count: number, windowStart: number }} window
  */
 function playerRows(db, { edges, inWindow, count, windowStart }) {
-  const registeredNames = new Set(db.prepare("SELECT username FROM users").all().map((row) => row.username));
+  const accountsByName = new Map(db.prepare('SELECT username, email, pending_email FROM users').all().map((row) => [row.username, row]));
   const perBucketRows = db.prepare(`${edges.sql}
     SELECT g.name AS name, b.i AS bucket, COUNT(*) AS games, COALESCE(SUM(g.duration_seconds), 0) AS seconds
     FROM bucket_edges b JOIN games g ON g.played_at >= b.s AND g.played_at < b.e
@@ -112,7 +113,8 @@ function playerRows(db, { edges, inWindow, count, windowStart }) {
         secondsPlayed: Math.round(seconds),
         country: countryByName.get(name) ?? null,
         isNew: allTime.firstSeen >= windowStart,
-        registered: registeredNames.has(name),
+        registered: accountsByName.has(name),
+        emailUnconfirmed: accountsByName.get(name)?.email === null && accountsByName.get(name)?.pending_email !== null,
         ips: (ipsByName.get(name) ?? []).map(({ value, games: count }) => ({ ip: value, games: count })),
         countries: (countriesByName.get(name) ?? []).map(({ value, games: count }) => ({ country: value, games: count })),
       };

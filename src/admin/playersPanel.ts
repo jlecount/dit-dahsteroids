@@ -187,7 +187,7 @@ function sortByColumn(key: PlayerSortKey): void {
 /** The R column header. It sorts nothing, so it has no click handler. */
 function registeredHeader(): HTMLElement {
   const header = textElement('th', 'reg', 'R');
-  header.title = 'Registered callsign';
+  header.title = 'Registered callsign. R/NC: registered, email not confirmed';
   return header;
 }
 
@@ -239,8 +239,8 @@ function playerRow(player: PlayerStats, stats: AdminStats, now: number): HTMLTab
 
   const registeredCell = textElement('td', 'reg', '');
   if (player.registered) {
-    const tag = textElement('span', 'reg-tag', 'R');
-    tag.title = 'Registered callsign';
+    const tag = textElement('span', 'reg-tag', player.emailUnconfirmed ? 'R/NC' : 'R');
+    tag.title = player.emailUnconfirmed ? 'Registered callsign, email not confirmed' : 'Registered callsign';
     registeredCell.append(tag);
   }
 
