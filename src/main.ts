@@ -32,7 +32,7 @@ import { localScoresBlock, serverBoardBlock } from './ui/leaderboardPanel';
 import { FLUSH_INTERVAL_MS, IdbChunkQueueStore, ChunkQueueSender, chunkRequestBody, deleteLegacyScoreQueue, postChunk } from './training/chunkQueue';
 import { CHUNK_INTERVAL_MS, GameChunker } from './training/gameChunker';
 import type { GameChunk } from '../shared/chunks/gameChunks';
-import { isOnboarded, loadAccountCallsign, loadCallsign, loadConfig, loadHighScores, loadPlayerNewsSeen, loadThemeId, markOnboarded, retireOldScaleScores, saveAccountCallsign, saveCallsign, saveConfig, saveHighScores, savePlayerNewsSeen, saveThemeId } from './ui/storage';
+import { clearConfirmToken, isOnboarded, loadAccountCallsign, loadConfirmToken, loadCallsign, loadConfig, loadHighScores, loadPlayerNewsSeen, loadThemeId, markOnboarded, retireOldScaleScores, saveAccountCallsign, saveCallsign, saveConfig, saveConfirmToken, saveHighScores, savePlayerNewsSeen, saveThemeId } from './ui/storage';
 import { PLAYER_NEWS } from './news/playerNewsLog';
 import { newestNewsVersion, titleNewsPrompt, unseenNewsCount, type TitleNewsPrompt } from './news/playerNewsSeen';
 import { runNewsVisits } from './render/newsVisits';
@@ -358,7 +358,10 @@ function openChangeEmail(): void {
 
 /** Shows the confirm-email page for a mailed confirmation link. Continue returns to the title screen. */
 function openConfirmEmail(token: string): void {
-  show(confirmEmailPanel({ api: accountApi, token, onDone: showStart }), showStart);
+  show(
+    confirmEmailPanel({ api: accountApi, token, onDone: showStart, onSettled: clearConfirmToken }),
+    () => { clearConfirmToken(); showStart(); },
+  );
 }
 
 /** The title screen's Sign in link, or null while a session is signed in. */
@@ -1040,11 +1043,14 @@ updateHud();
 // A reset link opens the new-password page, and a confirmation link the confirm-email page, once the intro has finished.
 // Each parameter is then removed from the address.
 const resetToken = resetTokenFromSearch(location.search);
-const confirmToken = confirmTokenFromSearch(location.search);
-if (resetToken !== null || confirmToken !== null) {
+const confirmTokenInAddress = confirmTokenFromSearch(location.search);
+// The token is kept for the tab, so reloading the confirm page reopens it instead of dropping the player on the title screen.
+if (confirmTokenInAddress !== null) saveConfirmToken(confirmTokenInAddress);
+const confirmToken = confirmTokenInAddress ?? loadConfirmToken();
+if (resetToken !== null || confirmTokenInAddress !== null) {
   const addressWithoutLinkToken = new URL(location.href);
   if (resetToken !== null) addressWithoutLinkToken.searchParams.delete('reset');
-  if (confirmToken !== null) addressWithoutLinkToken.searchParams.delete('confirm');
+  if (confirmTokenInAddress !== null) addressWithoutLinkToken.searchParams.delete('confirm');
   window.history.replaceState(window.history.state, '', addressWithoutLinkToken);
 }
 const openLinkedPageOrStart = (): void => {

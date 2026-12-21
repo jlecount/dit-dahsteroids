@@ -52,6 +52,8 @@ export interface ConfirmEmailPanelOptions {
   /** The token from the mailed confirmation link. */
   token: string;
   onDone: () => void;
+  /** Runs once the link has reached an answer that retrying cannot change: confirmed, or refused for a reason other than expiry. */
+  onSettled?: () => void;
 }
 
 export interface SignInPanelOptions {
@@ -127,6 +129,14 @@ export async function confirmEmailOutcome(api: Pick<AccountApi, 'confirmEmail'>,
   if (result.kind === 'offline') return { kind: 'failed', text: offlineText };
   if (result.error === 'link_expired') return { kind: 'renewable', text: refusalText(result.error) };
   return { kind: 'failed', text: refusalText(result.error) };
+}
+
+/**
+ * True when the outcome ends the link's use: it is confirmed, or refused for a reason a retry cannot change. An expired
+ * link is not ended, since it can be renewed from the same token, and neither is an unreachable server.
+ */
+export function confirmOutcomeEndsLink(outcome: ConfirmEmailOutcome): boolean {
+  return outcome.kind === 'confirmed' || (outcome.kind === 'failed' && outcome.text !== offlineText);
 }
 
 /**
@@ -534,6 +544,7 @@ export function confirmEmailPanel(options: ConfirmEmailPanelOptions): HTMLElemen
     event.preventDefault();
     void runPanelRequest(el, message, async () => {
       const outcome = await confirmEmailOutcome(options.api, options.token);
+      if (confirmOutcomeEndsLink(outcome)) options.onSettled?.();
       if (outcome.kind === 'confirmed') {
         showMessage(message, outcome.text, false);
         form.hidden = true;

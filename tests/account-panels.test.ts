@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountApi } from '../src/training/accountApi';
-import { clearsPasswordAfter, confirmEmailOutcome, newPasswordFailureText, renewConfirmation, resendResultText } from '../src/ui/accountPanels';
+import { clearsPasswordAfter, confirmEmailOutcome, confirmOutcomeEndsLink, newPasswordFailureText, renewConfirmation, resendResultText } from '../src/ui/accountPanels';
 import {
   confirmationRenewedText,
   confirmationSentText,
@@ -33,6 +33,19 @@ describe('confirmEmailOutcome', () => {
   it('shows the offline line when the server cannot be reached', async () => {
     const outcome = await confirmEmailOutcome(confirmingWith({ kind: 'offline' }), 'tok');
     expect(outcome).toEqual({ kind: 'failed', text: offlineText });
+  });
+});
+
+describe('confirmOutcomeEndsLink', () => {
+  it('ends the link when confirmed or refused as invalid or taken', () => {
+    expect(confirmOutcomeEndsLink({ kind: 'confirmed', text: 'x' })).toBe(true);
+    expect(confirmOutcomeEndsLink({ kind: 'failed', text: refusalText('invalid_token') })).toBe(true);
+    expect(confirmOutcomeEndsLink({ kind: 'failed', text: refusalText('email_taken') })).toBe(true);
+  });
+
+  it('keeps the link when it expired, which can be renewed, or the server was unreachable', () => {
+    expect(confirmOutcomeEndsLink({ kind: 'renewable', text: 'x' })).toBe(false);
+    expect(confirmOutcomeEndsLink({ kind: 'failed', text: offlineText })).toBe(false);
   });
 });
 

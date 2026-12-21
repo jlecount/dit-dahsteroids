@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isOnboarded, loadAccountCallsign, retireOldScaleScores, saveAccountCallsign } from '../src/ui/storage';
+import { clearConfirmToken, isOnboarded, loadAccountCallsign, loadConfirmToken, retireOldScaleScores, saveAccountCallsign, saveConfirmToken } from '../src/ui/storage';
 
 const OLD_SCORES = 'dit-dahsteroids.highscores.v1';
 const ONBOARDED = 'dit-dahsteroids.onboarded.v1';
@@ -77,5 +77,21 @@ describe('account callsign storage', () => {
     saveAccountCallsign('K1ABC');
     expect(store.entries.get('dit-dahsteroids.accountCallsign.v1')).toBe('K1ABC');
     expect(loadAccountCallsign()).toBe('K1ABC');
+  });
+});
+
+describe('the confirmation link token', () => {
+  it('is recalled after it is saved, and gone after it is cleared', () => {
+    const store = mapStore();
+    expect(loadConfirmToken(store)).toBeNull();
+    saveConfirmToken('abc', store);
+    expect(loadConfirmToken(store)).toBe('abc');
+    clearConfirmToken(store);
+    expect(loadConfirmToken(store)).toBeNull();
+  });
+
+  it('is null when storage is unavailable', () => {
+    const broken = { getItem: () => { throw new Error('denied'); } };
+    expect(loadConfirmToken(broken)).toBeNull();
   });
 });

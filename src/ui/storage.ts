@@ -39,6 +39,23 @@ export function savePlayerNewsSeen(version: string, store?: Pick<Storage, 'setIt
   safe(() => (store ?? localStorage).setItem(PLAYER_NEWS_SEEN_KEY, version), undefined);
 }
 
+const CONFIRM_TOKEN_KEY = 'dit-dahsteroids.confirm-token.v1';
+/**
+ * The token of a mailed confirmation link, kept for the life of the tab so a reload reopens the confirm page. The link's
+ * address bar parameter is removed on arrival, so without this a reload would lose the token. Session storage, not
+ * local storage: the token must not outlive the tab.
+ */
+export function loadConfirmToken(store?: Pick<Storage, 'getItem'>): string | null {
+  const token = safe(() => (store ?? sessionStorage).getItem(CONFIRM_TOKEN_KEY), null);
+  return token === '' ? null : token;
+}
+export function saveConfirmToken(token: string, store?: Pick<Storage, 'setItem'>): void {
+  safe(() => (store ?? sessionStorage).setItem(CONFIRM_TOKEN_KEY, token), undefined);
+}
+export function clearConfirmToken(store?: Pick<Storage, 'removeItem'>): void {
+  safe(() => (store ?? sessionStorage).removeItem(CONFIRM_TOKEN_KEY), undefined);
+}
+
 // Scores saved before the scoring rework are on a different scale. They are
 // removed; a player who had them is recorded as onboarded so the intro does
 // not reappear.
