@@ -115,6 +115,7 @@ export function createAuth(db, auth, http, sentry) {
     rejectWhenLimited,
     passwordResetCompletionsLimited: resetCompletionsLimited,
     passwordResetRequestsLimited: resetRequestsLimited,
+    log: auth.log,
   });
 
   const findUserByUsername = db.prepare('SELECT id, username, password_hash, password_salt, email, pending_email, created_at FROM users WHERE username = ?');

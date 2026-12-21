@@ -90,11 +90,12 @@ describe('server: registration with a pending email', () => {
 describe('server: confirmation routes', () => {
   const SITE_URL = 'http://localhost:8080';
   const DAY_MS = 86_400_000;
-  let dbPath, server, base, clock;
+  let dbPath, server, base, clock, logLines;
   const boot = async (authOverrides = {}) => {
+    logLines = [];
     clock = Date.parse('2026-12-19T12:00:00Z');
     dbPath = tempDbPath();
-    ({ server, base } = await startServer(dbPath, { auth: fakeAuth({ now: () => clock, siteUrl: SITE_URL, ...authOverrides }) }));
+    ({ server, base } = await startServer(dbPath, { auth: fakeAuth({ now: () => clock, siteUrl: SITE_URL, log: (line) => logLines.push(line), ...authOverrides }) }));
   };
   const post = (path, body, headers = JSON_TYPE) => fetch(`${base}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
   const confirm = (token) => post('/api/auth/email-confirmations', { token });
@@ -201,6 +202,44 @@ describe('server: confirmation routes', () => {
       await register(base);
       const res = await post('/api/auth/email-confirmations', { token: tokenFromLastMail() }, { 'Content-Type': 'text/plain' });
       expect(res.status).toBe(415);
+    });
+  });
+
+  describe('server log lines', () => {
+    beforeEach(boot);
+
+    it('names the callsign and address of a confirmed address, and never the token', async () => {
+      await register(base);
+      const token = tokenFromLastMail();
+      await confirm(token);
+      expect(logLines).toEqual(['email confirmation: confirmed K1ABC <op@example.com>']);
+      expect(logLines.join('\n')).not.toContain(token);
+    });
+
+    it('names the callsign and address of an expired link', async () => {
+      await register(base);
+      const token = tokenFromLastMail();
+      clock += DAY_MS + 1;
+      await confirm(token);
+      expect(logLines).toEqual(['email confirmation refused: link_expired for K1ABC <op@example.com>']);
+    });
+
+    it('logs an unknown or already used link without a callsign', async () => {
+      await register(base);
+      const token = tokenFromLastMail();
+      await confirm(token);
+      await confirm(token);
+      expect(logLines.at(-1)).toBe('email confirmation refused: invalid_token (unknown or already used link)');
+    });
+
+    it('logs a resend from an old link and one from a signed-in account', async () => {
+      const cookie = cookieOf(await register(base));
+      await resend(tokenFromLastMail());
+      await mine(cookie);
+      expect(logLines).toEqual([
+        'email confirmation resend: K1ABC <op@example.com> asked for a new link from an old one',
+        'email confirmation resend: K1ABC <op@example.com> asked for a new link while signed in',
+      ]);
     });
   });
 

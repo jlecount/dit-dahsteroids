@@ -51,7 +51,9 @@ const CONFIRMATION_PATH = '/api/auth/email-confirmations';
  *   http: { json: Function, clientIp: Function }, sessionAccount: (req: any) => ({ id: number, username: string,
  *   pending_email: string | null } | null), rejectNonJson: (req: any, res: any) => boolean,
  *   readJsonObject: (req: any, res: any) => Promise<object | null>, rejectWhenLimited: (limited: Function, req: any, res: any) => boolean,
- *   passwordResetCompletionsLimited: Function, passwordResetRequestsLimited: Function }} deps
+ *   passwordResetCompletionsLimited: Function, passwordResetRequestsLimited: Function, log?: (line: string) => void }} deps
+ *   log receives one server-side line per confirmation attempt or resend (it reaches `docker logs`), naming the callsign and
+ *   address but never the token. It defaults to console.log.
  *   sendAccountMail is the cap-checked sender from auth.mjs; it runs sendMail only when the caps allow the mail.
  *   The request helpers and limiters are the ones auth.mjs uses for the reset routes.
  * @returns {{ issueConfirmation: (account: { id: number, username: string, pending_email: string }, clientIp: string) => void,
@@ -60,7 +62,7 @@ const CONFIRMATION_PATH = '/api/auth/email-confirmations';
  */
 export function createAccountEmails(db, {
   clock, siteUrl, sendAccountMail, mailer, http, sessionAccount, rejectNonJson, readJsonObject, rejectWhenLimited,
-  passwordResetCompletionsLimited, passwordResetRequestsLimited,
+  passwordResetCompletionsLimited, passwordResetRequestsLimited, log = console.log,
 }) {
   migrateEmailSchema(db);
   const insertConfirmation = db.prepare('INSERT INTO email_confirmations (token_hash, user_id, address, expires_at) VALUES (?, ?, ?, ?)');
@@ -120,10 +122,25 @@ export function createAccountEmails(db, {
     const body = await readJsonObject(req, res);
     if (body === null) return;
     const link = unusedConfirmationFor(body.token);
-    if (link === undefined || link.pending_email !== link.address) return http.json(res, 400, { error: 'invalid_token' });
-    if (link.expires_at <= clock()) return http.json(res, 410, { error: 'link_expired' });
-    if (findOtherAccountWithConfirmedEmail.get(link.address, link.user_id) !== undefined) return http.json(res, 409, { error: 'email_taken' });
+    if (link === undefined) {
+      log('email confirmation refused: invalid_token (unknown or already used link)');
+      return http.json(res, 400, { error: 'invalid_token' });
+    }
+    const who = `${link.username} <${link.address}>`;
+    if (link.pending_email !== link.address) {
+      log(`email confirmation refused: invalid_token for ${who} (address is no longer pending)`);
+      return http.json(res, 400, { error: 'invalid_token' });
+    }
+    if (link.expires_at <= clock()) {
+      log(`email confirmation refused: link_expired for ${who}`);
+      return http.json(res, 410, { error: 'link_expired' });
+    }
+    if (findOtherAccountWithConfirmedEmail.get(link.address, link.user_id) !== undefined) {
+      log(`email confirmation refused: email_taken for ${who}`);
+      return http.json(res, 409, { error: 'email_taken' });
+    }
     confirmAddress(link.user_id, link.address);
+    log(`email confirmation: confirmed ${who}`);
     return http.json(res, 200, { callsign: link.username, email: link.address });
   }
 
@@ -133,7 +150,10 @@ export function createAccountEmails(db, {
     const body = await readJsonObject(req, res);
     if (body === null) return;
     const link = unusedConfirmationFor(body.token);
-    if (link !== undefined && link.pending_email === link.address) {
+    if (link === undefined || link.pending_email !== link.address) {
+      log('email confirmation resend ignored: unknown, used or stale link');
+    } else {
+      log(`email confirmation resend: ${link.username} <${link.address}> asked for a new link from an old one`);
       issueConfirmation({ id: link.user_id, username: link.username, pending_email: link.address }, http.clientIp(req));
     }
     return http.json(res, 202, { ok: true });
@@ -144,6 +164,7 @@ export function createAccountEmails(db, {
     const account = sessionAccount(req);
     if (account === null) return http.json(res, 401, { error: 'not_signed_in' });
     if (account.pending_email === null) return http.json(res, 409, { error: 'no_pending_email' });
+    log(`email confirmation resend: ${account.username} <${account.pending_email}> asked for a new link while signed in`);
     issueConfirmation(account, http.clientIp(req));
     return http.json(res, 202, { ok: true });
   }
