@@ -1,4 +1,5 @@
-import { Keyer, type KeyerMode, type Paddle } from './keyer';
+import { Keyer, type KeyerEvents, type KeyerMode, type Paddle } from './keyer';
+import { StraightKeyer } from './straightKeyer';
 
 export interface PaddleHandlers {
   toneOn(kind: Paddle): void;
@@ -22,13 +23,19 @@ export function paddleForCode(code: string): Paddle | null {
   return null;
 }
 
+/** The keyer for a mode: the straight-key decoder, or the iambic keyer. */
+function keyerFor(events: KeyerEvents, opts: PaddleOptions): Keyer | StraightKeyer {
+  return opts.mode === 'straight' ? new StraightKeyer(events, { wpm: opts.wpm }) : new Keyer(events, { wpm: opts.wpm, mode: opts.mode });
+}
+
 /**
  * Binds a keyer to keyboard-style paddles and drives its clock. Device events
  * are normalised to dit/dah contacts here, so another device type (WebHID,
  * serial) can feed `press`/`release` without touching the keyer.
  */
 export class PaddleInput {
-  private readonly keyer: Keyer;
+  private keyer: Keyer | StraightKeyer;
+  private readonly keyerEvents: KeyerEvents;
   private reverse = false;
   private device: PaddleDevice = 'both';
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -36,20 +43,26 @@ export class PaddleInput {
   constructor(handlers: PaddleHandlers, opts: PaddleOptions, private readonly now: () => number = () => performance.now()) {
     this.reverse = opts.reverse;
     this.device = opts.device ?? 'both';
-    this.keyer = new Keyer(
-      {
-        toneOn: (k) => handlers.toneOn(k),
-        toneOff: () => handlers.toneOff(),
-        character: (c) => handlers.character(c ?? UNKNOWN_CHAR),
-      },
-      { wpm: opts.wpm, mode: opts.mode },
-    );
+    this.keyerEvents = {
+      toneOn: (k) => handlers.toneOn(k),
+      toneOff: () => handlers.toneOff(),
+      character: (c) => handlers.character(c ?? UNKNOWN_CHAR),
+    };
+    this.keyer = keyerFor(this.keyerEvents, opts);
   }
 
   setOptions(opts: PaddleOptions): void {
     this.reverse = opts.reverse;
     this.device = opts.device ?? 'both';
-    this.keyer.setOptions({ wpm: opts.wpm, mode: opts.mode });
+    const straight = opts.mode === 'straight';
+    if (straight !== this.keyer instanceof StraightKeyer) {
+      this.reset();
+      this.keyer = keyerFor(this.keyerEvents, opts);
+    } else if (this.keyer instanceof StraightKeyer) {
+      this.keyer.setOptions({ wpm: opts.wpm });
+    } else if (opts.mode !== 'straight') {
+      this.keyer.setOptions({ wpm: opts.wpm, mode: opts.mode });
+    }
   }
 
   /** Handle a keyboard event; returns true if it was a paddle key (caller should preventDefault). */

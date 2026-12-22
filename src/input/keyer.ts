@@ -3,7 +3,18 @@ import { ditSeconds } from '../cw/encoder';
 
 export type Paddle = 'dit' | 'dah';
 /** a/b: iambic (squeeze alternates). single: a single-lever paddle, no squeeze alternation. */
-export type KeyerMode = 'a' | 'b' | 'single';
+export type IambicMode = 'a' | 'b' | 'single';
+/** Every keyer the player can choose: an iambic mode, or a straight key timed by hand. */
+export type KeyerMode = IambicMode | 'straight';
+
+/** What a keyer offers its host: contact changes in, a clock to drive, a reset. */
+export interface ContactKeyer {
+  readonly nextDeadline: number | null;
+  press(p: Paddle, now: number): void;
+  release(p: Paddle, now: number): void;
+  advance(now: number): void;
+  reset(): void;
+}
 
 export interface KeyerEvents {
   /** A sidetone element begins. */
@@ -15,13 +26,13 @@ export interface KeyerEvents {
 
 export interface KeyerOptions {
   wpm: number;
-  mode: KeyerMode;
+  mode: IambicMode;
 }
 
 /** Silence after a tone, in dit units, that ends a character. */
-const LETTER_GAP_UNITS = 3;
+export const LETTER_GAP_UNITS = 3;
 /** Longest pattern we will keep; anything longer is flushed as unknown. */
-const MAX_ELEMENTS = 8;
+export const MAX_ELEMENTS = 8;
 
 type Phase = 'idle' | 'tone' | 'gap';
 
@@ -34,7 +45,7 @@ type Phase = 'idle' | 'tone' | 'gap';
  * Mode B additionally owes the opposite element if the paddles were squeezed
  * at any time during the element just sent.
  */
-export class Keyer {
+export class Keyer implements ContactKeyer {
   private phase: Phase = 'idle';
   private deadline = 0;
   private current: Paddle = 'dit';

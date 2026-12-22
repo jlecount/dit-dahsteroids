@@ -234,3 +234,9 @@ describe('config: changedFields', () => {
     expect(changedFields(DEFAULT_CONFIG, { ...DEFAULT_CONFIG, pool: ['K', 'M', 'R'] })).toEqual({ pool: ['K', 'M', 'R'] });
   });
 });
+
+describe('config: keyer', () => {
+  it('keeps every keyer mode, including straight key', () => {
+    for (const keyer of ['a', 'b', 'single', 'straight'] as const) expect(normalizeConfig({ keyer }).keyer).toBe(keyer);
+  });
+});

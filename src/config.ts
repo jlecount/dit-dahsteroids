@@ -43,7 +43,7 @@ export interface Config {
   /** Keying speed, WPM. Independent of the receive speed. */
   sendWpm: number;
   keyer: KeyerMode;
-  /** Which hardware drives the paddle: keyboard keys (Vail, Ctrl, [ ]), mouse buttons (Lakey), or either. */
+  /** Which hardware drives the paddle: keyboard keys (VBand/Vail, Ctrl, [ ]), mouse buttons (Lakey), or either. */
   paddleDevice: PaddleDevice;
   /** Swap which lever is dit and which is dah. */
   paddleReverse: boolean;
@@ -144,7 +144,7 @@ export function normalizeConfig(raw: unknown): Config {
     maxRepeats: Math.round(clamp(r.maxRepeats, 0, 20, d.maxRepeats)),
     extraCharUnits: clamp(r.extraCharUnits, 0, 20, d.extraCharUnits),
     sendWpm: clamp(r.sendWpm, 5, 40, d.sendWpm),
-    keyer: r.keyer === 'a' || r.keyer === 'single' ? r.keyer : 'b',
+    keyer: r.keyer === 'a' || r.keyer === 'single' || r.keyer === 'straight' ? r.keyer : 'b',
     paddleDevice: r.paddleDevice === 'keys' || r.paddleDevice === 'mouse' ? r.paddleDevice : 'both',
     paddleReverse: typeof r.paddleReverse === 'boolean' ? r.paddleReverse : d.paddleReverse,
     asteroidSpeed: clamp(r.asteroidSpeed, 10, 200, d.asteroidSpeed),

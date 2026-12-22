@@ -24,3 +24,9 @@ More details: how-to-play#registering-your-callsign
 ### Feature: What's New
 
 The title screen now tells you when something has changed since you last played, and What's New shows each change on its own card.
+
+## 1.9.1 · 2026-12-21
+
+### Feature: Straight keys
+
+You can now play with a straight key: choose Straight key as the Paddle type in Settings. It works through VBand, Vail and Lakey adapters. Thanks to KJ5SGR for reporting the issue.

@@ -1,4 +1,4 @@
-import type { Config } from '../config';
+import type { Config, KeyerMode } from '../config';
 import { normalizeConfig } from '../config';
 import { THEMES } from '../render/theme';
 import type { TrainingLog } from '../training/log';
@@ -112,9 +112,9 @@ export function settingsPanel(
       ${slider('sfxVolume', 'Effects volume', 0, 1, 0.05, config.sfxVolume)}
       ${slider('sendWpm', 'Paddle speed (WPM)', 5, 40, 1, config.sendWpm)}
       <label for="keyer">Keyer</label>
-      <select id="keyer"><option value="b" ${config.keyer === 'b' ? 'selected' : ''}>Iambic B</option><option value="a" ${config.keyer === 'a' ? 'selected' : ''}>Iambic A</option><option value="single" ${config.keyer === 'single' ? 'selected' : ''}>Single-paddle (no squeeze)</option></select>
+      <select id="keyer"><option value="b" ${config.keyer === 'b' ? 'selected' : ''}>Iambic B</option><option value="a" ${config.keyer === 'a' ? 'selected' : ''}>Iambic A</option><option value="single" ${config.keyer === 'single' ? 'selected' : ''}>Single-paddle (no squeeze)</option><option value="straight" ${config.keyer === 'straight' ? 'selected' : ''}>Straight key</option></select>
       <label for="device">Paddle interface</label>
-      <select id="device"><option value="both" ${config.paddleDevice === 'both' ? 'selected' : ''}>Lakey / Vail (auto)</option><option value="keys" ${config.paddleDevice === 'keys' ? 'selected' : ''}>Keyboard keys only</option><option value="mouse" ${config.paddleDevice === 'mouse' ? 'selected' : ''}>Mouse buttons only</option></select>
+      <select id="device"><option value="both" ${config.paddleDevice === 'both' ? 'selected' : ''}>Lakey / VBand / Vail (auto)</option><option value="keys" ${config.paddleDevice === 'keys' ? 'selected' : ''}>Keyboard keys only</option><option value="mouse" ${config.paddleDevice === 'mouse' ? 'selected' : ''}>Mouse buttons only</option></select>
       <label for="reverse">Paddle levers</label>
       <select id="reverse"><option value="no" ${config.paddleReverse ? '' : 'selected'}>Left = dit, right = dah</option><option value="yes" ${config.paddleReverse ? 'selected' : ''}>Reversed</option></select>
       ${slider('repeatGap', 'Repeat gap (s)', 0.3, 6, 0.1, config.repeatGap)}
@@ -289,7 +289,9 @@ interface Ctl {
   apply: (v: string) => void;
 }
 interface Step {
-  id: string; title: string; blurb: string; controls: () => Ctl[]; note?: string;
+  id: string; title: string; blurb: string; controls: () => Ctl[];
+  /** Small print under the controls; a function when it depends on the player's choices. */
+  note?: string | (() => string);
   /** Caption over the demo: what it is showing right now. */
   legend?: () => string;
   /** Bulleted list under the blurb: one [term, description] pair per option the step offers. */
@@ -329,7 +331,7 @@ export interface OnboardingHooks {
 export function onboardingPanel(h: OnboardingHooks): HTMLElement {
   const el = document.createElement('div');
   el.className = 'onboard';
-  let inputType: 'keyboard' | 'a' | 'b' | 'single' = 'keyboard';
+  let inputType: 'keyboard' | KeyerMode = 'keyboard';
   const paddle = () => inputType !== 'keyboard';
   let callsign = cleanName(h.callsign);
   /** Disables Next while the current step's canAdvance check fails. */
@@ -409,12 +411,13 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
           } },
         ...(paddle() ? [
           { id: 'keyer', label: 'Paddle type', type: 'select', value: () => inputType,
-            options: [['b', 'Iambic B paddle'], ['a', 'Iambic A paddle'], ['single', 'Single-paddle key (no squeeze)']],
-            apply: (v) => { inputType = v as typeof inputType; h.onChange({ keyer: v as 'a' | 'b' | 'single' }); } } as Ctl,
-          select('paddleDevice', 'Connected through', [['both', 'Lakey / Vail (auto-detect)'], ['keys', 'Keyboard keys only (Ctrl or [ ])'], ['mouse', 'Mouse buttons only (left = dit, right = dah)']]),
+            options: [['b', 'Iambic B paddle'], ['a', 'Iambic A paddle'], ['single', 'Single-paddle key (no squeeze)'], ['straight', 'Straight key']],
+            apply: (v) => { inputType = v as typeof inputType; h.onChange({ keyer: v as KeyerMode }); } } as Ctl,
+          select('paddleDevice', 'Connected through', [['both', 'Lakey / VBand / Vail (auto-detect)'], ['keys', 'Keyboard keys only (Ctrl or [ ])'], ['mouse', 'Mouse buttons only (left = dit, right = dah)']]),
         ] : []),
       ],
-      note: paddle() ? 'Keys: left Ctrl or [ = dit, right Ctrl or ] = dah. Lakey: left button = dit, right button = dah.' : 'Type the character you hear. You can switch to a paddle any time in Settings.',
+      note: () => inputType === 'straight' ? 'A straight key works on either line: Ctrl or [ ] keys, or either Lakey button. Hold under two dits for a dit, longer for a dah.'
+        : paddle() ? 'Keys: left Ctrl or [ = dit, right Ctrl or ] = dah. Lakey: left button = dit, right button = dah.' : 'Type the character you hear. You can switch to a paddle any time in Settings.',
     },
     { id: 'wpm', title: 'CW speed', legend: () => `Here’s how the letters sound at ${h.config().wpm} WPM`, blurb: 'How fast the characters are sent. Slower is easier to copy by ear.', controls: () => [range('wpm', 'Speed (WPM)', 5, 40, 1)] },
     { id: 'tone', title: 'Tone', legend: () => `Here’s how a ${h.config().sidetone} Hz tone sounds`, blurb: 'Pitch and loudness of the Morse. Pick whatever is easiest on your ears.', controls: () => [range('sidetone', 'Tone (Hz)', 300, 1000, 10), range('volume', 'Volume', 0, 1, 0.05)] },
@@ -499,7 +502,12 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
   // main.ts reports which device the player's presses came from.
   el.addEventListener('paddle-detected', (e) => {
     const p = el.querySelector('#ob-detect');
-    if (p) p.textContent = (e as CustomEvent<string>).detail === 'mouse' ? '✔ Heard your Lakey (mouse buttons): left = dit, right = dah' : '✔ Heard your paddle on the keyboard keys (Vail / Ctrl / [ ])';
+    if (!p) return;
+    const mouse = (e as CustomEvent<string>).detail === 'mouse';
+    const what = inputType === 'straight' ? 'key' : 'paddle';
+    p.textContent = mouse
+      ? `✔ Heard your Lakey (mouse buttons)${inputType === 'straight' ? '' : ': left = dit, right = dah'}`
+      : `✔ Heard your ${what} on the keyboard keys (VBand / Vail / Ctrl / [ ])`;
   });
   let at = 0;
   /** Set on the welcome-back path: the register step then finishes setup instead of leading into the wizard. */
@@ -520,6 +528,7 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       el.replaceChildren(s.page(advance));
       return;
     }
+    const note = typeof s.note === 'function' ? s.note() : s.note;
     el.innerHTML = `
       <div class="ob-head"><span class="ob-n">SETUP ${at + 1}/${list.length}</span><h2>${esc(s.title)}</h2>${at === 0 ? '' : '<button id="ob-skip" type="button" class="link">Skip setup</button>'}</div>
       <p>${esc(s.blurb)}</p>
@@ -527,7 +536,7 @@ export function onboardingPanel(h: OnboardingHooks): HTMLElement {
       <div class="grid" id="ob-grid"></div>
       <p class="ob-message" role="alert"></p>
       ${s.id === 'input' && paddle() ? '<p class="ob-detect" id="ob-detect">Press your paddle…</p>' : ''}
-      ${s.note ? `<p class="ob-note">${esc(s.note)}</p>` : ''}
+      ${note ? `<p class="ob-note">${esc(note)}</p>` : ''}
       <div class="row"><button id="ob-back" type="button" ${at === 0 ? 'disabled' : ''}>Back</button><button id="ob-next" type="button" ${s.canAdvance?.() === false ? 'disabled' : ''}>${at === list.length - 1 ? 'Start playing' : 'Next'}</button></div>`;
     const grid = el.querySelector('#ob-grid')!;
     s.controls().forEach((c, i) => grid.append(...controlRow(c, 'ob-c' + i, s)));

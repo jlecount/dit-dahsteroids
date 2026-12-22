@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { Keyer, type KeyerMode } from '../src/input/keyer';
+import { Keyer, type IambicMode } from '../src/input/keyer';
 
 // 20 WPM → 60 ms dit.
 const U = 60;
 
-function rig(mode: KeyerMode = 'b') {
+function rig(mode: IambicMode = 'b') {
   const out: string[] = [];
   const tones: Array<[string, number]> = [];
   let t = 0;

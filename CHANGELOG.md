@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1
+
+- New Paddle type "Straight key", for every game mode. The sidetone follows the key; a key-down shorter than 2 dits at the send speed is a dit, 2 dits or longer a dah, and 3 dits of silence end the character. Either contact keys it: either Ctrl key, `[` or `]`, or either Lakey mouse button. Before, a straight key through a VBand-mode adapter (e.g. a Morserino-32 with USB keying set to VBand) was clocked by the iambic keyer, so a held contact produced repeated elements and the wrong letter. Reported by KJ5SGR.
+- Device labels name VBand alongside Lakey and Vail.
+- Setup: the hint under "Do you want to use a paddle or key?" follows the player's choice. Before, it always showed the keyboard hint.
+
 ## 1.9.0
 
 - What's New: the title screen shows `★ NEW FEATURES SINCE YOU LAST PLAYED ★` when there are entries the player has not seen; a visitor who has not finished setup and has never opened What's New sees `★ WHAT'S NEW IN THE GAME ★`; otherwise it shows a plain `What's new` link.
